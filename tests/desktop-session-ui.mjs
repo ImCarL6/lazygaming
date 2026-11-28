@@ -28,3 +28,9 @@ assert.equal(f.calls.lost,0,'navegador comum não tem o canal nativo e não queb
 f=fixture({fail:false,native:true,token:'abc'});await f.context.initialize();
 assert.equal(f.calls.lost,0,'sessão aceita não avisa perda');assert.equal(f.context.desktop,true);
 console.log('PASS: janela do PC sem sessão pede token novo ao host em vez de ficar na tela de conexão.');
+// A mensagem de resposta ilegível traz o código HTTP (diagnóstico do "O PC não respondeu corretamente").
+const requestSource = source.slice(source.indexOf('async function request('), source.indexOf('async function proof('));
+const rctx = { AbortController, setTimeout, clearTimeout, Error, TypeError, JSON, Object, fetch: async () => ({ ok: true, status: 200, text: async () => '' }) };
+vm.createContext(rctx); vm.runInContext(requestSource, rctx);
+await assert.rejects(rctx.request('http://x/api', {}), /não respondeu corretamente \(HTTP 200\)/);
+console.log('PASS: resposta ilegível informa o código HTTP.');

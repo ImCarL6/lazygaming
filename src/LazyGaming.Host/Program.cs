@@ -273,12 +273,18 @@ app.Use(async (ctx, next) => {
         @"^/api/(games/[^/]+/(start|stop|move-to-tv)|audio|displays|library/refresh|hub/(scan|setup|settings|tv-install|restart))$")
         ? diagnostics.Begin(ctx.Request.Method + " " + path) : null;
     bool completed = false, expectedCancellation = false;
-    try { await next(); completed = ctx.Response.StatusCode < 400; }
+    try {
+        await next();
+        // Recusa sem corpo (403, 404, 405...) chegava à interface como "O PC não respondeu corretamente". Em /api toda falha traz JSON com o código.
+        if (path.StartsWith("/api/", StringComparison.Ordinal) && ctx.Response.StatusCode >= 400 && !ctx.Response.HasStarted && ctx.Response.ContentLength == null && string.IsNullOrEmpty(ctx.Response.ContentType))
+            await ctx.Response.WriteAsJsonAsync(new { error = $"O PC recusou o pedido (código {ctx.Response.StatusCode}). Tente de novo; se repetir, reconecte ao PC." });
+        completed = ctx.Response.StatusCode < 400;
+    }
     catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested || app.Lifetime.ApplicationStopping.IsCancellationRequested) { expectedCancellation = true; throw; }
     catch (Exception e) { RuntimeDiagnostics.Report("http", "unhandled-request", e, new { method = ctx.Request.Method, route = path }); throw; }
     finally {
         if (!completed && !expectedCancellation && operation == null && path.StartsWith("/api/", StringComparison.Ordinal) && path != "/api/diagnostics/report")
-            RuntimeDiagnostics.Report("http", "request-failed", detail: new { method = ctx.Request.Method, route = path, status = ctx.Response.StatusCode });
+            RuntimeDiagnostics.Report("http", path.StartsWith("/api/streemu", StringComparison.Ordinal) ? "streemu-request-failed" : "request-failed", detail: new { method = ctx.Request.Method, route = path, status = ctx.Response.StatusCode });
         diagnostics.End(operation, completed, expectedCancellation ? 499 : ctx.Response.StatusCode);
     }
 });
