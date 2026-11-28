@@ -32,7 +32,7 @@ Somente a sessão ativa permite movimento/clique de mouse. Um relatório de tér
 
 No PC, foco real e soltura inicial precedem navegação. Ao devolver ao jogo, o host espera neutralidade por 80 ms, com amostra recente. Isso preserva o DualSense nativo; não bloqueia jogos que leem input em segundo plano.
 
-A TV mantém HMAC, identidade do PC e vínculo de recuperação independente. O painel PC tem cookie loopback/origem exata e bootstrap descartável. Nenhum adapter recebe chave de pareamento ou autorização para comandar processos arbitrários. Encerrar/mover jogos continua revalidando processo/janela; metadados nunca escolhem executável. Snapshot original de telas/áudio continua sendo restaurado depois da sessão.
+A TV mantém HMAC, identidade do PC e vínculo de recuperação independente. O painel PC tem cookie loopback/origem exata e bootstrap descartável. Nenhum adapter recebe chave de pareamento ou autorização para comandar processos arbitrários. Encerrar/mover jogos continua revalidando processo/janela; metadados nunca escolhem executável. Snapshot original de telas/áudio continua sendo restaurado depois da sessão. Com live do Streemu no ar (`ffmpeg.exe` filho do `Streemu.exe`, ver `Streemu/LiveGuard.cs`), `LiveAwareEnvironment` adia `Prepare`/`Restore`: monitores e áudio padrão não mudam e o `Restore` pendente roda quando a live termina.
 
 ## Entregáveis e limites
 

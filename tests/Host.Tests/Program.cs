@@ -73,6 +73,7 @@ ControllerMenuTests.Run();
 InputFocusHandoffTests.Run();
 LauncherOpeningFocusTests.Run();
 TaskbarOverflowTests.Run();
+StreemuBridgeTests.Run();
 await TvInstallerTests.Run();
 await SamsungCertificateTests.Run();
 EmulatorLibraryTests.Run();

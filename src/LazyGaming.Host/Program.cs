@@ -238,6 +238,9 @@ IGamePlatform platform = test ? new SimulatedGames() : new WindowsGames(library,
 var desktop = new DesktopLauncher(port, data, () => test ? 0 : WindowFocus.GameWindow(library));
 if (platform is WindowsGames windowsGames) windowsGames.MenuVisible = () => desktop.Visible;
 IGameEnvironment environment = new TransportEnvironment(test ? new SimulatedEnvironment() : new TvSession(data, new NativeSessionPlatform(() => WindowFocus.GameWindow(library), desktop.AlignToTv)), data);
+// Com live do Streemu no ar o launcher não troca monitores nem áudio padrão (ponte com o Streemu, P2). Testes não olham processos reais.
+using var streemuBridge = test ? null : new StreemuBridge();
+if (streemuBridge != null) { environment = new LiveAwareEnvironment(environment, streemuBridge.Guard); streemuBridge.Start(); }
 IStreamHost streamHost = new SunshineHost(data);
 var streamControls = new StreamControls(data);
 long streamClientReport = 0;
