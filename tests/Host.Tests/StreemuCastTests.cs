@@ -67,8 +67,8 @@ static class StreemuCastTests
         Check(ok.Ok && bridge.Started == (4321, 60, "so-app", "aberta"), "transmitir usa o pid da sessão do launcher, não o da interface");
         bridge.Started = null; pid = null;
         var none = await cast.Transmit(Json("{\"fps\":60,\"som\":\"pc\",\"privacidade\":\"aberta\"}"), default);
-        Check(!none.Ok && none.Code == "sem-janela" && none.Message!.Contains("jogo") && bridge.Started == null, "sem jogo identificado: recusa antes de falar com o Streemu");
-        pid = 5;
+        Check(none.Ok && bridge.Started == (0, 60, "pc", "aberta"), "sem jogo identificado: pede a tela inteira (processo 0)");
+        bridge.Started = null; pid = 5;
         foreach (var bad in new[] { "{}", "{\"fps\":0,\"som\":\"pc\",\"privacidade\":\"aberta\"}", "{\"fps\":30,\"som\":\"\",\"privacidade\":\"aberta\"}", "{\"fps\":30,\"som\":\"pc\"}", "{\"fps\":\"30\",\"som\":\"pc\",\"privacidade\":\"aberta\"}", "[]" }) {
             var r = await cast.Transmit(Json(bad), default); Check(!r.Ok && r.Code == "parametro" && bridge.Started == null, "parâmetro inválido recusado: " + bad);
         }

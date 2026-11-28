@@ -41,7 +41,7 @@ assert.deepEqual(view({disponivel: false}), {cast: null, badge: false}, 'teste a
 assert.deepEqual(view(ready({pareado: false})), {cast: null, badge: false}, 'sem pareamento não há Transmitir');
 assert.equal(view(ready()).cast.text, 'Transmitir'); assert.equal(view(ready()).badge, false, 'pareado sem live: botão e sem selo');
 assert.equal(view(ready(), false).cast, null, 'sem jogo aberto não há Transmitir');
-assert.equal(view(ready({jogo: false})).cast, null, 'jogo sem processo acompanhado pelo launcher não oferece Transmitir');
+assert.equal(view(ready({jogo: false})).cast.text, 'Transmitir a tela', 'jogo sem processo identificado transmite a tela inteira');
 assert.deepEqual(view(ready({live: 'launcher'})), {cast: {action: 'stop', text: 'Encerrar live'}, badge: true}, 'live do launcher: Encerrar live e selo');
 assert.deepEqual(view(ready({live: 'streemu'})), {cast: null, badge: true}, 'live do Streemu: só o selo');
 assert.equal(view(ready({live: 'launcher'}), false).cast.text, 'Encerrar live', 'Encerrar live não depende do jogo estar aberto');
