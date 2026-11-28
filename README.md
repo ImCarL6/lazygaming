@@ -10,8 +10,8 @@ LazyGaming é o nome provisório do projeto. Identificadores da solução, execu
 
 | Referência | Situação em 28/11/2026 |
 | --- | --- |
-| Fontes locais | 0.28.5; última pré-release publicada: [v0.28.4](https://github.com/ImCarL6/lazygaming/releases/tag/v0.28.4). |
-| Integração pendente | `main` está dez commits atrás de `pc-0.23-amigos`; alterações locais adicionais aguardam commit e envio. |
+| Fontes | 0.28.5; última pré-release publicada: [v0.28.4](https://github.com/ImCarL6/lazygaming/releases/tag/v0.28.4). |
+| Integração | `main` é a linha principal; mudanças entram por branches curtas e pull requests com CI aprovado. |
 | Validação | CI prepara e verifica pacotes; assinatura, instalação e aceite físico são etapas separadas. |
 
 O monorrepositório reúne auxiliar Windows, interface PC/TV e testes. O fluxo de branches, commits, revisão e releases está em [CONTRIBUTING.md](CONTRIBUTING.md). As notas de cada release registram sua validação e limites. A versão das fontes não comprova a versão instalada no PC ou na TV.

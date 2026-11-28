@@ -14,7 +14,7 @@ LazyGaming é o nome do protótipo e deve permanecer nos identificadores técnic
 
 Comece de `main` para trabalho novo. Use uma branch curta, como `feat/descricao`, `fix/descricao` ou `docs/descricao`, e abra um pull request para integrar. Faça commits focados (`feat`, `fix`, `test`, `docs` ou `chore`); esse formato é uma convenção útil, não uma validação obrigatória.
 
-A branch histórica `pc-0.23-amigos` acumulou o trabalho publicado até 0.28.4; a preparação local de 0.28.5 aguarda commit. A consolidação na `main` deve preservar os commits existentes e passar pelo CI. Depois da integração, comece novas tarefas em branches curtas a partir da `main`; não mantenha duas linhas permanentes para o mesmo produto. Não reescreva tags publicadas.
+A branch histórica `pc-0.23-amigos` acumulou o trabalho do launcher e a preparação de 0.28.5. Sua integração na `main` preserva os commits existentes e exige CI aprovado. Comece novas tarefas em branches curtas a partir da `main`; não mantenha duas linhas permanentes para o mesmo produto. Não reescreva tags publicadas.
 
 ## Configuração e validação
 
