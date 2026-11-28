@@ -1039,7 +1039,7 @@ async function initialize() {
       if ($('pcHubSection')) $('pcHubSection').hidden = false;
       $('streamShortcut').hidden = true; $('streamSettings').hidden = true; if ($('advancedEntry')) $('advancedEntry').hidden = false;
       document.documentElement.classList.add('controller-navigation', 'desktop-launcher'); prepareLauncherSounds(); renderPadGlyphs(null);
-      history.replaceState(null, '', location.pathname); document.title = '' + LGBrand.name + ' — PC';
+      history.replaceState(null, '', location.pathname); document.title = LGBrand.name + ' — PC';
       var back = button('Ocultar launcher', function () { return api('/api/launcher/hide', {}); }); back.id = 'returnGame'; $('dockActions').appendChild(back);
     } catch (_) { desktop = false; localStorage.removeItem('desktop-client'); }
   }

@@ -40,7 +40,7 @@ for (const f of visibleFiles) assert.ok(!/(Text|Title)\s*=\s*"LazyGaming(?! game
 assert.ok(read('src/LazyGaming.Host/PcTray.cs').includes('Brand.Name'));
 
 // 4. Scripts de instalação, desinstalação, recuperação e iniciadores: nada de mensagem com o nome antigo.
-const scripts = ['Instalar-LazyGaming.ps1', 'Desinstalar-LazyGaming.ps1', 'Recuperar-Conexao.ps1', 'Iniciador-PC.cs', 'Iniciador-Recuperar-Conexao.cs'];
+const scripts = ['Atualizar-PC.ps1', 'Instalar-LazyGaming.ps1', 'Desinstalar-LazyGaming.ps1', 'Recuperar-Conexao.ps1', 'Iniciador-PC.cs', 'Iniciador-Recuperar-Conexao.cs'];
 for (const n of scripts) {
   const text = read('scripts/' + n);
   for (const m of text.matchAll(/(["'])((?:(?!\1).)*LazyGaming(?:(?!\1).)*)\1/g)) {

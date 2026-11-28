@@ -323,7 +323,7 @@ window.addEventListener('pagehide', () => { pickerRequest?.abort(); cancelCatalo
 function rememberReopen(available) { if(available)sessionStorage.setItem('lg-reopen','yes'); $('reopenClient').hidden = sessionStorage.getItem('lg-reopen') !== 'yes'; }
 function showOffline(expired) {
   offline=true; endCapture(); $('offlinePanel').hidden=false; $('notice').hidden=true;
-  $('offlineTitle').textContent=expired ? 'Reabra a Central' : '' + LGBrand.name + ' fechado';
+  $('offlineTitle').textContent=expired ? 'Reabra a Central' : LGBrand.name + ' fechado';
   $('offlineText').textContent=expired ? 'A conexão desta janela expirou.' : 'Abra o aplicativo para continuar.';
   $('connection').textContent='Fechado';document.body.classList.add('offline');
   $('content').inert=true;document.querySelector('nav').inert=true;$('scan').disabled=true;

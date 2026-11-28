@@ -36,7 +36,7 @@ public sealed class PcTray : IDisposable
             var toggle = new ToolStripMenuItem();
             toggle.Click += async (_,_) => await Execute(() => { setEnabled(!enabled()); Refresh(); return Task.CompletedTask; });
             menu.Items.Add(toggle); menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Sair",null,async (_,_) => await Execute(quit));
+            menu.Items.Add("Sair do " + Brand.Name,null,async (_,_) => await Execute(quit));
             icon.DoubleClick += (_,_) => hub();
             void Refresh() {
                 bool running = enabled(); toggle.Text = running ? "Pausar funcionamento" : "Ativar funcionamento";
