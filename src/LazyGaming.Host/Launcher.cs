@@ -50,7 +50,45 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
     public bool Authenticate(string supplied) => Security.Equal(cookie, supplied);
     public string? Bootstrap(string supplied)
     {
-        lock (gate) { if (DateTime.UtcNow > tokenExpiry || token.Length == 0 || !Security.Equal(token, supplied)) return null; token = ""; return cookie; }
+        lock (gate) { if (DateTime.UtcNow > tokenExpiry || token.Length == 0 || !Security.Equal(token, supplied)) return null; token = ""; established = true; recoveries = 0; return cookie; }
+    }
+    // A janela só vale se a página trocou o token pelo cookie. Sem isso ela cai na tela "Conectar ao PC"
+    // (campo de TV) e nada a traz de volta: o token é de uso único e a página não o recebe de novo.
+    bool established; int recoveries, navigations;
+    public bool SessionEstablished { get { lock (gate) return established; } }
+    public const int MaxSessionRecoveries = 3;
+    // Token novo e endereço novo (query diferente: trocar só o fragmento não recarregaria a página).
+    public string NextSessionUrl()
+    {
+        lock (gate) {
+            token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)); tokenExpiry = DateTime.UtcNow.AddMinutes(1); established = false;
+            return $"http://127.0.0.1:{port}/?s={++navigations}#desktop={token}";
+        }
+    }
+    // force: a própria página disse que não tem sessão (ex.: cookie perdido), mesmo que o host tenha entregue um.
+    bool TryStartRecovery(bool force) { lock (gate) { if (established && !force || recoveries >= MaxSessionRecoveries) return false; recoveries++; return true; } }
+    async Task RecoverSession(NativeDesktop from, bool force = false)
+    {
+        if (!TryStartRecovery(force)) return;
+        try {
+            if (!ReferenceEquals(from, native)) return;
+            RuntimeDiagnostics.Report("launcher", "session-recovery", detail: new { attempt = recoveries });
+            await from.Navigate(NextSessionUrl());
+        } catch (Exception e) when (e is InvalidOperationException or TimeoutException) { RuntimeDiagnostics.Report("launcher", "session-recovery-failed", e); }
+    }
+    // Rede de segurança do lado do host: se a página não confirmou a sessão logo após abrir (requisição perdida,
+    // host ocupado ao iniciar o jogo, erro de script), reabre com token novo em vez de deixar a tela de pareamento.
+    async Task WatchSession(NativeDesktop from)
+    {
+        try {
+            for (int round = 0; round <= MaxSessionRecoveries; round++) {
+                for (int i = 0; i < 80; i++) {
+                    await Task.Delay(100);
+                    if (!ReferenceEquals(from, native) || SessionEstablished) return;
+                }
+                await RecoverSession(from);
+            }
+        } catch (Exception e) when (e is InvalidOperationException or TimeoutException or OperationCanceledException) { }
     }
     public async Task Toggle()
     {
@@ -104,16 +142,21 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
 
         if (Visible) { await HideCore(); return; }
         previous = GetForegroundWindow();
-        if (window != 0 && IsWindow(window)) { await Present(); return; }
+        if (window != 0 && IsWindow(window)) {
+            // Janela que ficou sem sessão (ex.: reaberta com a página sem token): tenta de novo ao mostrar.
+            if (native != null && !SessionEstablished) { lock (gate) recoveries = 0; _ = WatchSession(native); }
+            await Present(); return;
+        }
         // Limpa somente janelas antigas do perfil próprio; nenhuma janela do navegador pessoal.
         foreach (var stale in OwnedWindows()) PostMessage(stale, 0x10, 0, 0);
         await Task.Delay(250); window = 0;
-        lock (gate) { token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)); tokenExpiry = DateTime.UtcNow.AddMinutes(1); }
+        lock (gate) { token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)); tokenExpiry = DateTime.UtcNow.AddMinutes(1); established = false; recoveries = 0; }
         if (Environment.GetEnvironmentVariable("LAZYGAMING_DESKTOP_ENGINE") != "edge") {
             native?.Dispose();
-            native = new NativeDesktop(directory, new Uri($"http://127.0.0.1:{port}"), gameWindow ?? (() => 0));
-            try { window = await native.Open($"http://127.0.0.1:{port}/#desktop={token}"); await Present(); return; }
-            catch { native.Dispose(); native = null; window = 0; throw; }
+            var opened = native = new NativeDesktop(directory, new Uri($"http://127.0.0.1:{port}"), gameWindow ?? (() => 0));
+            opened.SessionLost = () => { _ = Task.Run(() => RecoverSession(opened, true)); };
+            try { window = await opened.Open($"http://127.0.0.1:{port}/#desktop={token}"); _ = WatchSession(opened); await Present(); return; }
+            catch { opened.Dispose(); native = null; window = 0; throw; }
         }
         var edge = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft", "Edge", "Application", "msedge.exe");
         if (!File.Exists(edge)) throw new InvalidOperationException("Microsoft Edge não encontrado para abrir o launcher.");

@@ -17,6 +17,9 @@ public sealed class NativeDesktop(string directory, Uri origin, Func<nint> gameW
     Action? announceShown;
     Action? announceHidden;
     Action? applyZoom;
+    Action<string>? navigate;
+    // A página avisa quando abriu sem conseguir a sessão do PC; o host reabre com token novo.
+    public Action? SessionLost { get; set; }
     // Fechar toca no host: a página oculta pode ter tarefas adiadas pelo navegador.
     readonly System.Media.SoundPlayer? closeSound = LoadSound("launcher-close.wav");
     volatile bool live;
@@ -107,24 +110,27 @@ public sealed class NativeDesktop(string directory, Uri origin, Func<nint> gameW
                             if (!SameOrigin(e.Source, origin)) return;
                             try {
                                 using var message = JsonDocument.Parse(e.WebMessageAsJson);
-                                if (message.RootElement.GetProperty("type").GetString() != "background") return;
+                                var type = message.RootElement.GetProperty("type").GetString();
+                                if (type == "session-lost") { SessionLost?.Invoke(); return; }
+                                if (type != "background") return;
                                 desired = message.RootElement.GetProperty("enabled").GetBoolean(); RefreshSurface();
                                 // Confirmar mesmo se o estado não mudou (página reiniciada).
                                 core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "background", active = live }));
                             } catch (Exception e2) when (e2 is JsonException or InvalidOperationException or KeyNotFoundException) { }
                         };
-                        await core.AddScriptToExecuteOnDocumentCreatedAsync("if(window===window.top&&location.origin===" + JsonSerializer.Serialize(origin.GetLeftPart(UriPartial.Authority)) + "){Object.defineProperty(window,'LGNativeDesktop',{value:Object.freeze({background:function(enabled){chrome.webview.postMessage({type:'background',enabled:!!enabled});}})});}");
+                        await core.AddScriptToExecuteOnDocumentCreatedAsync("if(window===window.top&&location.origin===" + JsonSerializer.Serialize(origin.GetLeftPart(UriPartial.Authority)) + "){Object.defineProperty(window,'LGNativeDesktop',{value:Object.freeze({background:function(enabled){chrome.webview.postMessage({type:'background',enabled:!!enabled});},sessionLost:function(){chrome.webview.postMessage({type:'session-lost'});}})});}");
                         core.NavigationCompleted += (_, e) => {
                             QueueZoom();
                             if (e.IsSuccess) { timer.Start(); ready.TrySetResult(window.Handle); }
                             else ready.TrySetException(new InvalidOperationException("Não foi possível carregar o painel do PC."));
                         };
+                        navigate = core.Navigate;
                         core.Navigate(url);
                     } catch (Exception e) { RuntimeDiagnostics.Report("launcher", "prepare-failed", e); ready.TrySetException(new InvalidOperationException("Não foi possível preparar o painel nativo do PC.", e)); window.Close(); }
                 });
                 Application.Run();
             } catch (Exception e) { RuntimeDiagnostics.Report("launcher", "open-failed", e); ready.TrySetException(e); }
-            finally { live = false; focusContent = null; announceShown = null; applyZoom = null; form = null; }
+            finally { live = false; focusContent = null; announceShown = null; applyZoom = null; navigate = null; form = null; }
         }) { IsBackground = true, Name = "LazyGaming desktop" };
         ui.SetApartmentState(ApartmentState.STA); ui.Start();
         return ready.Task.WaitAsync(TimeSpan.FromSeconds(20));
@@ -149,6 +155,11 @@ public sealed class NativeDesktop(string directory, Uri origin, Func<nint> gameW
         window.PerformLayout(); applyZoom?.Invoke();
         window.BringToFront(); focusContent?.Invoke();
         if (hidden) announceShown?.Invoke();
+    });
+    // Navegação completa (o host muda a query para não ser só troca de fragmento), sempre na origem do launcher.
+    public Task Navigate(string url) => Dispatch(() => {
+        if (!SameOrigin(url, origin)) throw new InvalidOperationException("Endereço fora da origem do launcher.");
+        (navigate ?? throw new InvalidOperationException("O painel do PC ainda não carregou."))(url);
     });
     public Task FocusInput() => Dispatch(() => focusContent?.Invoke());
     public Task Align(Rectangle bounds) => Dispatch(() => { form!.WindowState = FormWindowState.Normal; Place(form, bounds); form.PerformLayout(); applyZoom?.Invoke(); });

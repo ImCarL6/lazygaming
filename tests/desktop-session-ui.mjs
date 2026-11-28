@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+// initialize(): janela nativa do PC que não consegue a sessão avisa o host (que reabre com token novo)
+// em vez de ficar na tela "Conectar ao PC".
+const source=readFileSync('tv/app.js','utf8');
+const start=source.indexOf('async function initialize()');
+const initialize=source.slice(start,source.indexOf('// Entrada HID do auxiliar',start));
+function fixture({fail,native,token}){
+ const calls={lost:0,removed:[],requests:[]};
+ const node={hidden:false,appendChild(){}};
+ const context={URLSearchParams,Promise,Error,local:true,desktop:!token,session:null,base:'',inputClient:'c'.repeat(32),
+  location:{hash:token?'#desktop='+token:'',origin:'http://127.0.0.1:47831',pathname:'/'},
+  localStorage:{setItem(){},removeItem:k=>calls.removed.push(k)},history:{replaceState(){}},document:{title:'',documentElement:{classList:{add(){}}},readyState:'complete'},
+  window:native?{LGNativeDesktop:{sessionLost:()=>{calls.lost++;}}}:{},
+  LGBrand:{name:'T'},$:()=>node,button:()=>node,api:async()=>({}),run(){},syncLauncher(){},prepareLauncherSounds(){},renderPadGlyphs(){},focusControl(){},message(){},
+  autoPair:async()=>true,syncSetupLook(){},connect(){},refresh(){},focusSelectedGame(){},
+  request:async(url,options,timeout)=>{calls.requests.push({url,timeout});if(fail)throw Error('timeout');return{accepted:true};}};
+ vm.createContext(context);vm.runInContext(initialize.replace(/\n\s*if \(window\.LGFirstRun\)[^\n]*/,''),context);
+ return{context,calls};
+}
+let f=fixture({fail:true,native:true,token:'abc'});await f.context.initialize();
+assert.equal(f.calls.lost,1,'janela nativa sem sessão avisa o host');
+assert.equal(f.context.desktop,false);assert.deepEqual(f.calls.removed,['desktop-client']);
+assert.equal(f.calls.requests[0].timeout,15000,'host ocupado ao iniciar o jogo tem mais que 5 s para responder');
+f=fixture({fail:true,native:false,token:'abc'});await f.context.initialize();
+assert.equal(f.calls.lost,0,'navegador comum não tem o canal nativo e não quebra');
+f=fixture({fail:false,native:true,token:'abc'});await f.context.initialize();
+assert.equal(f.calls.lost,0,'sessão aceita não avisa perda');assert.equal(f.context.desktop,true);
+console.log('PASS: janela do PC sem sessão pede token novo ao host em vez de ficar na tela de conexão.');
