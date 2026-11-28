@@ -247,7 +247,7 @@ async Task<StreamAvailability> StreamStatus() {
     // Heartbeat autenticado da própria TV renova presença após reinício do
     // auxiliar. Cookie/loopback do PC não pode enviar /stream/report.
     return streamControls.Online || Environment.TickCount64 - Interlocked.Read(ref streamClientReport) < 120000 && Interlocked.Read(ref streamClientReport) != 0
-        ? host : new(false, "Abra o LazyGaming na TV.");
+        ? host : new(false, "Abra o " + Brand.Name + " na TV.");
 }
 using var background = new GameBackground(() => test ? 0 : WindowFocus.GameWindow(library), () => !test && desktop.Visible);
 var launcher = new LauncherState();
@@ -489,7 +489,7 @@ async Task QuitHelper() {
 }
 void SetActivity(bool enabled) { pcPreferences.SetEnabled(enabled); controllerKeys.Clear(); touchpad.ResetNavigation(); }
 void RequireActivity() {
-    if (!pcPreferences.Current.Enabled) throw new InvalidOperationException("LazyGaming pausado. Ative pelo ícone na área de notificação ou pela Central do PC.");
+    if (!pcPreferences.Current.Enabled) throw new InvalidOperationException(Brand.Name + " pausado. Ative pelo ícone na área de notificação ou pela Central do PC.");
     if(touchpad.Capture.Active(Environment.TickCount64))throw new InvalidOperationException("Conclua ou cancele a gravação do atalho.");
 }
 void OpenHub() {
@@ -584,7 +584,7 @@ app.MapPost("/api/hub/integration", (HttpContext ctx) => {
 });
 app.MapPost("/api/hub/controller-capture", async () => {
     await games.Rescan(() => {
-        if(environment.Active || !pcPreferences.Current.Enabled)throw new InvalidOperationException("Encerre a sessão e ative o LazyGaming para gravar.");
+        if(environment.Active || !pcPreferences.Current.Enabled)throw new InvalidOperationException("Encerre a sessão e ative o " + Brand.Name + " para gravar.");
         touchpad.Capture.Begin(Environment.TickCount64);
     });
     return Results.Ok(touchpad.Capture.State(Environment.TickCount64));
@@ -614,7 +614,7 @@ var tvInstaller = new TvInstaller(Path.Combine(AppContext.BaseDirectory, "wwwroo
     () => TvInstaller.Subnets(lanAddresses.Select(a => a.Address)),
     () => JsonSerializer.Serialize(new { identity = security.Identity, addresses = lanAddresses.Select(a => $"http://{a.Address}:{port}"), invite = security.IssueInvite(TimeSpan.FromHours(24)) }));
 TvInstaller.Status PreviewTv() => new("installed", [new("tv", "ok", "TV de teste (prévia)"), new("developer", "ok", "Modo desenvolvedor com o endereço deste PC"),
-    new("tools", "ok", "Ferramentas Tizen e perfil de teste"), new("access", "ok", "Acesso de desenvolvimento confirmado"), new("app", "ok", "LazyGaming " + tvInstaller.BundledVersion + " instalado na TV")],
+    new("tools", "ok", "Ferramentas Tizen e perfil de teste"), new("access", "ok", "Acesso de desenvolvimento confirmado"), new("app", "ok", Brand.Name + " " + tvInstaller.BundledVersion + " instalado na TV")],
     new("127.0.0.1", "Prévia", "TV de teste", true, "127.0.0.1", "preview"), tvInstaller.BundledVersion, null, null, false, DateTimeOffset.UtcNow);
 var tizenDownload = new TizenStudioDownload(tvHttp, Path.Combine(Path.GetTempPath(), "LazyGaming-Tizen"));
 // Certificado Samsung pelo app: login na página oficial, chaves geradas aqui, perfil registrado pela Tizen CLI.
@@ -732,7 +732,7 @@ app.MapPost("/api/hub/tv-install", async (HttpContext ctx) => {
 // Reinicia somente o auxiliar (abre a rede local para a TV). Nunca durante sessão; Windows e TV não são tocados.
 app.MapPost("/api/hub/restart", async () => {
     if (test) return Results.Conflict(new { error = "A prévia não reinicia o auxiliar." });
-    await games.Rescan(() => { if (environment.Active) throw new InvalidOperationException("Encerre a sessão antes de reiniciar o LazyGaming."); });
+    await games.Rescan(() => { if (environment.Active) throw new InvalidOperationException("Encerre a sessão antes de reiniciar o " + Brand.Name + "."); });
     pcPreferences.Save(pcPreferences.Current with { TvSetupResume = true });
     app.Lifetime.ApplicationStopped.Register(() => {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, ["--wait-pid", Environment.ProcessId.ToString(), "--launcher"]) { UseShellExecute = false }); } catch { }
@@ -911,7 +911,7 @@ if (!test && !args.Contains("--skip-tv-auto-install")) _ = Task.Run(async () => 
 });
 if (!test && args.Contains("--hub")) app.Lifetime.ApplicationStarted.Register(OpenHub);
 else if (!test && !pcPreferences.Current.SetupCompleted) app.Lifetime.ApplicationStarted.Register(() => { _ = Task.Run(async () => { try { await OpenConfiguredLauncher(); } catch { OpenHub(); } }); });
-else if (args.Contains("--launcher")) app.Lifetime.ApplicationStarted.Register(() => { _ = Task.Run(async () => { try { await OpenConfiguredLauncher(); } catch { feedback?.NotifyMessage("Não foi possível abrir o launcher. Abra a Central pelo ícone do LazyGaming."); } }); });
+else if (args.Contains("--launcher")) app.Lifetime.ApplicationStarted.Register(() => { _ = Task.Run(async () => { try { await OpenConfiguredLauncher(); } catch { feedback?.NotifyMessage("Não foi possível abrir o launcher. Abra a Central pelo ícone do " + Brand.Name + "."); } }); });
 app.Lifetime.ApplicationStopping.Register(desktop.Close);
 app.Lifetime.ApplicationStopped.Register(() => (platform as IDisposable)?.Dispose());
 app.Lifetime.ApplicationStarted.Register(() => {

@@ -4,9 +4,10 @@ param([switch]$Quiet, [switch]$RemoveData, [string]$Sandbox)
 # -Quiet/-RemoveData: sem janela (testes/automação). -Sandbox: raiz isolada para testes; nada fora dela é tocado
 # (programa, dados, menu, área de trabalho e registro ficam sob a raiz/uma chave de teste; tarefa agendada é ignorada).
 $ErrorActionPreference = 'Stop'
+$Brand = 'Streemu Play' # nome que a pessoa lê; identificadores técnicos continuam LazyGaming
 Add-Type -AssemblyName System.Windows.Forms
 function Say([string]$text, [string]$icon = 'Information') {
-    if (!$Quiet) { [void][System.Windows.Forms.MessageBox]::Show($text, 'Desinstalar LazyGaming', 'OK', $icon) } else { Write-Output $text }
+    if (!$Quiet) { [void][System.Windows.Forms.MessageBox]::Show($text, "Desinstalar $Brand", 'OK', $icon) } else { Write-Output $text }
 }
 function Full([string]$path) { [IO.Path]::GetFullPath($path).TrimEnd('\') }
 
@@ -62,18 +63,18 @@ try {
     $inUse = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and (
         $_.ExecutablePath.StartsWith($target + '\', [StringComparison]::OrdinalIgnoreCase) -or
         $_.ExecutablePath.StartsWith($previous + '\', [StringComparison]::OrdinalIgnoreCase)) })
-    if ($inUse.Count) { throw 'O LazyGaming está aberto. Saia pelo ícone da área de notificação (Sair do LazyGaming) e tente de novo.' }
+    if ($inUse.Count) { throw "O $Brand está aberto. Saia pelo ícone da área de notificação (Sair do $Brand) e tente de novo." }
     # Sessão/restauração pendente: os arquivos guardam as telas e o áudio originais; sem eles não há como devolvê-los.
     $pending = @('session.json', 'display-verification.json') | Where-Object { Test-Path -LiteralPath (Join-Path $data $_) }
-    if ($pending) { throw 'Há uma sessão de jogo ou restauração de telas pendente. Abra o LazyGaming, encerre a sessão (as telas voltam ao normal) e desinstale de novo.' }
+    if ($pending) { throw "Há uma sessão de jogo ou restauração de telas pendente. Abra o $Brand, encerre a sessão (as telas voltam ao normal) e desinstale de novo." }
     $removeAll = [bool]$RemoveData
     if (!$Quiet) {
         $form = New-Object System.Windows.Forms.Form
-        $form.Text = 'Desinstalar LazyGaming'; $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false; $form.MinimizeBox = $false
+        $form.Text = "Desinstalar $Brand"; $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false; $form.MinimizeBox = $false
         $form.StartPosition = 'CenterScreen'; $form.AutoScaleMode = 'Dpi'; $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
         $form.ClientSize = New-Object System.Drawing.Size(460, 200); $form.TopMost = $true
         $text = New-Object System.Windows.Forms.Label
-        $text.Text = 'O LazyGaming será removido deste computador. Seus jogos e saves são mantidos.'
+        $text.Text = "O $Brand será removido deste computador. Seus jogos e saves são mantidos."
         $text.SetBounds(20, 18, 420, 44)
         $check = New-Object System.Windows.Forms.CheckBox
         $check.Text = 'Apagar também configurações, biblioteca e cache'; $check.SetBounds(20, 70, 420, 26)
@@ -127,7 +128,7 @@ try {
         Say ("A desinstalação não terminou. Ficou para trás:`n- " + ($left -join "`n- ") + $retry) 'Warning'; exit 2
     }
     $kept = if ($removeAll) { 'Configurações, biblioteca e cache também foram apagados.' } else { "Suas configurações continuam em $data para uma reinstalação." }
-    Say "LazyGaming removido. $kept"
+    Say "$Brand removido. $kept"
 } catch {
     Say ('Não foi possível desinstalar: ' + $_.Exception.Message) 'Error'; exit 1
 }

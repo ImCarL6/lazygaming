@@ -21,7 +21,7 @@ const ctx={document,console,URL,Date:class extends Date {static now(){return now
     if(path.endsWith('/report')){if(payload.completed===shared.command?.id)shared.command=null;shared.profile=payload.profile;return shared;}
     return {source:sourceReady ? {width:3840,height:2160} : null};},
   focusControl:e=>document.activeElement=e,focusSelectedGame(){},message(){},run:f=>f(),LGCrypto:{sha:()=>''}};
-vm.createContext(ctx);vm.runInContext(readFileSync('tv/platform.js','utf8'),ctx);vm.runInContext(readFileSync('tv/stream-policy.js','utf8'),ctx);
+vm.createContext(ctx);vm.runInContext(readFileSync('tv/brand.js','utf8'),ctx);vm.runInContext(readFileSync('tv/platform.js','utf8'),ctx);vm.runInContext(readFileSync('tv/stream-policy.js','utf8'),ctx);
 ctx.LGStreamPolicy=ctx.window.LGStreamPolicy;
 vm.runInContext(readFileSync('tv/stream.js','utf8'),ctx);
 await ctx.window.LGStream.prepare();

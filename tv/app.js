@@ -71,7 +71,7 @@ function setupStatus(text) { if ($('setupStatus')) $('setupStatus').textContent 
 async function autoPair() {
   var boot = typeof window !== 'undefined' && window.LG_BOOTSTRAP;
   if (!boot || !boot.invite || !boot.identity || !boot.addresses || !boot.addresses.length) return false;
-  $('setup').classList.add('auto'); setupStatus('Conectando ao LazyGaming do PC…');
+  $('setup').classList.add('auto'); setupStatus('Conectando ao ' + LGBrand.name + ' do PC…');
   try {
     for (var i = 0; i < 6; i++) {
       for (var j = 0; j < boot.addresses.length; j++) {
@@ -242,7 +242,7 @@ async function reportStreamClient() {
   await api('/api/stream/client', { installed: installed });
 }
 async function showStream() {
-  if (desktop || local || typeof tizen === 'undefined') { message('Continue a transmissão pelo LazyGaming na TV.'); return; }
+  if (desktop || local || typeof tizen === 'undefined') { message('Continue a transmissão pelo ' + LGBrand.name + ' na TV.'); return; }
   if (!window.LGStream) throw Error('Motor de transmissão indisponível.');
   await window.LGStream.start();
 }
@@ -693,7 +693,7 @@ $('find').onclick = function () { run(async function () {
     }
   }
   await Promise.all(Array.from({ length: 12 }, worker));
-  if (!found) { $('setup').classList.add('manual'); throw Error('PC não encontrado. Confira o LazyGaming no PC, a rede e o Firewall, ou informe o endereço.'); }
+  if (!found) { $('setup').classList.add('manual'); throw Error('PC não encontrado. Confira o ' + LGBrand.name + ' no PC, a rede e o Firewall, ou informe o endereço.'); }
   base = found; $('address').value = base;
   if (session) await connect(); else { message('PC encontrado. Digite o código mostrado nele.'); focusControl($('code')); }
 }); };
@@ -1039,7 +1039,7 @@ async function initialize() {
       if ($('pcHubSection')) $('pcHubSection').hidden = false;
       $('streamShortcut').hidden = true; $('streamSettings').hidden = true; if ($('advancedEntry')) $('advancedEntry').hidden = false;
       document.documentElement.classList.add('controller-navigation', 'desktop-launcher'); prepareLauncherSounds(); renderPadGlyphs(null);
-      history.replaceState(null, '', location.pathname); document.title = 'LazyGaming — PC';
+      history.replaceState(null, '', location.pathname); document.title = '' + LGBrand.name + ' — PC';
       var back = button('Ocultar launcher', function () { return api('/api/launcher/hide', {}); }); back.id = 'returnGame'; $('dockActions').appendChild(back);
     } catch (_) { desktop = false; localStorage.removeItem('desktop-client'); }
   }

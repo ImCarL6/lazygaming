@@ -156,7 +156,7 @@
     var t = tv, status = t && t.status, steps = status && status.steps || [];
     if (!t) list.append(tvItem({ state: 'running', text: 'Procurando a TV na rede…' }));
     steps.forEach(function (step) { list.append(tvItem(step)); });
-    if (t && status && status.busy) list.append(tvItem({ state: 'running', text: status.phase === 'installing' ? 'Instalando o LazyGaming na TV…' : 'Verificando…' }));
+    if (t && status && status.busy) list.append(tvItem({ state: 'running', text: status.phase === 'installing' ? 'Instalando o ' + LGBrand.name + ' na TV…' : 'Verificando…' }));
     var toolsMissing = status && status.phase === 'tools-missing', certMissing = status && status.phase === 'profile-missing', dl = t && t.download || { phase: 'idle' };
     if (toolsMissing && t.searchingTools) list.append(tvItem({ state: 'running', text: 'Procurando o Tizen Studio neste PC…' }));
     var DL = { downloading: 'Baixando o instalador oficial da Samsung… ' + Math.floor(100 * (dl.received || 0) / (dl.total || 1)) + '%', verifying: 'Conferindo a assinatura digital…',
@@ -169,15 +169,15 @@
     if (cert.phase !== 'idle' && (certMissing || cert.phase === 'done')) list.append(tvItem({ state: cert.phase === 'failed' ? 'fail' : cert.phase === 'done' ? 'ok' : 'running', text: CERT[cert.phase] || '' }));
     var dlBusy = /downloading|verifying|installing/.test(dl.phase), certBusy = /login|creating|registering/.test(cert.phase);
     var installed = status && status.phase === 'installed';
-    if (installed) list.append(tvItem({ state: t.paired ? 'ok' : 'running', text: t.paired ? 'TV pareada com este PC' : 'Pareando sozinho assim que o LazyGaming abrir na TV…' }));
+    if (installed) list.append(tvItem({ state: t.paired ? 'ok' : 'running', text: t.paired ? 'TV pareada com este PC' : 'Pareando sozinho assim que o ' + LGBrand.name + ' abrir na TV…' }));
     var note = '';
-    if (t && t.restartRequired) note = 'Para a TV encontrar este PC, o LazyGaming precisa reiniciar. Seus jogos e configurações continuam.';
-    else if (toolsMissing && !dlBusy) note = 'O LazyGaming baixa o Tizen Studio do site oficial da Samsung e instala sozinho. Ao instalar, você aceita a licença do Tizen Studio; o Windows pede permissão uma vez. Se ele já estiver instalado em outro lugar, escolha a pasta.';
-    else if (certMissing && !certBusy) note = 'O LazyGaming cria o certificado da Samsung para esta TV: você só entra na sua conta Samsung na página oficial (a senha não passa pelo LazyGaming). Se preferir, use o Certificate Manager com o DUID abaixo.';
+    if (t && t.restartRequired) note = 'Para a TV encontrar este PC, o ' + LGBrand.name + ' precisa reiniciar. Seus jogos e configurações continuam.';
+    else if (toolsMissing && !dlBusy) note = 'O ' + LGBrand.name + ' baixa o Tizen Studio do site oficial da Samsung e instala sozinho. Ao instalar, você aceita a licença do Tizen Studio; o Windows pede permissão uma vez. Se ele já estiver instalado em outro lugar, escolha a pasta.';
+    else if (certMissing && !certBusy) note = 'O ' + LGBrand.name + ' cria o certificado da Samsung para esta TV: você só entra na sua conta Samsung na página oficial (a senha não passa pelo ' + LGBrand.name + '). Se preferir, use o Certificate Manager com o DUID abaixo.';
     else if (status && status.message && !dlBusy && !certBusy) note = status.message + (status.help ? ' ' + status.help : '');
     else if (installed && !t.paired) note = tvCode ? '' : 'O app abre na TV e se conecta sozinho, sem código. Se ele não conectar, use Mostrar código.';
-    else if (installed) note = 'Tudo pronto. Abra o LazyGaming na TV para jogar.';
-    else if (t && !status.busy) note = 'O LazyGaming continua tentando sozinho enquanto esta opção estiver ligada. Tudo funciona por cabo enquanto isso.';
+    else if (installed) note = 'Tudo pronto. Abra o ' + LGBrand.name + ' na TV para jogar.';
+    else if (t && !status.busy) note = 'O ' + LGBrand.name + ' continua tentando sozinho enquanto esta opção estiver ligada. Tudo funciona por cabo enquanto isso.';
     $('frTvState').textContent = note;
     var duid = certMissing && status.duid;
     $('frTvCode').hidden = !tvCode && !duid;
@@ -301,7 +301,7 @@
   $('frTvDone').onclick = leaveTv;
   $('frTvRetry').onclick = function () { tvAction('check'); };
   $('frTvRestart').onclick = function () {
-    $('frTvState').textContent = 'Reiniciando o LazyGaming…'; $('frTvRestart').disabled = true;
+    $('frTvState').textContent = 'Reiniciando o ' + LGBrand.name + '…'; $('frTvRestart').disabled = true;
     api('/api/hub/restart', {}).catch(function (e) { $('frError').textContent = e.message; $('frTvRestart').disabled = false; });
   };
   $('frTvPair').onclick = function () {

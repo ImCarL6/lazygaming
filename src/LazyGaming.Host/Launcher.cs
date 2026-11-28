@@ -92,7 +92,7 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
         EnumWindows((h, _) => {
             GetWindowThreadProcessId(h, out var pid); if (!edgePids.Contains((int)pid)) return true;
             var title = new StringBuilder(256); GetWindowText(h, title, title.Capacity);
-            if (title.ToString().StartsWith("LazyGaming")) candidates.Add((h, (int)pid)); return true; }, 0);
+            if (title.ToString().StartsWith(Brand.Name) || title.ToString().StartsWith(Brand.Former)) candidates.Add((h, (int)pid)); return true; }, 0);
 
         var ownedPids = candidates.Select(c => c.Pid).Distinct().Where(pid => pid == process?.Id || OwnsProcess(pid)).ToHashSet();
         windowDiscovery = new { edgeProcesses = edgePids.Count, candidates = candidates.Count, ownedProcesses = ownedPids.Count };

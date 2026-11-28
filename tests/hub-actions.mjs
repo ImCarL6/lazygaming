@@ -45,7 +45,7 @@ const ctx = {
     return response(snapshot);
   }
 };
-vm.createContext(ctx); vm.runInContext(readFileSync(join(uiRoot,'hub.js'),'utf8'), ctx);
+vm.createContext(ctx); vm.runInContext(readFileSync(join(uiRoot,'brand.js'),'utf8'), ctx); vm.runInContext(readFileSync(join(uiRoot,'hub.js'),'utf8'), ctx);
 const flush = ()=>new Promise(resolve=>setImmediate(resolve));
 await flush();
 assert.equal($('connection').textContent,'Pronto','complete script initialized: ' + $('notice').textContent);

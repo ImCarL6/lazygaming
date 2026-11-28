@@ -24,7 +24,7 @@ public sealed class LocalFilePicker
             try {
                 cancellation.ThrowIfCancellationRequested();
                 // A visible owner gives the chooser a taskbar entry even if Windows refuses foreground activation.
-                using var owner = new Form { Text = "LazyGaming · Escolher arquivo", TopMost = true, ShowInTaskbar = true,
+                using var owner = new Form { Text = Brand.Name + " · Escolher arquivo", TopMost = true, ShowInTaskbar = true,
                     StartPosition = FormStartPosition.CenterScreen, Size = new System.Drawing.Size(440, 130),
                     FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false };
                 owner.Controls.Add(new Label { Text = "Conclua a seleção na janela do Windows ou cancele pela Central.", Dock = DockStyle.Fill, Padding = new Padding(16), AutoSize = false });
@@ -42,7 +42,7 @@ public sealed class LocalFilePicker
                     using var dialog = new FolderBrowserDialog { Description = "Escolha a pasta dos jogos", UseDescriptionForTitle = true };
                     path = dialog.ShowDialog(owner) == DialogResult.OK ? dialog.SelectedPath : null;
                 } else {
-                    using var dialog = new OpenFileDialog { Title = "LazyGaming · Escolher arquivo", CheckFileExists = true, Multiselect = false,
+                    using var dialog = new OpenFileDialog { Title = Brand.Name + " · Escolher arquivo", CheckFileExists = true, Multiselect = false,
                         Filter = kind switch { "executable" => "Jogo (*.exe)|*.exe", "manifest" => "Ficha de jogo (*.json)|*.json", "image" => "Imagens|*.jpg;*.jpeg;*.png;*.webp", _ => "Conteúdo do jogo|*.nup;main" } };
                     path = dialog.ShowDialog(owner) == DialogResult.OK ? dialog.FileName : null;
                 }

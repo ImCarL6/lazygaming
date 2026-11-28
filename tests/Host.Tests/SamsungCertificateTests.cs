@@ -48,7 +48,7 @@ static class SamsungCertificateTests
         }), default, port, "about:blank");
         await Task.Delay(200);
         for (int i = 0; i < 50 && page == null; i++) await Task.Delay(50);
-        Assert(waited.UserId == "u42" && page != null && page.Contains("Volte ao LazyGaming"), "login recebido pelo retorno local: " + waited.UserId + " | " + page);
+        Assert(waited.UserId == "u42" && page != null && page.Contains("Volte ao " + Brand.Name), "login recebido pelo retorno local: " + waited.UserId + " | " + page);
 
         // Pedido do distribuidor com as URIs exatas da extensão oficial.
         var (key, csrPem) = SamsungCertificates.Request("CN=TizenSDK, E=carl@example.com", "KLCDNLDVDORTK");

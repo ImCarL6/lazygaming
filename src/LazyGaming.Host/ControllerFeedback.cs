@@ -67,7 +67,7 @@ public sealed class ControllerFeedback : IDisposable
         public FeedbackWindow(bool inspection)
         {
             this.inspection = inspection;
-            Text = "LazyGaming — Mouse"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = inspection;
+            Text = Brand.Name + " — Mouse"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = inspection;
             TopMost = true; DoubleBuffered = true; BackColor = Color.FromArgb(23, 29, 40); StartPosition = FormStartPosition.Manual;
             timer.Tick += (_, _) =>
             {

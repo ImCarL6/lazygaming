@@ -18,7 +18,7 @@ public sealed class PcTray : IDisposable
             using var activeIcon = MakeIcon(Color.FromArgb(180,173,214));
             using var pausedIcon = MakeIcon(Color.Gray);
             using var menu = new ContextMenuStrip();
-            using var icon = new NotifyIcon { Icon = activeIcon, Text = "LazyGaming · Ativo", ContextMenuStrip = menu };
+            using var icon = new NotifyIcon { Icon = activeIcon, Text = Brand.Name + " · Ativo", ContextMenuStrip = menu };
             var notices = new NoticePolicy();
             async Task Execute(Func<Task> action) {
                 try { await action(); }
@@ -26,7 +26,7 @@ public sealed class PcTray : IDisposable
                     RuntimeDiagnostics.Report("tray", "action-failed", e);
                     var message = e is InvalidOperationException ? e.Message : "Não foi possível concluir. Tente novamente.";
                     if (!disposed && notices.Accept(message,Environment.TickCount64)) {
-                        try { icon.ShowBalloonTip(NoticePolicy.ReadingDuration(message),"LazyGaming",message,ToolTipIcon.Info); }
+                        try { icon.ShowBalloonTip(NoticePolicy.ReadingDuration(message),Brand.Name,message,ToolTipIcon.Info); }
                         catch (System.ComponentModel.Win32Exception) { } catch (InvalidOperationException) { }
                     }
                 }
@@ -41,7 +41,7 @@ public sealed class PcTray : IDisposable
             void Refresh() {
                 bool running = enabled(); toggle.Text = running ? "Pausar funcionamento" : "Ativar funcionamento";
                 toggle.Checked = running; icon.Icon = running ? activeIcon : pausedIcon;
-                icon.Text = running ? "LazyGaming · Ativo" : "LazyGaming · Pausado";
+                icon.Text = running ? Brand.Name + " · Ativo" : Brand.Name + " · Pausado";
             }
             using var timer = new System.Windows.Forms.Timer { Interval = 1000 };
             timer.Tick += (_,_) => {
