@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {readFileSync,writeFileSync,mkdirSync,rmSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdirSync,rmSync,realpathSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHmac,createHash,randomBytes} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
-const port=47978,base=`http://127.0.0.1:${port}`,data=join(tmpdir(),'lazygaming-test-'+port),root=join(tmpdir(),'lg-hub-http-'+randomBytes(8).toString('hex'));
-mkdirSync(join(data,'library'),{recursive:true});mkdirSync(root,{recursive:true});
+const port=47978,base=`http://127.0.0.1:${port}`,data=join(tmpdir(),'lazygaming-test-'+port),rootPath=join(tmpdir(),'lg-hub-http-'+randomBytes(8).toString('hex'));
+mkdirSync(join(data,'library'),{recursive:true});mkdirSync(rootPath,{recursive:true});
+const root=realpathSync.native(rootPath);
 writeFileSync(join(data,'library','settings.json'),JSON.stringify({Folders:[],Steam:false,Automatic:false,IntervalMinutes:5}));
 writeFileSync(join(data,'library','local-games.json'),'[]');
 const catalogEntry={Id:'wiki-Q213911',Metadata:{Title:'The Legend of Zelda: Ocarina of Time',Year:1998,Developers:['Nintendo'],Genres:['Aventura'],Platforms:['Nintendo 64'],Publishers:['Nintendo'],Description:'Aventura de Link.',Source:'wikipedia',SourceUrl:'https://pt.wikipedia.org/wiki/The_Legend_of_Zelda:_Ocarina_of_Time',CheckedAt:new Date().toISOString(),CatalogId:'wiki-Q213911'}};

@@ -2,29 +2,44 @@ name: Build e testes
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - name: Baixar o repositório
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configurar .NET 10
+        uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/setup-node@v4
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/setup-python@v5
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements-dev.txt
-      - run: node scripts/Auditar-Git.mjs
-      - run: python scripts/Obter-Motor.py
-      - run: ./scripts/Testar.ps1
+      - name: Instalar dependências de desenvolvimento
+        run: python -m pip install -r requirements-dev.txt
+      - name: Auditar arquivos preparados no Git
+        run: node scripts/Auditar-Git.mjs
+      - name: Obter e verificar o motor Moonlight
+        run: python scripts/Obter-Motor.py
+      - name: Executar a suíte de validação
+        run: ./scripts/Testar.ps1
         shell: pwsh
       - name: Verificar publicação PC sem instalar
         run: ./scripts/Publicar-PC.ps1
         shell: pwsh
-      - run: node scripts/Verificar-PC.mjs
+      - name: Verificar o pacote PC
+        run: node scripts/Verificar-PC.mjs
       - name: Preparar interface TV sem assinatura
         run: ./scripts/Empacotar-TV.ps1 -StageOnly
         shell: pwsh

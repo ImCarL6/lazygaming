@@ -21,7 +21,7 @@ public sealed class GameCatalog
     readonly SemaphoreSlim[] imageLocks = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
     sealed class InvalidSelection(string message) : InvalidOperationException(message);
     static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    const string UserAgent = "LazyGaming/0.28.4 (https://github.com/ImCarL6/lazygaming; game metadata)";
+    const string UserAgent = "LazyGaming/0.28.5 (https://github.com/ImCarL6/lazygaming; game metadata)";
     public GameCatalog(string directory, HttpClient? client = null)
     {
         root = Path.Combine(directory, "library", "catalog-search");

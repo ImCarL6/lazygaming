@@ -80,7 +80,7 @@ public sealed class WallpaperCatalog
     async Task<byte[]> Download(string url, int max, CancellationToken ct) {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); timeout.CancelAfter(TimeSpan.FromSeconds(12));
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.UserAgent.ParseAdd("LazyGaming/0.28.4 (https://github.com/ImCarL6/lazygaming; artwork gallery)");
+        request.Headers.UserAgent.ParseAdd("LazyGaming/0.28.5 (https://github.com/ImCarL6/lazygaming; artwork gallery)");
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         if ((int)response.StatusCode == 429) throw new InvalidOperationException("Limite temporário de consultas. Tente novamente em instantes.");
         response.EnsureSuccessStatusCode();
