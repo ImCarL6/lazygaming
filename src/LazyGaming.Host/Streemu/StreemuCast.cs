@@ -75,9 +75,8 @@ public sealed class StreemuCast(IStreemuBridge? bridge, Func<int?> gamePid, Time
             || !body.TryGetProperty("privacidade", out var privacy) || privacy.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(privacy.GetString()))
             return StreemuResult.Failure("parametro");
         if (bridge.Conectado && bridge.OrigemLive != null) return StreemuResult.Failure("ja-ao-vivo");
-        var pid = gamePid();
-        if (pid == null) return StreemuResult.Failure("sem-janela");
-        return await bridge.Transmitir(pid.Value, fpsValue, sound.GetString()!, privacy.GetString()!, ct);
+        // Sem processo identificado (jogo aberto por atalho, iniciador que sai): o Streemu transmite a tela inteira onde está a janela do launcher (spec 039).
+        return await bridge.Transmitir(gamePid() ?? 0, fpsValue, sound.GetString()!, privacy.GetString()!, ct);
     }
 
     public async Task<StreemuResult> Stop(CancellationToken ct) =>

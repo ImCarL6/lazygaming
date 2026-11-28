@@ -414,14 +414,14 @@ function streemuLabel(group, value) {
   var names = group === 'som' ? STREEMU_SOUND : STREEMU_PRIVACY; return names[value] || String(value);
 }
 // Estados da dock: sem ponte ou sem pareamento nada aparece; live do launcher = Encerrar live + selo; live iniciada no Streemu = só o selo.
-// Transmitir só aparece com um processo de jogo que o launcher acompanha (state.jogo): jogo aberto por atalho sem processo identificado não oferece.
+// Sem processo identificado (state.jogo false) ainda transmite: o Streemu pega a tela inteira em que o launcher está, com o som do PC.
 function streemuView(state, gameRunning) {
   var view = { cast: null, badge: false };
   if (!state || !state.disponivel) return view;
   var live = state.live === 'launcher' || state.live === 'streemu';
   view.badge = live;
   if (state.pareado && state.live === 'launcher') view.cast = { action: 'stop', text: 'Encerrar live' };
-  else if (state.pareado && !live && gameRunning && state.jogo !== false) view.cast = { action: 'start', text: 'Transmitir' };
+  else if (state.pareado && !live && gameRunning) view.cast = { action: 'start', text: state.jogo === false ? 'Transmitir a tela' : 'Transmitir', tela: state.jogo === false };
   return view;
 }
 function renderStreemu() {
