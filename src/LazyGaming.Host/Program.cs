@@ -494,13 +494,14 @@ pcHub.Map(app, artwork, hubSession, port);
 var streemuCast = new StreemuCast(streemuBridge, games.RunningPid);
 app.MapGet("/api/streemu", () => Results.Ok(streemuCast.State()));
 app.MapPost("/api/streemu/preparar", () => { streemuCast.Prepare(); return Results.Ok(streemuCast.State()); });
-app.MapGet("/api/streemu/capacidades", async (HttpContext ctx) => Results.Ok(StreemuCast.Reply(await streemuCast.Capabilities(ctx.RequestAborted))));
+// Use { return ...; } aqui: com "=> Results.Ok(...)" e só HttpContext, o C# escolhe RequestDelegate, descarta o resultado e responde 200 vazio.
+app.MapGet("/api/streemu/capacidades", async (HttpContext ctx) => { return Results.Ok(StreemuCast.Reply(await streemuCast.Capabilities(ctx.RequestAborted))); });
 app.MapPost("/api/streemu/transmitir", async (HttpContext ctx) => {
     RequireActivity();
     using var body = JsonDocument.Parse((string)ctx.Items["body"]!);
     return Results.Ok(StreemuCast.Reply(await streemuCast.Transmit(body.RootElement, ctx.RequestAborted)));
 });
-app.MapPost("/api/streemu/encerrar", async (HttpContext ctx) => Results.Ok(StreemuCast.Reply(await streemuCast.Stop(ctx.RequestAborted))));
+app.MapPost("/api/streemu/encerrar", async (HttpContext ctx) => { return Results.Ok(StreemuCast.Reply(await streemuCast.Stop(ctx.RequestAborted))); });
 async Task QuitHelper() {
     await games.Rescan(() => {
         if (environment.Active) throw new InvalidOperationException("Aguarde o fim da sessão antes de fechar o auxiliar.");
