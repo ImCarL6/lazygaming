@@ -201,7 +201,7 @@ public sealed class TvInstaller
     }
 
     // Copia somente os arquivos do app da TV e confere que todo recurso local do index existe.
-    public static readonly string[] Files = ["brand.js", "pairing.js", "index.html","style.css","controller-art.css","notices.js","diagnostics.js","app.js","platform.js","presentation.js","crypto.js","config.xml","stream.js","stream-policy.js","controller-art.js","first-run.js","advanced.js"];
+    public static readonly string[] Files = ["brand.js", "icon.png", "pairing.js", "index.html","style.css","controller-art.css","notices.js","diagnostics.js","app.js","platform.js","presentation.js","crypto.js","config.xml","stream.js","stream-policy.js","controller-art.js","first-run.js","advanced.js"];
     public static void Stage(string bundle, string stage) {
         Directory.CreateDirectory(stage);
         foreach (var file in Files) File.Copy(Path.Combine(bundle, file), Path.Combine(stage, file));
