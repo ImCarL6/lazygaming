@@ -9,7 +9,8 @@ namespace LazyGaming;
 public record CatalogMatch(string Id, string Name, string? Image = null);
 public record LocalArtwork(string Cover, string Backdrop, string CoverSourceUrl, string BackdropSourceUrl);
 public record GameMetadata(string? StoreId, string Title, int? Year, string[] Developers, string[] Genres, string SourceUrl, DateTime CheckedAt,
-    string Source = "steam", string? Description = null, string? Language = null, LocalArtwork? Artwork = null);
+    string Source = "steam", string? Description = null, string? Language = null, LocalArtwork? Artwork = null,
+    string[]? Platforms = null, string[]? Publishers = null, string? CatalogId = null);
 public record GameCustomization(string? Name = null, GameMetadata? Metadata = null, bool Manual = false, DateTime AttemptedAt = default);
 
 // Identidade pública e apresentação nunca autorizam abrir/fechar um processo.
@@ -28,7 +29,13 @@ public sealed class GameMetadataStore
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
     }
     public GameCustomization Customization(Game game) { lock (sync) return entries.GetValueOrDefault(game.Id) ?? new(); }
-    public GameMetadata? For(Game game) => game.LocalMetadata ?? Customization(game).Metadata;
+    public GameMetadata? For(Game game) {
+        if (game.LocalMetadata != null) return game.LocalMetadata;
+        var saved = Customization(game).Metadata;
+        // A varredura é a fonte das imagens ao lado do emulador. Uma ficha antiga não pode
+        // impedir a busca pública quando essas imagens deixam de existir.
+        return game.Id.StartsWith("emu-", StringComparison.Ordinal) && saved?.Source == "local" ? null : saved;
+    }
     public string DisplayName(Game game) => Customization(game).Name ?? For(game)?.Title ?? game.Name;
     public string? ArtworkId(Game game) => For(game)?.Source == "local" ? game.Id : For(game)?.StoreId ?? game.ArtworkId;
     void Save(string id, GameCustomization item)

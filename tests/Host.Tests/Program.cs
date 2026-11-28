@@ -1,8 +1,20 @@
 using LazyGaming;
 
+if (args.Contains("--verify-wallpapers")) { await WallpaperTests.Run(); return; }
+if (args.Contains("--verify-wallpapers-live")) { await WallpaperTests.Live(); return; }
+if (args.Contains("--verify-catalog-live")) { await GameCatalogTests.Live(); return; }
+if (args.Contains("--verify-catalog")) { await GameCatalogTests.Run(); return; }
+if (args.Contains("--verify-library")) {
+    await LibraryMetadataTests.Run(); await GameCatalogTests.Run(); await WallpaperTests.Run(); await LocalGameTests.Run();
+    await LaunchChoiceTests.Run(); await HubLibraryTests.Run(); await LaunchIsolationTests.Run(); await ProcessExitTests.Run(); return;
+}
+if (args.Contains("--verify-hub")) { await HubLibraryTests.Run(); return; }
 if (args.Contains("--process-lifetime-fixture")) { await Task.Delay(1000); Environment.Exit(259); return; }
 if (args.Contains("--runtime-identity-fixture")) { await Task.Delay(30000); return; }
 if (args.Contains("--verify-runtime-identity")) { RuntimeIdentityTests.Run(); return; }
+if (args.Contains("--verify-game-resolution")) { GameResolutionTests.Run(); return; }
+if (args.Length == 2 && args[0] == "--diagnostics-interrupted-fixture") { RuntimeDiagnosticsTests.InterruptedFixture(args[1]); return; }
+if (args.Contains("--verify-diagnostics")) { await RuntimeDiagnosticsTests.Run(); return; }
 if (args.Length == 3 && args[0] == "--monitor-preference-fixture") {
     new TvSession(args[1], new FakeOutput()).SetMonitors(bool.Parse(args[2]));
     Console.WriteLine("saved"); Console.Out.Flush();
@@ -10,8 +22,33 @@ if (args.Length == 3 && args[0] == "--monitor-preference-fixture") {
 }
 
 static void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
+{
+    // Área lógica do launcher: 1080 de altura em qualquer display/DPI, sem estourar em telas estreitas.
+    Assert(NativeDesktop.LauncherZoom(1920, 1080, 96) == 1, "1080p 100%");
+    Assert(NativeDesktop.LauncherZoom(3840, 2160, 96) == 2, "4K 100% não fica minúsculo");
+    Assert(Math.Abs(NativeDesktop.LauncherZoom(3840, 2160, 288) - 0.667) < .001, "4K 300% não fica gigante");
+    Assert(Math.Abs(NativeDesktop.LauncherZoom(2560, 1440, 120) - 1.067) < .001, "1440p 125%");
+    Assert(Math.Abs(NativeDesktop.LauncherZoom(3440, 1440, 96) - 1.333) < .001, "ultrawide usa a altura");
+    Assert(Math.Abs(NativeDesktop.LauncherZoom(1280, 1024, 96) - 0.889) < .001, "4:3/5:4 limitado pela largura");
+    Assert(NativeDesktop.LauncherZoom(0, 1080, 96) == 0, "janela sem tamanho não altera o zoom");
+    Assert(NativeDesktop.LauncherZoom(300, 300, 288) == 0, "tamanho inicial do Form não altera o zoom");
+    Console.WriteLine("PASS: zoom do launcher normaliza 1080p, 1440p, 4K (100%/300%), ultrawide e telas estreitas.");
+}
 var inactiveTv = new Displays.Screen("SAMSUNG", "physical-tv", 5, true, false, 3840, 2160, 60);
 Assert(Presentation.Cable([inactiveTv]).Available == true, "TV conectada inativa continua elegível a Cabo");
+{
+    // Padrão novo: outras telas ligadas; a oferta Samsung olha qualquer tela Samsung conectada, não só o destino escolhido.
+    Assert(!new InitialPcSetup("x").OnlyGameDisplay, "configuração inicial mantém outras telas ligadas por padrão");
+    var pc = new Displays.Screen("Monitor PC", @"\\?\DISPLAY#DEL1234#1", 5, true, true, 1920, 1080, 60);
+    var none = new PcPreferences(DisplayPath: pc.DevicePath);
+    Assert(PcSetup.SamsungScreens([pc]).Length == 0 && !PcSetup.SuggestSamsung([pc], none, false), "sem Samsung não há oferta");
+    Assert(PcSetup.SamsungScreens([pc, inactiveTv]).Length == 1 && PcSetup.SuggestSamsung([pc, inactiveTv], none, false), "Samsung conectada inativa, fora do destino, gera oferta");
+    Assert(PcSetup.SamsungScreens([pc, inactiveTv with { Available = false }]).Length == 0, "Samsung desconectada não gera oferta");
+    string Offer(PcPreferences p, bool paired) => System.Text.Json.JsonSerializer.Serialize(PcSetup.SamsungOffer([pc, inactiveTv], p, paired, false));
+    Assert(Offer(none, false).Contains("\"show\":true") && Offer(none with { SamsungHintDismissed = true }, false).Contains("\"show\":false"), "Agora não guarda a dispensa");
+    Assert(Offer(none with { SamsungHintDismissed = true }, true).Contains("\"linked\":true"), "vínculo existente mostra estado em vez de nova instalação");
+    Console.WriteLine("PASS: outras telas ligadas por padrão e oferta Samsung condicional.");
+}
 Assert(Presentation.Cable([inactiveTv with { Available = false }]).Available == false, "TV desconectada não oferece Cabo");
 Assert(Presentation.Cable([inactiveTv, inactiveTv with { DevicePath = "other-tv" }]).Available == null, "destino ambíguo não escolhe TV");
 bool streamRejected = false;
@@ -19,16 +56,61 @@ try { Presentation.Validate("stream"); } catch (InvalidOperationException) { str
 Assert(streamRejected, "Stream não configurado é rejeitado antes de preparar sessão");
 Presentation.Validate("cable");
 DisplayProfileTests.Run();
+PcSetupTests.Run();
+await MouseTogglePipelineTests.Run();
+await ControllerPipelineTests.Run();
+RuntimeDependencyTests.Run();
+HostStartupTests.Run();
+await PcCompatibilityTests.Run();
 await DisplayPreferenceTests.Run();
 StreamingTests.Run();
+GameResolutionTests.Run();
+await RuntimeDiagnosticsTests.Run();
+GameExitDiagnosticsTests.Run();
 PairingRecoveryTests.Run();
 RuntimeIdentityTests.Run();
 ControllerMenuTests.Run();
 InputFocusHandoffTests.Run();
 LauncherOpeningFocusTests.Run();
 TaskbarOverflowTests.Run();
+await TvInstallerTests.Run();
+await SamsungCertificateTests.Run();
+EmulatorLibraryTests.Run();
+{
+    // Sessões de áudio reais (somente leitura): valida as interfaces do mixer do Windows sem alterar volume.
+    var seen = new List<int>();
+    var any = Audio.SessionVolume(pid => { seen.Add(pid); return true; });
+    Assert(seen.Count == 0 || any is { Level: >= 0 and <= 100 }, "mixer do Windows lido");
+    Assert(Audio.SessionVolume(_ => false) == null, "sem processo correspondente não há volume");
+    Console.WriteLine($"PASS: mixer do Windows lido ({seen.Count} sessões de áudio, nenhuma alterada).");
+    // Escrita real num processo de teste que toca um som; o volume original desse app no mixer é restaurado.
+    var wav = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", "Windows Ding.wav");
+    var outputs = Audio.List();
+    Console.WriteLine($"INFO: {outputs.Count} saídas de áudio ativas, saída padrão: {outputs.Any(output => output.Current)}.");
+    if (outputs.Count == 0) {
+        Assert(any == null && seen.Count == 0, "sem saída ativa não há sessões de reprodução");
+        Assert(Audio.SetSessionVolume(_ => true, 35) == null, "sem saída ativa ajustar volume retorna indisponível");
+        Console.WriteLine("PASS: ausência de saída de áudio tratada sem erro. Teste físico de volume indisponível neste sistema.");
+    } else if (File.Exists(wav)) {
+        var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -Command \"$p = New-Object Media.SoundPlayer '" + wav + "'; for ($i = 0; $i -lt 12; $i++) { $p.PlaySync() }\"") { CreateNoWindow = true, UseShellExecute = false };
+        using var player = System.Diagnostics.Process.Start(psi)!;
+        try {
+            Audio.AppVolume? original = null;
+            for (int i = 0; i < 40 && original == null; i++) { await Task.Delay(100); original = Audio.SessionVolume(pid => pid == player.Id); }
+            Assert(original != null, "sessão do processo de teste encontrada");
+            try {
+                var changed = Audio.SetSessionVolume(pid => pid == player.Id, 35);
+                Assert(changed is { Level: 35 } && Audio.SessionVolume(pid => pid == player.Id) is { Level: 35 }, "volume do app ajustado e relido");
+            } finally { Audio.SetSessionVolume(pid => pid == player.Id, original!.Level); }
+            Assert(Audio.SessionVolume(pid => pid == player.Id)?.Level == original!.Level, "volume original restaurado");
+            Console.WriteLine("PASS: volume por aplicativo ajustado de verdade e restaurado.");
+        } finally { try { player.Kill(); } catch { } }
+    }
+}
 NativeDesktopTests.Run();
 await LibraryMetadataTests.Run();
+await GameCatalogTests.Run();
+await WallpaperTests.Run();
 await LocalGameTests.Run();
 await LaunchChoiceTests.Run();
 await HubLibraryTests.Run();

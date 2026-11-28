@@ -1,14 +1,20 @@
 # LazyGaming
 
+**0.28.5 — versão de teste para amigos (Windows x64).** Inclui a galeria de fundos em alta resolução da Central. Instalação por usuário, configuração inicial pelo controle e relatórios automáticos de falhas/estabilidade. Os relatórios ficam em `%LOCALAPPDATA%\LazyGaming\diagnostics`, com ZIPs em `reports`; **Configurações avançadas → Relatórios de problemas** abre a pasta. A coleta é local; compartilhar o ZIP é uma ação do usuário. [Instalação, diagnóstico e limites dos testes](docs/PC-PARA-AMIGOS.md).
+
 Launcher para escolher, abrir, continuar e encerrar jogos do PC pela TV Samsung ou por uma janela executável no Windows. Biblioteca e interface compartilhadas; DualSense conectado ao PC. HDMI é o caminho principal, com streaming Moonlight integrado como alternativa.
 
-## Estado — fontes 0.17.0
+## Estado e repositório
 
-A base 0.14.0 já foi usada no PC e em uma Samsung CU7700. A revisão 0.15 organiza o produto em módulos e adiciona testes de adaptadores de controle; 0.15.1 acrescenta fichas locais independentes da Steam; 0.15.2 abre o seletor Cabo/Stream imediatamente e permite escolher Cabo sem aguardar a consulta de Stream. Build/testes automatizados não substituem uso físico: estas revisões ainda precisam ser validadas com DualSense real e TV. Não é uma publicação na loja Samsung nem um instalador universal.
+LazyGaming é o nome provisório do projeto. Identificadores da solução, executável e app Tizen permanecem estáveis para preservar instalações e atualizações.
 
-A revisão 0.16 acrescenta a Central do PC para administrar jogos, pastas de busca automática, cadastros locais, monitores e áudio. O cadastro tem gravação durável, reserva e exclusão mútua entre importações; instalações indisponíveis continuam identificáveis na Central.
+| Referência | Situação em 28/11/2026 |
+| --- | --- |
+| Fontes | 0.28.5; última pré-release publicada: [v0.28.4](https://github.com/ImCarL6/lazygaming/releases/tag/v0.28.4). |
+| Integração | `main` é a linha principal; mudanças entram por branches curtas e pull requests com CI aprovado. |
+| Validação | CI prepara e verifica pacotes; assinatura, instalação e aceite físico são etapas separadas. |
 
-A revisão 0.17 permite várias versões sob uma única capa. No Pokopia, **Português (Brasil)** e **English** aparecem no próprio painel de Cabo/Stream; a versão em português usa os ícones DualSense. A última versão aberta fica guardada no PC e vale para PC/TV. Continuar retoma a versão em execução; para mudar, encerre pelo launcher e escolha o outro idioma ao jogar novamente. Jogos sem alternativas mantêm o fluxo anterior. [Cadastro de versões e contrato](docs/VERSOES-DE-JOGO.md).
+O monorrepositório reúne auxiliar Windows, interface PC/TV e testes. O fluxo de branches, commits, revisão e releases está em [CONTRIBUTING.md](CONTRIBUTING.md). As notas de cada release registram sua validação e limites. A versão das fontes não comprova a versão instalada no PC ou na TV.
 
 ## Usar no PC
 
@@ -21,6 +27,12 @@ powershell -NoProfile -File scripts/Testar.ps1
 powershell -NoProfile -File scripts/Publicar-PC.ps1
 ```
 
+Instalador para compartilhar (ZIP de distribuição + `LazyGaming-Setup-<versão>.exe` via IExpress do Windows, por usuário, sem assinatura digital):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Construir-Instalador-PC.ps1
+```
+
 O executável fica em `outputs/pc-package/LazyGaming.Host.exe`. Execute com `--lan` para disponibilizar o auxiliar na rede local. Com o auxiliar aberto, `--open-launcher` abre a interface nativa e reutiliza a instância. Os scripts não instalam serviço, tarefa automática, regra de Firewall nem alteram uma instalação existente. Se necessário, permita o executável somente na sua rede privada pelas configurações do Windows.
 
 O pacote é dependente dos runtimes do Windows listados acima. Para uso local existente, os atalhos `Iniciar-LazyGaming.cmd` e `Abrir-LazyGaming.cmd` usam `dist/LazyGaming`; publicar em outra pasta não atualiza esses atalhos automaticamente.
@@ -30,6 +42,14 @@ Abra `Central-LazyGaming.cmd`, execute o auxiliar com `--open-hub` ou use **Conf
 Em **Pastas e busca**, adicione pastas locais, ative ou pause a descoberta Steam e escolha busca automática a cada 1, 5, 15 ou 30 minutos. A rotina procura na pasta escolhida e nas instalações filhas, com deduplicação por instalação/processo; durante um jogo ou abertura pendente, aguarda outra oportunidade. A busca não executa jogos. Pastas indisponíveis e exclusões aparecem no resultado da busca. **Gerenciar** permite conferir arquivos, renomear, ocultar/reexibir e corrigir o caminho de um cadastro local, preservando identidade, ficha e artes. **Adicionar jogo** aceita executável direto, conteúdo Eglantine suportado e imagens locais opcionais, ou uma ficha JSON existente.
 
 Preferências ficam em `library/settings.json`, separadas do catálogo e dos jogos. Cadastro e preferências mantêm reserva `.bak`; uma leitura inválida pode recuperar a última gravação confirmada. Remover uma pasta da busca ou ocultar um jogo preserva seus arquivos e saves. Alterar a busca exige que não haja jogo aberto.
+
+Em **Adicionar jogo**, digitar o nome busca fichas na Steam e na Wikipédia/Wikidata, incluindo jogos de console. A lista prioriza edições do mesmo título com capa própria e ano em destaque (por exemplo, Zelda de 1998/2026 ou Resident Evil 4 de 2005/2023), elimina DLCs/trilhas sonoras e une a mesma edição entre fontes somente quando há vínculo público comprovado; escolher uma ficha abre a prévia com fundo quando disponível e preenche descrição, desenvolvedores, editoras e gêneros. O nome na biblioteca continua personalizável. **Informações, conteúdo e imagens** permite revisar os dados e substituir imagens por arquivos locais; **Usar cadastro manual** permite cadastrar qualquer título mesmo sem resultado público. A escolha da ficha nunca altera o executável ou autoriza abrir o jogo.
+
+O auxiliar consulta as fontes, identifica as requisições e guarda dados/imagens em `library/catalog-search`, com cache de busca por seis horas, limite de consultas guardadas e entradas, cancelamento de respostas antigas e recuperação parcial quando uma fonte falha. As imagens selecionadas são copiadas para o cadastro local, preservando a fonte; PC/TV recebem as artes pela biblioteca compartilhada. A cobertura, os campos e a resolução das imagens dependem das fontes: nenhum catálogo garante todos os jogos, e a indexação não acrescenta compatibilidade com outros emuladores. APIs: [MediaWiki](https://www.mediawiki.org/wiki/API:Main_page) e [propriedades de jogos do Wikidata](https://www.wikidata.org/wiki/Wikidata:WikiProject_Video_games/Properties).
+
+Para escolher fundos, use **Adicionar jogo → Buscar fundos em alta resolução** ou **Biblioteca → Gerenciar → Escolher fundo**. A galeria reúne Wallhaven, imagens da Steam para a ficha vinculada e Wikimedia Commons quando disponíveis; oferece mais páginas, miniaturas, resolução, prévia e link para a fonte. Só lista imagens horizontais a partir de 1920×1080, com filtro SFW no Wallhaven. A escolha é explícita: uma busca pelo nome pode incluir fan art e imagens de outras edições.
+
+O fundo escolhido fica salvo no PC em `library/wallpapers`, separado dos metadados, das artes automáticas e dos arquivos do jogo. Imagens são ajustadas até 3840×2160, sem ampliação; miniaturas têm até 600×338. O launcher PC/TV recebe a mesma escolha pelo auxiliar, inclusive offline. **Restaurar fundo automático** volta à arte anterior; mudar o fundo não altera o executável, nome ou pareamento. Créditos/licença disponíveis na fonte são preservados. Fontes: [Wallhaven](https://wallhaven.cc/help/api) e [Wikimedia Imageinfo](https://www.mediawiki.org/wiki/API:Imageinfo).
 
 ## Usar na TV
 

@@ -18,6 +18,7 @@ public sealed class GameLibrary
     public Dictionary<string, VdfNode> ArtworkMetadata { get; private set; } = [];
     public GameMetadataStore Metadata { get; }
     readonly string[] localFolders;
+    readonly bool discoverSteam;
     public GameLibrary(string directory, bool test = false, string? steamPath = null, IEnumerable<string>? nonSteamFolders = null, bool discoverChildren = false)
     {
         Directory = directory;
@@ -26,6 +27,7 @@ public sealed class GameLibrary
         // Um filho por instalação; reavaliado a cada busca para descobrir jogos novos.
         localFolders = nonSteamFolders?.ToArray() ?? [@"C:\Joguetes"];
         scanChildren = nonSteamFolders == null || discoverChildren;
+        discoverSteam = !test && steamPath == null;
         SteamPath = steamPath != null ? Path.GetFullPath(steamPath) : test ? Path.Combine(directory, "simulated-steam") : FindSteam();
         if (test) {
             var fixtures = Path.Combine(directory, "simulated-games"); System.IO.Directory.CreateDirectory(fixtures);
@@ -44,10 +46,28 @@ public sealed class GameLibrary
         using var machine = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Valve\Steam");
         using var machine64 = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Valve\Steam");
         var fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam");
-        return ChooseSteam([user?.GetValue("SteamPath") as string, machine?.GetValue("InstallPath") as string, machine64?.GetValue("InstallPath") as string, fallback]) ?? fallback;
+        return ChooseSteam(new[] { user?.GetValue("SteamPath") as string, machine?.GetValue("InstallPath") as string, machine64?.GetValue("InstallPath") as string, fallback }.Concat(CommonSteamRoots())) ?? fallback;
+    }
+    // Caminhos mais comuns de instalação/biblioteca Steam em todos os discos fixos (sem varredura profunda).
+    static readonly string[] SteamNames = ["Steam", "SteamLibrary", "Steam Library", "SteamGames", @"Program Files (x86)\Steam", @"Program Files\Steam", @"Games\Steam", @"Games\SteamLibrary", @"Jogos\Steam", @"Jogos\SteamLibrary", @"Programas\Steam"];
+    public static IEnumerable<string> CommonSteamRoots() {
+        IEnumerable<string> drives;
+        try { drives = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady).Select(d => d.RootDirectory.FullName).ToArray(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { yield break; }
+        foreach (var drive in drives) foreach (var name in SteamNames) yield return Path.Combine(drive, name);
+    }
+    // Biblioteca Steam a partir de uma pasta escolhida: a raiz, a própria steamapps ou steamapps\common.
+    public static string? SteamLibraryOf(string folder) {
+        try {
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+            foreach (var candidate in new[] { full, Path.GetDirectoryName(full), Path.GetDirectoryName(Path.GetDirectoryName(full) ?? "") })
+                if (!string.IsNullOrEmpty(candidate) && System.IO.Directory.Exists(Path.Combine(candidate, "steamapps")) && System.IO.Directory.EnumerateFiles(Path.Combine(candidate, "steamapps"), "appmanifest_*.acf").Any()) return candidate;
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        return null;
     }
     static string Compact(string text) => Regex.Replace(text.ToLowerInvariant(), "[^a-z0-9]", "");
-    public static bool IsHelper(string name) => Regex.IsMatch(name, "crash|unins|setup|install|server|anticheat|redist|dxsetup|webhelper|unitycrash|vc_redist|_xlate(?:\\.exe)?$|shader.*compil", RegexOptions.IgnoreCase);
+    public static bool IsHelper(string name) => Regex.IsMatch(name, "crash|unins|setup|install|server|anticheat|redist|dxsetup|webhelper|unitycrash|vc_redist|_xlate(?:\\.exe)?$|shader.*compil", RegexOptions.IgnoreCase)
+        || Regex.IsMatch(name, "^(pythonw?\\d*(\\.\\d+)*|pip\\d*(\\.\\d+)*|f2py|numpy-config|node|npm|npx|javaw?|git|7z|ffmpeg|ffprobe|cmake|conda|py)\\.exe$", RegexOptions.IgnoreCase);
     public static string LocalId(string folder) => "local-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar).ToLowerInvariant())))[..12];
     public static string IdentifyLocalTitle(string folder, string executable)
     {
@@ -83,7 +103,7 @@ public sealed class GameLibrary
                 foreach (var child in System.IO.Directory.EnumerateDirectories(folder))
                 {
                     var name = Path.GetFileName(child);
-                    if (Regex.IsMatch(name, "redist|extras|anticheat|support|prereq|crash|\\.git|node_modules|Engine|dotnet", RegexOptions.IgnoreCase)) continue;
+                    if (Regex.IsMatch(name, "redist|extras|anticheat|support|prereq|crash|\\.git|node_modules|Engine|dotnet|^\\.?venv$|^env$|site-packages|__pycache__|^python\\d*$|^Scripts$", RegexOptions.IgnoreCase)) continue;
                     if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0) Scan(child, depth + 1);
                 }
             }
@@ -99,6 +119,8 @@ public sealed class GameLibrary
         var folders = Path.Combine(SteamPath, "steamapps", "libraryfolders.vdf");
         if (File.Exists(folders)) foreach (var entry in VdfNode.TextFile(File.ReadAllText(folders)).Child("libraryfolders").Values.OfType<VdfNode>())
             if (!string.IsNullOrEmpty(entry.Text("path"))) libraries.Add(Path.GetFullPath(entry.Text("path")));
+        if (discoverSteam) foreach (var root in CommonSteamRoots()) if (SteamLibraryOf(root) is string found) libraries.Add(found);
+        foreach (var folder in preferences.Folders.Where(f => f.Enabled)) if (SteamLibraryOf(folder.Path) is string chosen) libraries.Add(chosen);
         foreach (var library in libraries)
         {
             var apps = Path.Combine(library, "steamapps"); if (!System.IO.Directory.Exists(apps)) continue;
@@ -175,6 +197,16 @@ public sealed class GameLibrary
             if (games.Any(g => string.Equals(g.Folder, Path.TrimEndingDirectorySeparator(folder), StringComparison.OrdinalIgnoreCase)
                 || g.Folder != null && folder.StartsWith(g.Folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))) continue;
             var candidates = Exes(folder);
+            // Emulador: uma capa por jogo encontrado na mesma pasta de busca (o emulador sozinho não é um jogo).
+            var emulator = candidates.FirstOrDefault(EmulatorLibrary.IsEmulator);
+            if (emulator != null) {
+                var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(folder));
+                var searchRoot = scanChildren && parent != null && preferences.Folders.Any(f => f.Enabled && string.Equals(Path.TrimEndingDirectorySeparator(f.Path), parent, StringComparison.OrdinalIgnoreCase)) ? parent : folder;
+                var found = EmulatorLibrary.Index(emulator, searchRoot);
+                if (found.Count == 0) notes.Add(Path.GetFileName(folder) + ": emulador sem jogos compatíveis encontrados");
+                games.AddRange(found.Where(g => !games.Any(x => x.Id == g.Id)));
+                continue;
+            }
             var process = SelectLocalProcess(folder, candidates);
             if (process == null) { notes.Add(Path.GetFileName(folder) + ": nenhum executável de jogo identificado"); continue; }
             if (games.Any(g => string.Equals(g.ProcessPath, process, StringComparison.OrdinalIgnoreCase))) continue;
