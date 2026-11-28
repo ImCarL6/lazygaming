@@ -15,8 +15,9 @@ public sealed class PcTray : IDisposable
             try {
             using var control = new Control(); _ = control.Handle; dispatcher = control;
             using var context = new ApplicationContext();
-            using var activeIcon = MakeIcon(Color.FromArgb(180,173,214));
-            using var pausedIcon = MakeIcon(Color.Gray);
+            // O mesmo ícone da marca do exe (barra de tarefas); pausado é a versão em cinza.
+            using var activeIcon = BrandIcon(gray: false);
+            using var pausedIcon = BrandIcon(gray: true);
             using var menu = new ContextMenuStrip();
             using var icon = new NotifyIcon { Icon = activeIcon, Text = Brand.Name + " · Ativo", ContextMenuStrip = menu };
             var notices = new NoticePolicy();
@@ -55,12 +56,20 @@ public sealed class PcTray : IDisposable
         }) { IsBackground = true, Name = "LazyGaming tray" };
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
     }
-    static Icon MakeIcon(Color color) {
-        using var bitmap = new Bitmap(32,32);
+    static Icon BrandIcon(bool gray) {
+        var size = SystemInformation.SmallIconSize;
+        using var source = typeof(PcTray).Assembly.GetManifestResourceStream("LazyGaming.Host.app.ico") is { } stream ? new Icon(stream, size) : null;
+        using var bitmap = new Bitmap(size.Width, size.Height);
         using (var g = Graphics.FromImage(bitmap)) {
-            g.Clear(Color.Transparent); g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var fill = new SolidBrush(color); g.FillEllipse(fill,1,1,30,30);
-            using var pen = new Pen(Color.White,4); g.DrawLines(pen,[new Point(11,8),new Point(11,23),new Point(23,23)]);
+            g.Clear(Color.Transparent); g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            using var image = source?.ToBitmap();
+            if (image == null) { using var fill = new SolidBrush(Color.FromArgb(180,173,214)); g.FillEllipse(fill,0,0,size.Width-1,size.Height-1); }
+            else if (!gray) g.DrawImage(image, 0, 0, size.Width, size.Height);
+            else {
+                using var attributes = new System.Drawing.Imaging.ImageAttributes();
+                attributes.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix([[.3f,.3f,.3f,0,0],[.59f,.59f,.59f,0,0],[.11f,.11f,.11f,0,0],[0,0,0,.7f,0],[0,0,0,0,1]]));
+                g.DrawImage(image, new Rectangle(0,0,size.Width,size.Height), 0,0,image.Width,image.Height, GraphicsUnit.Pixel, attributes);
+            }
         }
         var handle = bitmap.GetHicon();
         try { using var original = Icon.FromHandle(handle); return (Icon)original.Clone(); }

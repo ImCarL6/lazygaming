@@ -10,6 +10,7 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup><FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="app.ico" LogicalName="LazyGaming.Host.app.ico" /></ItemGroup>
   <ItemGroup><Content Include="..\..\tv\**\*" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3856.49" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../LazyGaming.Platform.Windows/LazyGaming.Platform.Windows.csproj" /></ItemGroup>
