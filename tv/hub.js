@@ -273,7 +273,7 @@ function endCapture() {
 }
 function pointerLabels() { $('mouseSpeedValue').textContent = $('mouseSpeed').value; $('mouseDeadzoneValue').textContent = $('mouseDeadzone').value + '%'; $('mouseCurveValue').textContent = $('mouseCurve').value; }
 for (const id of ['mouseSpeed','mouseDeadzone','mouseCurve']) $(id).oninput = pointerLabels;
-const titles = { library: ['Biblioteca', 'Confira os jogos e gerencie o que aparece no launcher.'], folders: ['Pastas e busca', 'Defina onde encontrar jogos e quando atualizar a biblioteca.'], add: ['Adicionar jogo', 'Traga uma instalação local para o seu launcher.'], system: ['Configurações', 'Ajuste as opções do LazyGaming neste PC.'] };
+const titles = { library: ['Biblioteca', 'Confira os jogos e gerencie o que aparece no launcher.'], folders: ['Pastas e busca', 'Defina onde encontrar jogos e quando atualizar a biblioteca.'], add: ['Adicionar jogo', 'Traga uma instalação local para o seu launcher.'], system: ['Configurações', 'Ajuste as opções do ' + LGBrand.name + ' neste PC.'] };
 function notice(text, error = false) { LGNotices.show($('notice'), text); $('notice').hidden = !text; $('notice').classList.toggle('error', error); LGNotices.show($('dialogNotice'), $('gameDialog').open ? text : ''); }
 async function api(path, body, options = {}) {
   const controller = new AbortController();
@@ -287,16 +287,16 @@ async function api(path, body, options = {}) {
   catch (error) {
     if (controller.signal.aborted) {
       if (options.signal?.aborted) throw error;
-      throw Error('O LazyGaming demorou para responder. Tente novamente.');
+      throw Error('O ' + LGBrand.name + ' demorou para responder. Tente novamente.');
     }
-    showOffline(false); throw Error('Abra o LazyGaming para continuar.');
+    showOffline(false); throw Error('Abra o ' + LGBrand.name + ' para continuar.');
   }
   if(response.status === 401) { showOffline(true); throw Error('Reabra a Central para continuar.'); }
   let result;
   try { result = await response.json(); }
   catch (error) {
     if (options.signal?.aborted) throw error;
-    throw Error(controller.signal.aborted ? 'O LazyGaming demorou para responder. Tente novamente.' : 'O LazyGaming enviou uma resposta incompleta. Tente novamente.');
+    throw Error(controller.signal.aborted ? 'O ' + LGBrand.name + ' demorou para responder. Tente novamente.' : 'O ' + LGBrand.name + ' enviou uma resposta incompleta. Tente novamente.');
   }
   if (!response.ok) throw Object.assign(Error(result.error || 'Não foi possível concluir a operação.'), { status: response.status }); return result;
   } finally { clearTimeout(timeout); options.signal?.removeEventListener('abort', cancel); }
@@ -323,7 +323,7 @@ window.addEventListener('pagehide', () => { pickerRequest?.abort(); cancelCatalo
 function rememberReopen(available) { if(available)sessionStorage.setItem('lg-reopen','yes'); $('reopenClient').hidden = sessionStorage.getItem('lg-reopen') !== 'yes'; }
 function showOffline(expired) {
   offline=true; endCapture(); $('offlinePanel').hidden=false; $('notice').hidden=true;
-  $('offlineTitle').textContent=expired ? 'Reabra a Central' : 'LazyGaming fechado';
+  $('offlineTitle').textContent=expired ? 'Reabra a Central' : LGBrand.name + ' fechado';
   $('offlineText').textContent=expired ? 'A conexão desta janela expirou.' : 'Abra o aplicativo para continuar.';
   $('connection').textContent='Fechado';document.body.classList.add('offline');
   $('content').inert=true;document.querySelector('nav').inert=true;$('scan').disabled=true;

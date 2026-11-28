@@ -23,11 +23,11 @@ public static class PcIntegration
     }
     public static bool HasDesktopShortcut() => File.Exists(DesktopLink);
     public static void SetDesktopShortcut(bool enabled) {
-        if (enabled) CreateLink(DesktopLink, "--open-launcher", "Abrir o LazyGaming");
+        if (enabled) CreateLink(DesktopLink, "--open-launcher", "Abrir o " + Brand.Name);
         else if (File.Exists(DesktopLink)) File.Delete(DesktopLink);
     }
     // Busca do Windows/menu Iniciar sempre encontra o app.
-    public static void EnsureStartMenu() { if (!File.Exists(MenuLink)) CreateLink(MenuLink, "--open-launcher", "Abrir o LazyGaming"); }
+    public static void EnsureStartMenu() { if (!File.Exists(MenuLink)) CreateLink(MenuLink, "--open-launcher", "Abrir o " + Brand.Name); }
     static void CreateLink(string path, string arguments, string description) {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var type = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("Não foi possível criar o atalho neste Windows.");

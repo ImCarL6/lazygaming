@@ -42,7 +42,7 @@ public sealed class SamsungCertificates(HttpClient http, string folder)
                 using (client) {
                     var (path, body) = await ReadRequest(client.GetStream(), timeout.Token);
                     var login = path.StartsWith(CallbackPath, StringComparison.Ordinal) ? ParseCallback(body) : null;
-                    await Respond(client.GetStream(), login != null ? "Login concluído. Volte ao LazyGaming." : "Aguardando o login da Samsung…", timeout.Token);
+                    await Respond(client.GetStream(), login != null ? "Login concluído. Volte ao " + Brand.Name + "." : "Aguardando o login da Samsung…", timeout.Token);
                     if (login != null) return login;
                 }
             }
@@ -63,7 +63,7 @@ public sealed class SamsungCertificates(HttpClient http, string folder)
         return (first.Length > 1 ? first[1] : "", headerEnd >= 0 ? all[(headerEnd + 4)..] : "");
     }
     static async Task Respond(NetworkStream stream, string message, CancellationToken cancel) {
-        var html = "<!doctype html><meta charset=utf-8><title>LazyGaming</title><body style=\"font:18px system-ui;background:#0b1019;color:#eee;display:grid;place-items:center;height:100vh;margin:0\">" + WebUtility.HtmlEncode(message) + "</body>";
+        var html = "<!doctype html><meta charset=utf-8><title>" + Brand.Name + "</title><body style=\"font:18px system-ui;background:#0b1019;color:#eee;display:grid;place-items:center;height:100vh;margin:0\">" + WebUtility.HtmlEncode(message) + "</body>";
         var body = Encoding.UTF8.GetBytes(html);
         var head = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n");
         await stream.WriteAsync(head, cancel); await stream.WriteAsync(body, cancel);

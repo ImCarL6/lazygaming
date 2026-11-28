@@ -179,7 +179,7 @@ public sealed class NativeDesktop(string directory, Uri origin, Func<nint> gameW
     public void Dispose() { closeSound?.Dispose(); var window = form; try { if (window is { IsDisposed: false }) window.BeginInvoke(window.Close); } catch (InvalidOperationException) { } }
 
     sealed class GlassWindow : Form {
-        public GlassWindow() { Text = "LazyGaming — PC"; FormBorderStyle = FormBorderStyle.None; BackColor = Color.Black; StartPosition = FormStartPosition.Manual; TopMost = true; AutoScaleMode = AutoScaleMode.None; }
+        public GlassWindow() { Text = Brand.Name + " — PC"; FormBorderStyle = FormBorderStyle.None; BackColor = Color.Black; StartPosition = FormStartPosition.Manual; TopMost = true; AutoScaleMode = AutoScaleMode.None; }
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 }; Marshal.ThrowExceptionForHR(DwmExtendFrameIntoClientArea(Handle, ref margins)); }
         [StructLayout(LayoutKind.Sequential)] struct Margins { public int Left, Right, Top, Bottom; }
         [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(nint window, ref Margins margins);

@@ -26,7 +26,7 @@
       if (state.revision === 0 && television) { await saveShared(); return; }
       if (state.revision !== sharedRevision && !editing && !applying) { settings = state.settings; sharedRevision = state.revision; label(); }
       var status = document.getElementById('streamSharedStatus');
-      status.textContent = state.online ? (state.active ? 'Transmissão ativa na TV' : 'TV conectada') : 'Abra o LazyGaming na TV para transmitir.';
+      status.textContent = state.online ? (state.active ? 'Transmissão ativa na TV' : 'TV conectada') : 'Abra o ' + LGBrand.name + ' na TV para transmitir.';
       if (!television) { document.getElementById('streamProfile').textContent = state.profile || ''; if (state.notice && !editing) note(state.notice); }
       if (television && state.command && !applying) {
         var completed = state.command.id;

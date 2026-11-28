@@ -5,6 +5,7 @@ using System.Windows.Forms;
 
 internal static class RecuperarConexao
 {
+    const string Marca = "Streemu Play"; // nome que a pessoa lê
     [STAThread]
     private static int Main()
     {
@@ -12,7 +13,7 @@ internal static class RecuperarConexao
         {
             string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", ".."));
             string script = Path.Combine(root, "scripts", "Recuperar-Conexao.ps1");
-            if (!File.Exists(script)) throw new FileNotFoundException("A recuperação do LazyGaming não foi encontrada.");
+            if (!File.Exists(script)) throw new FileNotFoundException("A recuperação do " + Marca + " não foi encontrada.");
             var info = new ProcessStartInfo
             {
                 FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"),
@@ -31,7 +32,7 @@ internal static class RecuperarConexao
         }
         catch (Exception error)
         {
-            MessageBox.Show(error.Message, "LazyGaming - Conexão", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(error.Message, Marca + " - Conexão", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return 1;
         }
     }

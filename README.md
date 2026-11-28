@@ -1,12 +1,14 @@
-# LazyGaming
+# Streemu Play
+
+*Antes chamado LazyGaming.*
 
 **0.28.5 — versão de teste para amigos (Windows x64).** Inclui a galeria de fundos em alta resolução da Central. Instalação por usuário, configuração inicial pelo controle e relatórios automáticos de falhas/estabilidade. Os relatórios ficam em `%LOCALAPPDATA%\LazyGaming\diagnostics`, com ZIPs em `reports`; **Configurações avançadas → Relatórios de problemas** abre a pasta. A coleta é local; compartilhar o ZIP é uma ação do usuário. [Instalação, diagnóstico e limites dos testes](docs/PC-PARA-AMIGOS.md).
 
-Launcher para escolher, abrir, continuar e encerrar jogos do PC pela TV Samsung ou por uma janela executável no Windows. Biblioteca e interface compartilhadas; DualSense conectado ao PC. HDMI é o caminho principal, com streaming Moonlight integrado como alternativa.
+O Streemu Play é um launcher para escolher, abrir, continuar e encerrar jogos do PC pela TV Samsung ou por uma janela executável no Windows. Biblioteca e interface compartilhadas; DualSense conectado ao PC. HDMI é o caminho principal, com streaming Moonlight integrado como alternativa.
 
 ## Estado e repositório
 
-LazyGaming é o nome provisório do projeto. Identificadores da solução, executável e app Tizen permanecem estáveis para preservar instalações e atualizações.
+Streemu Play é o nome do produto (antes LazyGaming). Identificadores da solução, executável e app Tizen permanecem estáveis para preservar instalações e atualizações.
 
 | Referência | Situação em 28/11/2026 |
 | --- | --- |

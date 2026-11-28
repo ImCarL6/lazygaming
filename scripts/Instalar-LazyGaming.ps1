@@ -3,6 +3,7 @@ param([string]$Package = (Join-Path $PSScriptRoot 'LazyGaming.zip'), [switch]$Qu
 # Instalador por usuário (sem administrador). Executado pelo LazyGaming-Setup.exe (IExpress).
 # Instala em %LOCALAPPDATA%\Programs\LazyGaming; dados e configurações ficam em %LOCALAPPDATA%\LazyGaming e são preservados.
 $ErrorActionPreference = 'Stop'
+$Brand = 'Streemu Play' # nome que a pessoa lê; identificadores técnicos continuam LazyGaming
 $installStage = 'preflight'
 $diagnosticFile = if (!$Root -and !$SkipIntegration) { Join-Path $env:LOCALAPPDATA 'LazyGaming/diagnostics/installer.jsonl' } else { $null }
 function InstallDiagnostic([string]$result, [System.Exception]$failure = $null) {
@@ -17,7 +18,7 @@ function InstallDiagnostic([string]$result, [System.Exception]$failure = $null) 
 InstallDiagnostic 'started'
 Add-Type -AssemblyName System.Windows.Forms
 function Say([string]$text, [string]$icon = 'Information') {
-    if (!$Quiet) { [void][System.Windows.Forms.MessageBox]::Show($text, 'LazyGaming', 'OK', $icon) } else { Write-Output $text }
+    if (!$Quiet) { [void][System.Windows.Forms.MessageBox]::Show($text, $Brand, 'OK', $icon) } else { Write-Output $text }
 }
 function FileSha256([string]$path) {
     $stream = [IO.File]::OpenRead($path)
@@ -26,7 +27,7 @@ function FileSha256([string]$path) {
     finally { $hash.Dispose(); $stream.Dispose() }
 }
 try {
-    if (![Environment]::Is64BitOperatingSystem) { throw 'O LazyGaming precisa do Windows de 64 bits.' }
+    if (![Environment]::Is64BitOperatingSystem) { throw "O $Brand precisa do Windows de 64 bits." }
     $programs = if ($Root) { $Root } else { Join-Path $env:LOCALAPPDATA 'Programs' }
     $target = Join-Path $programs 'LazyGaming'
     $previous = Join-Path $programs 'LazyGaming.anterior'
@@ -35,7 +36,7 @@ try {
 
     # Nunca substituir binários em uso nem encerrar processos por conta própria.
     $running = @(Get-CimInstance Win32_Process -Filter "Name='LazyGaming.Host.exe'" | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $exe })
-    if ($running.Count) { throw 'O LazyGaming está aberto. Saia pelo ícone da área de notificação (Sair do LazyGaming) e execute o instalador novamente.' }
+    if ($running.Count) { throw "O $Brand está aberto. Saia pelo ícone da área de notificação (Sair do $Brand) e execute o instalador novamente." }
 
     $installStage = 'extracting-package'
     Expand-Archive -LiteralPath $Package -DestinationPath $stage -Force
@@ -71,14 +72,14 @@ try {
         $link = $shell.CreateShortcut($path); $link.TargetPath = $exe; $link.Arguments = $arguments
         $link.WorkingDirectory = $target; $link.IconLocation = "$exe,0"; $link.Description = $description; $link.Save()
     }
-    Shortcut (Join-Path $menu 'LazyGaming.lnk') '--open-launcher' 'Abrir o launcher do LazyGaming'
+    Shortcut (Join-Path $menu 'LazyGaming.lnk') '--open-launcher' "Abrir o launcher do $Brand"
     Shortcut (Join-Path $menu 'Central do LazyGaming.lnk') '--open-hub' 'Biblioteca, telas, controle e configurações'
-    Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'LazyGaming.lnk') '--open-launcher' 'Abrir o launcher do LazyGaming'
+    Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'LazyGaming.lnk') '--open-launcher' "Abrir o launcher do $Brand"
 
     # Desinstalação aparece em Configurações > Aplicativos (somente este usuário).
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LazyGaming'
     New-Item -Path $key -Force | Out-Null
-    $values = @{ DisplayName = 'LazyGaming'; DisplayVersion = [string]$release.version; Publisher = 'LazyGaming'; InstallLocation = $target; DisplayIcon = "$exe,0"; NoModify = 1; NoRepair = 1
+    $values = @{ DisplayName = $Brand; DisplayVersion = [string]$release.version; Publisher = $Brand; InstallLocation = $target; DisplayIcon = "$exe,0"; NoModify = 1; NoRepair = 1
         UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$uninstall`"" }
     foreach ($name in $values.Keys) { New-ItemProperty -Path $key -Name $name -Value $values[$name] -PropertyType ($(if ($values[$name] -is [int]) { 'DWord' } else { 'String' })) -Force | Out-Null }
 
@@ -91,7 +92,7 @@ try {
     Start-Process -FilePath $exe -ArgumentList '--open-launcher' -WorkingDirectory $target
     InstallDiagnostic 'completed'
     # O launcher abrindo em tela cheia é a confirmação; uma caixa de sucesso ficaria atrás dele e prenderia o instalador.
-    if ($note) { Say ("LazyGaming $($release.version) instalado.$note") 'Warning' } elseif ($Quiet) { Write-Output "LazyGaming $($release.version) instalado." }
+    if ($note) { Say ("$Brand $($release.version) instalado.$note") 'Warning' } elseif ($Quiet) { Write-Output "$Brand $($release.version) instalado." }
 } catch {
     InstallDiagnostic 'failed' $_.Exception
     if ($stage -and (Test-Path -LiteralPath $stage)) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }

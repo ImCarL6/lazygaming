@@ -27,7 +27,7 @@ public sealed class HostInstanceLease : IDisposable
     public static HostInstanceLease Acquire(string directory) {
         Directory.CreateDirectory(directory);
         try { return new(new FileStream(Path.Combine(directory,"host.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)); }
-        catch(IOException e) { throw new InvalidOperationException("O perfil do LazyGaming está em uso ou temporariamente indisponível. Aguarde e tente novamente.",e); }
+        catch(IOException e) { throw new InvalidOperationException("O perfil do "+Brand.Name+" está em uso ou temporariamente indisponível. Aguarde e tente novamente.",e); }
     }
     public void Dispose() => handle.Dispose();
 }

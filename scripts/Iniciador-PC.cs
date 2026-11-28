@@ -10,6 +10,7 @@ using System.Windows.Forms;
 
 internal static class LazyGamingStarter
 {
+    const string Marca = "Streemu Play"; // nome que a pessoa lê
     internal sealed class CheckResult {
         public bool Ready;
         public bool WebView2Available;
@@ -38,7 +39,7 @@ internal static class LazyGamingStarter
         if (!Environment.Is64BitOperatingSystem) return Failure("Este pacote precisa do Windows de 64 bits.",null);
         foreach (string name in new[] { "LazyGaming.Host.exe","LazyGaming.Host.dll","LazyGaming.Host.runtimeconfig.json","LazyGaming.Host.deps.json",
             "Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","wwwroot/index.html","wwwroot/hub.html" })
-            if (!File.Exists(Path.Combine(directory,name))) return Failure("Alguns arquivos do LazyGaming estão ausentes. Extraia novamente o ZIP completo para uma pasta local.",null);
+            if (!File.Exists(Path.Combine(directory,name))) return Failure("Alguns arquivos do " + Marca + " estão ausentes. Extraia novamente o ZIP completo para uma pasta local.",null);
         bool complete=SelfContained(directory);
         if (complete) foreach(string name in new[]{"hostfxr.dll","hostpolicy.dll","coreclr.dll","System.Private.CoreLib.dll"})
             if(!File.Exists(Path.Combine(directory,name))) return Failure("O pacote que inclui o .NET está incompleto. Extraia novamente o ZIP completo.",null);
@@ -68,12 +69,12 @@ internal static class LazyGamingStarter
                     Message=available?"Tudo pronto.":"O launcher precisa do WebView2. A Central pode ser usada no navegador enquanto isso." };
             }
         } catch {
-            return Failure("Não foi possível verificar os componentes do LazyGaming. Confira se o pacote foi extraído e se a pasta está disponível.",null);
+            return Failure("Não foi possível verificar os componentes do " + Marca + ". Confira se o pacote foi extraído e se a pasta está disponível.",null);
         }
     }
     static void Explain(CheckResult result) {
         Application.EnableVisualStyles();
-        using(var form=new Form { Text="LazyGaming",Width=510,Height=240,StartPosition=FormStartPosition.CenterScreen,
+        using(var form=new Form { Text=Marca,Width=510,Height=240,StartPosition=FormStartPosition.CenterScreen,
             FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false }) {
             form.Font=new Font("Segoe UI",10);
             var label=new Label { Text=result.Message,Left=20,Top=20,Width=450,Height=115 };
@@ -106,6 +107,6 @@ internal static class LazyGamingStarter
                 }
             }
             return 0;
-        } catch { Explain(Failure("Não foi possível abrir o LazyGaming. Confira os arquivos e as permissões da pasta.",null));return 1; }
+        } catch { Explain(Failure("Não foi possível abrir o " + Marca + ". Confira os arquivos e as permissões da pasta.",null));return 1; }
     }
 }

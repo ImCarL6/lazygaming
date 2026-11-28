@@ -77,7 +77,7 @@ public sealed class TvInstaller
             if (!tv.DeveloperMode) {
                 steps.Add(new("developer", "fail", "Modo desenvolvedor desligado"));
                 return Done("developer-off", "Na TV: Apps, digite 12345, ligue Developer Mode e informe " + Join(mine) + ".",
-                    "Se a TV pedir, reinicie-a você mesmo. O LazyGaming continua tentando sozinho.", tv);
+                    "Se a TV pedir, reinicie-a você mesmo. O " + Brand.Name + " continua tentando sozinho.", tv);
             }
             if (!mine.Contains(tv.DeveloperIp)) {
                 steps.Add(new("developer", "fail", "Modo desenvolvedor aponta para " + (tv.DeveloperIp.Length > 0 ? tv.DeveloperIp : "outro endereço")));
@@ -89,14 +89,14 @@ public sealed class TvInstaller
             if (tools == null) {
                 steps.Add(new("tools", "fail", "Ferramentas Tizen não encontradas neste PC"));
                 return Done("tools-missing", "Baixe e instale o Tizen Studio pelo botão abaixo, ou escolha a pasta se ele já estiver instalado.",
-                    "Assim que o instalador terminar, o LazyGaming encontra as ferramentas sozinho.", tv);
+                    "Assim que o instalador terminar, o " + Brand.Name + " encontra as ferramentas sozinho.", tv);
             }
             steps.Add(new("tools", "ok", "Ferramentas Tizen em " + tools.Root));
             var serial = tv.Ip + ":" + SdbPort;
             var connect = await runner.Run(tools.Sdb, ["connect", serial], TimeSpan.FromSeconds(20), null, cancel);
             if (connect.Code != 0 || !Regex.IsMatch(connect.Output, @"connected to|already connected", RegexOptions.IgnoreCase)) {
                 steps.Add(new("access", "fail", "A TV recusou a conexão de desenvolvimento"));
-                return Done("sdb-failed", "Confira o endereço no Developer Mode e permita o LazyGaming/SDB no Firewall desta rede.", Trim(connect.Output), tv);
+                return Done("sdb-failed", "Confira o endereço no Developer Mode e permita o " + Brand.Name + "/SDB no Firewall desta rede.", Trim(connect.Output), tv);
             }
             if (tools.Profile == null) {
                 // O certificado Samsung precisa do DUID desta TV: ler pelo SDB para o usuário copiar no Certificate Manager.
@@ -108,7 +108,7 @@ public sealed class TvInstaller
                 var status = new Status("profile-missing", steps.ToArray(), tv, null,
                     hasManager ? "Abra o Certificate Manager, entre com sua conta Samsung e crie um certificado de TV (Samsung) incluindo o DUID desta TV."
                                : "Instale a Samsung Certificate Extension: no Package Manager, aba Extension SDK, instale Samsung Certificate Extension.",
-                    hasManager ? "Use o tipo TV, privilégio Public e a opção Samsung (se ela não aparecer, instale a Samsung Certificate Extension no Package Manager, aba Extension SDK). Ao salvar, o LazyGaming continua sozinho." : "Depois abra o Certificate Manager por aqui.",
+                    hasManager ? "Use o tipo TV, privilégio Public e a opção Samsung (se ela não aparecer, instale a Samsung Certificate Extension no Package Manager, aba Extension SDK). Ao salvar, o " + Brand.Name + " continua sozinho." : "Depois abra o Certificate Manager por aqui.",
                     false, DateTimeOffset.UtcNow, duid, hasManager, tools.PackageManager != null);
                 lock (sync) Current = status; return status;
             }
@@ -121,11 +121,11 @@ public sealed class TvInstaller
             steps.Add(new("access", "ok", "Acesso de desenvolvimento confirmado"));
             var installed = InstalledVersion(list.Output);
             if (!Newer(BundledVersion, installed)) {
-                steps.Add(new("app", "ok", "LazyGaming " + installed + " instalado na TV"));
+                steps.Add(new("app", "ok", Brand.Name + " " + installed + " instalado na TV"));
                 failedFingerprint = null;
                 return Done("installed", null, null, tv, installed);
             }
-            steps.Add(new("app", install ? "running" : "pending", installed == null ? "Instalar LazyGaming " + BundledVersion : "Atualizar de " + installed + " para " + BundledVersion));
+            steps.Add(new("app", install ? "running" : "pending", installed == null ? "Instalar " + Brand.Name + " " + BundledVersion : "Atualizar de " + installed + " para " + BundledVersion));
             if (!install) return Done("ready", null, null, tv, installed);
             var fingerprint = tv.Ip + "|" + installed + "|" + BundledVersion + "|" + tools.Profile;
             if (!force && fingerprint == failedFingerprint && System.Environment.TickCount64 < retryAfter) { steps[^1] = steps[^1] with { State = "fail" }; return Done("install-failed", "A última tentativa falhou. Use Tentar agora depois de corrigir.", null, tv, installed); }
@@ -140,7 +140,7 @@ public sealed class TvInstaller
             // Só a TV confirma a versão nova: a saída do CLI não basta.
             var after = InstalledVersion((await runner.Run(tools.Sdb, ["-s", serial, "shell", "0", "vd_applist"], TimeSpan.FromSeconds(30), null, cancel)).Output);
             if (after != BundledVersion) { steps[^1] = steps[^1] with { State = "fail", Text = "A TV não confirmou a versão instalada" }; return Done("install-failed", "Tente novamente.", null, tv, after); }
-            steps[^1] = steps[^1] with { State = "ok", Text = "LazyGaming " + after + " instalado na TV" };
+            steps[^1] = steps[^1] with { State = "ok", Text = Brand.Name + " " + after + " instalado na TV" };
             await runner.Run(tools.Cli, ["run", "-p", AppId, "-s", serial], TimeSpan.FromSeconds(30), ToolEnvironment(tools), cancel);
             return Done("installed", null, null, tv, after);
         }
@@ -201,7 +201,7 @@ public sealed class TvInstaller
     }
 
     // Copia somente os arquivos do app da TV e confere que todo recurso local do index existe.
-    public static readonly string[] Files = ["pairing.js", "index.html","style.css","controller-art.css","notices.js","diagnostics.js","app.js","platform.js","presentation.js","crypto.js","config.xml","stream.js","stream-policy.js","controller-art.js","first-run.js","advanced.js"];
+    public static readonly string[] Files = ["brand.js", "icon.png", "marca.png", "pairing.js", "index.html","style.css","controller-art.css","notices.js","diagnostics.js","app.js","platform.js","presentation.js","crypto.js","config.xml","stream.js","stream-policy.js","controller-art.js","first-run.js","advanced.js"];
     public static void Stage(string bundle, string stage) {
         Directory.CreateDirectory(stage);
         foreach (var file in Files) File.Copy(Path.Combine(bundle, file), Path.Combine(stage, file));

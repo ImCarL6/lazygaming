@@ -1,5 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$InstallationDirectory, [switch]$VerifyOnly)
 $ErrorActionPreference = 'Stop'
+$Brand = 'Streemu Play' # nome exibido; identificadores tecnicos continuam LazyGaming
 # Run from the NEW extracted package. User data stays in LocalAppData.
 $source = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
 $target = [IO.Path]::GetFullPath($InstallationDirectory).TrimEnd('\')
@@ -47,8 +48,8 @@ $data = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'LazyGa
 if (Test-Path -LiteralPath (Join-Path $data 'session.json')) { throw 'Encerre o jogo pelo launcher e aguarde a restauracao das telas antes de atualizar.' }
 function Assert-Closed {
     foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name='LazyGaming.Host.exe'")) {
-        if (!$process.ExecutablePath) { throw 'Nao foi possivel conferir o auxiliar aberto. Feche o LazyGaming antes de atualizar.' }
-        if ([IO.Path]::GetFullPath($process.ExecutablePath) -eq (Join-Path $target 'LazyGaming.Host.exe')) { throw 'Feche o LazyGaming antes de atualizar. Nenhum processo foi encerrado.' }
+        if (!$process.ExecutablePath) { throw "Nao foi possivel conferir o auxiliar aberto. Feche o $Brand antes de atualizar." }
+        if ([IO.Path]::GetFullPath($process.ExecutablePath) -eq (Join-Path $target 'LazyGaming.Host.exe')) { throw "Feche o $Brand antes de atualizar. Nenhum processo foi encerrado." }
     }
 }
 Assert-Closed

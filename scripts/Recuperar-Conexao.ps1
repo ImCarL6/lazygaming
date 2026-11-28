@@ -1,5 +1,6 @@
 ﻿param([switch]$Silent)
 $ErrorActionPreference = 'Stop'
+$taskBrand = 'Streemu Play' # nome que a pessoa lê; identificadores técnicos continuam LazyGaming
 $taskRoot = Split-Path -Parent $PSScriptRoot
 $taskExe = Join-Path $taskRoot 'dist\LazyGaming\LazyGaming.Host.exe'
 $taskData = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'LazyGaming'
@@ -65,10 +66,10 @@ function Test-Connection([string[]]$Addresses) {
 }
 function Assert-NoGameForConnectionRepair {
     foreach ($name in @('session.json', 'transport-session.json')) {
-        if (Test-Path -LiteralPath (Join-Path $taskData $name)) { throw 'Existe uma sessão de jogo. Encerre-a pelo LazyGaming antes de recuperar a conexão.' }
+        if (Test-Path -LiteralPath (Join-Path $taskData $name)) { throw "Existe uma sessão de jogo. Encerre-a pelo $taskBrand antes de recuperar a conexão." }
     }
     try { $status = Get-ConnectionStatus } catch { $status = $null }
-    if ($status -and ($status.state.environment.active -or @($status.state.games | Where-Object { $_.running -or $_.starting }).Count)) { throw 'Existe um jogo aberto. Encerre-o pelo LazyGaming antes de recuperar a conexão.' }
+    if ($status -and ($status.state.environment.active -or @($status.state.games | Where-Object { $_.running -or $_.starting }).Count)) { throw "Existe um jogo aberto. Encerre-o pelo $taskBrand antes de recuperar a conexão." }
     $library = & $taskExe --inspect-library | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or !$library.games) { throw 'Não foi possível conferir os jogos; nenhuma alteração foi feita.' }
     $paths = @($library.games | ForEach-Object { $_.ProcessPath })
@@ -78,7 +79,7 @@ function Assert-NoGameForConnectionRepair {
 try {
     $taskLocked = $taskMutex.WaitOne(0)
     if (!$taskLocked) { throw 'A recuperação já está em andamento.' }
-    if (!(Test-Path -LiteralPath $taskExe)) { throw 'O auxiliar do LazyGaming não foi encontrado.' }
+    if (!(Test-Path -LiteralPath $taskExe)) { throw "O auxiliar do $taskBrand não foi encontrado." }
     $taskAddresses = @(Get-ConnectionAddresses)
     if (!$taskAddresses.Count) { throw 'O PC ainda não está conectado à rede local. Conecte a rede e tente novamente.' }
     $taskHashes = @{}
@@ -101,7 +102,7 @@ try {
         $taskHosts = @(Get-CimInstance Win32_Process -Filter "Name='LazyGaming.Host.exe'")
         if (@($taskHosts | Where-Object { $_.ExecutablePath -ne $taskExe }).Count -or $taskHosts.Count -gt 1) { throw 'Há outra instância do auxiliar. Nenhuma foi encerrada.' }
         $taskListeners = @(Get-NetTCPConnection -LocalPort 47831 -State Listen -ErrorAction SilentlyContinue)
-        if (@($taskListeners | Where-Object { $_.OwningProcess -notin @($taskHosts.ProcessId) }).Count) { throw 'Outro aplicativo está usando a conexão do LazyGaming.' }
+        if (@($taskListeners | Where-Object { $_.OwningProcess -notin @($taskHosts.ProcessId) }).Count) { throw "Outro aplicativo está usando a conexão do $taskBrand." }
         if ($taskHosts.Count -eq 1) {
             $taskProcess = Get-Process -Id $taskHosts[0].ProcessId
             if ($taskProcess.Path -ne $taskExe) { throw 'O processo mudou; nenhuma alteração foi feita.' }
@@ -118,7 +119,7 @@ try {
             Start-Sleep -Seconds 1
             if (Test-Connection $taskAddresses) { $taskHealthy = $true; break }
         }
-        if (!$taskHealthy) { throw 'O auxiliar não confirmou a conexão. Os vínculos foram preservados; consulte o diagnóstico do LazyGaming.' }
+        if (!$taskHealthy) { throw "O auxiliar não confirmou a conexão. Os vínculos foram preservados; consulte o diagnóstico do $taskBrand." }
     }
     foreach ($taskName in $taskLinkPresence.Keys) {
         $taskLinkPath = Join-Path $taskData $taskName
@@ -131,10 +132,10 @@ try {
         $taskMessage = "Conexão do PC pronta.`n`nEndereço atual:`n" + ($taskUrls -join "`n") + "`n`nPareamento principal local validado. O vínculo de reserva da TV está ausente neste perfil.`n`nSe Buscar PC e Recuperar conexão falharem na TV, use o endereço acima e conecte pelo campo Código. Gere o código abrindo http://127.0.0.1:47831 no PC. Este atalho verifica o auxiliar; não refaz o pareamento da TV."
     }
     @{ok = $true; restarted = $taskRestarted; recoveryPresent = $taskLinkPresence['tv-recovery.json']; urls = $taskUrls; checkedAt = [DateTimeOffset]::Now.ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $taskData 'connection-repair.json') -Encoding UTF8
-    if ($Silent) { Write-Output $taskMessage } else { $null = (New-Object -ComObject WScript.Shell).Popup($taskMessage, 0, 'LazyGaming - Conexão', 64) }
+    if ($Silent) { Write-Output $taskMessage } else { $null = (New-Object -ComObject WScript.Shell).Popup($taskMessage, 0, "$taskBrand - Conexão", 64) }
 } catch {
     if ($Silent) { throw }
-    $null = (New-Object -ComObject WScript.Shell).Popup($_.Exception.Message, 0, 'LazyGaming - Conexão', 48)
+    $null = (New-Object -ComObject WScript.Shell).Popup($_.Exception.Message, 0, "$taskBrand - Conexão", 48)
     exit 1
 } finally {
     if ($taskLocked) { $taskMutex.ReleaseMutex() }
