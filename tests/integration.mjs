@@ -81,6 +81,12 @@ try {
   const missing = await api('/api/nao-existe');
   assert.equal(missing.status, 404);
   assert.match(missing.data.error ?? '', /código 404/, 'recusa sem corpo vira JSON com o código (a interface não pode ver resposta ilegível)');
+  // Passam pelo HTTP de verdade: lambda async só com HttpContext e corpo de expressão vira RequestDelegate e responde 200 vazio.
+  for (const [route, payload] of [['/api/streemu/capacidades'], ['/api/streemu/encerrar', {}]]) {
+    const reply = await api(route, payload);
+    assert.equal(reply.status, 200, route);
+    assert.equal(typeof reply.data?.ok, 'boolean', route + ' devolve o resultado em JSON, não corpo vazio');
+  }
   assert.equal((await call('/api/status', undefined, signed('/api/status', undefined, { 'X-LG-Time': '1' }))).status, 401);
   assert.equal((await call('/api/games/wilds/stop', { force: true }, signed('/api/games/wilds/stop', { force: false }))).status, 401, 'corpo adulterado rejeitado');
   assert.equal((await call('/desktop-session', {token:'invalid'}, {Origin:base})).status, 403);
