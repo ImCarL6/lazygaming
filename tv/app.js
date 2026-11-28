@@ -155,7 +155,7 @@ async function request(url, options, timeout) {
   var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); }, timeout || 5000);
   try {
     var response = await fetch(url, Object.assign({}, options, { signal: controller.signal }));
-    var text = await response.text(), data; try { data = JSON.parse(text); } catch (_) { throw Error('O PC não respondeu corretamente. Tente novamente após reconectar.'); } if (!response.ok) throw Error(data.error || 'Não foi possível conectar ao PC.'); return data;
+    var text = await response.text(), data; try { data = JSON.parse(text); } catch (_) { throw Error('O PC não respondeu corretamente (HTTP ' + response.status + '). Tente novamente após reconectar.'); } if (!response.ok) throw Error(data.error || 'Não foi possível conectar ao PC.'); return data;
   } catch (e) {
     if (e.name === 'AbortError' || e instanceof TypeError) {
       var offline = Error('O PC não respondeu. Tentando reconectar automaticamente…'); offline.retryable = true; throw offline;
