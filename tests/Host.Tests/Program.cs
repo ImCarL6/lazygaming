@@ -112,6 +112,7 @@ EmulatorLibraryTests.Run();
     }
 }
 NativeDesktopTests.Run();
+DesktopSessionTests.Run();
 await LibraryMetadataTests.Run();
 await GameCatalogTests.Run();
 await WallpaperTests.Run();

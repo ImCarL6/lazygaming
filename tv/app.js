@@ -1141,14 +1141,18 @@ async function initialize() {
   var token = new URLSearchParams(location.hash.slice(1)).get('desktop');
   if (local && (token || desktop)) {
     try {
-      await request(location.origin + '/desktop-session', token ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LG-Client': inputClient }, body: JSON.stringify({ token: token }) } : { headers: { 'X-LG-Client': inputClient } });
+      await request(location.origin + '/desktop-session', token ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LG-Client': inputClient }, body: JSON.stringify({ token: token }) } : { headers: { 'X-LG-Client': inputClient } }, 15000);
       desktop = true; localStorage.setItem('desktop-client', 'true'); session = { desktop: true }; base = location.origin;
       if ($('pcHubSection')) $('pcHubSection').hidden = false;
       $('streamShortcut').hidden = true; $('streamSettings').hidden = true; if ($('advancedEntry')) $('advancedEntry').hidden = false;
       document.documentElement.classList.add('controller-navigation', 'desktop-launcher'); prepareLauncherSounds(); renderPadGlyphs(null);
       history.replaceState(null, '', location.pathname); document.title = 'LazyGaming — PC';
       var back = button('Ocultar launcher', function () { return api('/api/launcher/hide', {}); }); back.id = 'returnGame'; $('dockActions').appendChild(back);
-    } catch (_) { desktop = false; localStorage.removeItem('desktop-client'); }
+    } catch (_) {
+      desktop = false; localStorage.removeItem('desktop-client');
+      // Janela nativa do PC sem sessão: o host reabre com token novo em vez de deixar a tela de conexão da TV.
+      try { if (window.LGNativeDesktop && window.LGNativeDesktop.sessionLost) window.LGNativeDesktop.sessionLost(); } catch (__) { }
+    }
   }
   if (session && desktop) (async function () {
     // Primeiro uso no próprio launcher; a biblioteca carrega depois (ou direto, se já configurado).
