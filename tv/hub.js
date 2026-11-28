@@ -420,6 +420,25 @@ async function saveSettings(change) { snapshot = await api('/api/hub/settings', 
 async function addFolder(path) {
   if (!path) return; await saveSettings({ folders: [...snapshot.preferences.folders, { path, enabled: true }] }); $('folderPath').value = ''; notice('Pasta adicionada e biblioteca atualizada.');
 }
+// Seção Streemu (ponte, P3). O estado vem pronto do auxiliar (PcHub.StreemuSnapshot); aqui só texto e botões.
+let streemuInfo = null;
+function streemuRender(info) {
+  streemuInfo = info; const panel = $('streemuPanel'), state = info?.estado;
+  panel.hidden = !info || info.disponivel === false || !['nao-instalado', 'desconectado', 'pareando', 'conectado'].includes(state);
+  if (panel.hidden) return;
+  const texts = {
+    'nao-instalado': ['Streemu não instalado', 'Instale o Streemu neste PC para transmitir seus jogos aos amigos e depois volte aqui para conectar.'],
+    desconectado: ['Não conectado', 'Conecte para transmitir o jogo pelo launcher. O Streemu abre e pede a sua permissão.'],
+    pareando: ['Aguardando a sua permissão no Streemu', 'Confira se o mesmo código aparece no Streemu e toque em Permitir. Se a janela não apareceu, abra o Streemu.'],
+    conectado: [info.aoVivo ? 'Conectado · live no ar' : 'Conectado', info.canal ? 'Pronto para transmitir pelo launcher.' : 'Abra o Streemu para transmitir pelo launcher.']
+  }[state];
+  $('streemuStatus').textContent = texts[0]; $('streemuNote').textContent = texts[1];
+  $('streemuCode').hidden = state !== 'pareando' || !info.codigo; $('streemuCode').textContent = info.codigo ? 'Código ' + info.codigo.replace(/^(\d{3})(\d{3})$/, '$1 $2') : '';
+  $('streemuMessage').hidden = !info.mensagem; $('streemuMessage').textContent = info.mensagem || '';
+  $('streemuConnect').hidden = state !== 'desconectado'; $('streemuCancel').hidden = state !== 'pareando'; $('streemuDisconnect').hidden = state !== 'conectado';
+}
+async function streemuRefresh() { streemuRender(await api('/api/hub/streemu')); }
+async function streemuAct(path) { streemuRender(await api(path, {})); }
 async function system() {
   const [state, pc] = await Promise.all([api('/api/status'), api('/api/hub/pc-settings')]);
   const audio = pc.audio; pcPreferences = pc.preferences;
@@ -447,6 +466,7 @@ async function system() {
   $('displayNote').textContent = state.displays.note || '';
   $('audio').replaceChildren(...audio.map(device => button(device.name + (device.current ? ' · Em uso' : ''), async () => { await api('/api/audio', { id: device.id }); await system(); notice('Saída de áudio atualizada.'); })));
   if (!audio.length) $('audio').append(el('p', 'muted', 'Nenhuma saída disponível nesta sessão.'));
+  try { await streemuRefresh(); } catch (_) { $('streemuPanel').hidden = true; }
   const controller = state.controller || {};
   $('activity').checked = state.enabled;
   paths($('systemStatus'), [['Aplicativo', state.enabled ? 'Ativo neste PC' : 'Pausado'], ['Versão', state.version], ['Biblioteca', state.state.games.length + ' jogos'], ['Controle', controller.connected ? 'Conectado' : 'Confira a conexão USB ou Bluetooth'], ['Busca automática', snapshot.preferences.automatic && state.enabled ? 'Ativada' : 'Pausada']]);
@@ -537,6 +557,9 @@ $('initialSetup').onsubmit = event => {
 };
 $('samsungLearn').onclick = () => { document.querySelector('[data-view="system"]').click(); setTimeout(() => $('tvIntegration').scrollIntoView({behavior:'smooth',block:'center'}),100); };
 $('samsungDismiss').onclick = () => run(async () => { await api('/api/hub/samsung-hint/dismiss',{}); $('samsungHint').hidden = true; });
+$('streemuConnect').onclick = () => run(() => streemuAct('/api/hub/streemu/conectar'));
+$('streemuCancel').onclick = () => run(() => streemuAct('/api/hub/streemu/cancelar'));
+$('streemuDisconnect').onclick = () => run(async () => { await streemuAct('/api/hub/streemu/desconectar'); notice('Desconectado do Streemu neste PC. Para conectar de novo, use Conectar ao Streemu.'); });
 $('tvCode').onclick = () => run(async () => {
   const pc = await api('/api/hub/pc-settings');
   if (pc.tvSetup.paired && !confirm('Parear uma nova TV substitui o vínculo atual. Para a mesma TV, prefira Recuperar conexão no app. Gerar código?')) return;
@@ -551,3 +574,5 @@ start();
 setInterval(() => { if (!offline && !working && snapshot && !$('gameDialog').open && document.visibilityState === 'visible') reload().catch(error => { if(!offline)notice(error.message, true); }); }, 15000);
 setInterval(() => { if (!offline && setupPending && !working && !finishing && document.visibilityState === 'visible') refreshSetup().catch(error => { if(!offline)$('setupError').textContent = error.message; }); },2000);
 setInterval(refreshController,750);
+// Enquanto espera a permissão no Streemu, acompanha o pedido (sem janela aberta ou fora da aba, não consulta).
+setInterval(() => { if (!offline && !working && view === 'system' && streemuInfo?.estado === 'pareando' && document.visibilityState === 'visible') streemuRefresh().catch(() => {}); }, 1000);

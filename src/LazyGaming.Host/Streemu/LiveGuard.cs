@@ -6,7 +6,7 @@ public interface ILiveState
     event Action<bool>? LiveChanged;
 }
 
-// Diz se há live do Streemu no ar. Na v1 é uma aproximação: existe um ffmpeg.exe cujo processo pai é o
+// Diz se há live do Streemu no ar. Com o canal pareado de pé (StreemuLink) o estado vem dele; sem canal, na v1 é uma aproximação: existe um ffmpeg.exe cujo processo pai é o
 // Streemu.exe (o encoder da live). Quando o contrato da ponte existir (spec 039), o estado vem do canal.
 // O Streemu pode abrir um ffmpeg por outros motivos; nesse caso o launcher só adia a troca de telas/áudio,
 // o que é o lado seguro do erro.
@@ -16,6 +16,7 @@ public sealed class LiveGuard : ILiveState, IDisposable
     readonly IProcessSource processes;
     readonly TimeSpan interval;
     readonly int offConfirmations;
+    readonly Func<bool?>? channelLive;
     readonly object gate = new();
     System.Threading.Timer? timer;
     int polling, misses;
@@ -25,8 +26,8 @@ public sealed class LiveGuard : ILiveState, IDisposable
 
     // offConfirmations: o Streemu reinicia o ffmpeg ao reconectar; sem essa tolerância a lacuna viraria "live terminou"
     // e o Restore trocaria monitores no meio da transmissão.
-    public LiveGuard(Func<bool> streemuOpen, IProcessSource processes, TimeSpan? interval = null, int offConfirmations = 3) {
-        this.streemuOpen = streemuOpen; this.processes = processes;
+    public LiveGuard(Func<bool> streemuOpen, IProcessSource processes, TimeSpan? interval = null, int offConfirmations = 3, Func<bool?>? channelLive = null) {
+        this.streemuOpen = streemuOpen; this.processes = processes; this.channelLive = channelLive;
         this.interval = interval ?? TimeSpan.FromSeconds(2); this.offConfirmations = Math.Max(1, offConfirmations);
     }
 
@@ -44,6 +45,14 @@ public sealed class LiveGuard : ILiveState, IDisposable
         if (Interlocked.Exchange(ref polling, 1) == 1) return;
         bool? changed = null;
         try {
+            // Canal pareado de pé: é o Streemu quem diz se há live (sem a tolerância do ffmpeg, que reinicia ao reconectar). Sem canal, a reserva abaixo.
+            bool? fromChannel = null;
+            try { fromChannel = channelLive?.Invoke(); } catch { }
+            if (fromChannel is bool authoritative) {
+                lock (gate) { misses = 0; if (authoritative != live) { live = authoritative; changed = authoritative; } }
+                if (changed is bool via) { try { LiveChanged?.Invoke(via); } catch { } }
+                return;
+            }
             bool open, found = false;
             try { open = streemuOpen(); if (open) found = HasLive(processes.Snapshot()); } catch { return; } // leitura falhou: mantém o estado anterior
             lock (gate) {

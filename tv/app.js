@@ -181,9 +181,9 @@ async function api(path, payload) {
   var method = payload === undefined ? 'GET' : 'POST', body = payload === undefined ? '' : JSON.stringify(payload);
   var time = Date.now().toString(), nonce = LGCrypto.nonce();
   // O seletor nativo espera a escolha humana; cinco segundos não são uma falha de conexão.
-  if (desktop) return request(base + path, { method: method, headers: { 'Content-Type': 'application/json' }, body: body || undefined }, path === '/api/hub/pick' ? 600000 : /launcher\/(sync|input)/.test(path) ? 25000 : /api\/(displays|hub\/setup)$/.test(path) ? 15000 : /start$/.test(path) ? 30000 : 5000);
+  if (desktop) return request(base + path, { method: method, headers: { 'Content-Type': 'application/json' }, body: body || undefined }, path === '/api/hub/pick' ? 600000 : /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/(displays|hub\/setup)$/.test(path) ? 15000 : /start$/.test(path) ? 30000 : 5000);
   return request(base + path, { method: method, headers: { 'Content-Type': 'application/json', 'X-LG-Time': time, 'X-LG-Nonce': nonce,
-    'X-LG-Signature': LGCrypto.hmac(session.key, method + '\n' + path + '\n' + time + '\n' + nonce + '\n' + body) }, body: body || undefined }, /launcher\/(sync|input)/.test(path) ? 25000 : /api\/displays$/.test(path) ? 15000 : /\/(start|move-to-tv)$/.test(path) ? 30000 : 5000);
+    'X-LG-Signature': LGCrypto.hmac(session.key, method + '\n' + path + '\n' + time + '\n' + nonce + '\n' + body) }, body: body || undefined }, /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/displays$/.test(path) ? 15000 : /\/(start|move-to-tv)$/.test(path) ? 30000 : 5000);
 }
 function button(text, action, className) {
   var b = document.createElement('button'); b.textContent = text; if (className) b.className = className;
@@ -400,9 +400,113 @@ function selectGame(id, scroll) {
   var runningGame = libraryGames.find(function (item) { return item.running; });
   $('heroStop').hidden = !runningGame;
   $('moveToTv').hidden = !runningGame;
+  renderStreemu();
   $('heroStop').setAttribute('aria-label', runningGame ? 'Encerrar ' + runningGame.name : 'Encerrar jogo');
   updateBackdrop(game);
 }
+// ==== Streemu (P5) ====
+// Transmitir o jogo aberto no Streemu. A TV e a janela do PC usam o mesmo código; o pid do jogo nunca sai daqui (o Host usa o da sessão).
+var streemuState = null, streemuTicket = 0;
+var STREEMU_SOUND = { 'pc': 'Som do PC', 'so-app': 'Só o jogo', 'sem-som': 'Sem som' };
+var STREEMU_PRIVACY = { 'aberta': 'Aberta ao grupo', 'privada': 'Privada' };
+function streemuLabel(group, value) {
+  if (group === 'fps') return value + ' fps';
+  var names = group === 'som' ? STREEMU_SOUND : STREEMU_PRIVACY; return names[value] || String(value);
+}
+// Estados da dock: sem ponte ou sem pareamento nada aparece; live do launcher = Encerrar live + selo; live iniciada no Streemu = só o selo.
+// Transmitir só aparece com um processo de jogo que o launcher acompanha (state.jogo): jogo aberto por atalho sem processo identificado não oferece.
+function streemuView(state, gameRunning) {
+  var view = { cast: null, badge: false };
+  if (!state || !state.disponivel) return view;
+  var live = state.live === 'launcher' || state.live === 'streemu';
+  view.badge = live;
+  if (state.pareado && state.live === 'launcher') view.cast = { action: 'stop', text: 'Encerrar live' };
+  else if (state.pareado && !live && gameRunning && state.jogo !== false) view.cast = { action: 'start', text: 'Transmitir' };
+  return view;
+}
+function renderStreemu() {
+  var view = streemuView(streemuState, libraryGames.some(function (g) { return g.running; }));
+  var cast = $('streemuCast'), badge = $('streemuBadge');
+  if (cast) {
+    cast.hidden = !view.cast;
+    if (view.cast) { cast.dataset.action = view.cast.action; $('streemuCastLabel').textContent = view.cast.text; cast.setAttribute('aria-label', view.cast.text); }
+  }
+  if (badge) badge.hidden = !view.badge;
+}
+async function streemuRefresh() {
+  try { streemuState = await api('/api/streemu'); } catch (_) { streemuState = null; }
+  renderStreemu();
+}
+function streemuWait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+function streemuPick(list, preferred) { return list.indexOf(preferred) !== -1 ? preferred : list[0]; }
+// Tela de transmissão: abre o Streemu se preciso (até 30 s), lê as opções que ele oferece e só então libera o Confirmar.
+function streemuDialog() {
+  var ticket = ++streemuTicket, dialog = $('streemuDialog');
+  var previous = controllerFocus && controllerFocus.isConnected ? controllerFocus : document.activeElement;
+  var choice = {}, ready = false, sending = false;
+  function live() { return ticket === streemuTicket; }
+  function note(text) { $('streemuNote').textContent = text || ''; }
+  function close() { if (!live()) return; streemuTicket++; dialog.hidden = true; if (previous && previous.isConnected) focusControl(previous); }
+  function fill(id, group, list) {
+    var box = $(id); box.innerHTML = '';
+    list.forEach(function (value) {
+      var button = document.createElement('button'); button.textContent = streemuLabel(group, value);
+      button.setAttribute('aria-pressed', value === choice[group] ? 'true' : 'false');
+      button.onclick = function () {
+        choice[group] = value;
+        Array.prototype.forEach.call(box.children, function (node) { node.setAttribute('aria-pressed', node === button ? 'true' : 'false'); });
+      };
+      box.appendChild(button);
+    });
+  }
+  function build(caps) {
+    var fps = caps.fps || [], sound = caps.som || [], privacy = caps.privacidade || [], lastPrivacy = '';
+    if (!fps.length || !sound.length || !privacy.length) { note('O Streemu não ofereceu opções de transmissão. Atualize o Streemu e tente de novo.'); return; }
+    try { lastPrivacy = localStorage.getItem('streemu-privacidade') || ''; } catch (_) { }
+    choice.fps = streemuPick(fps, caps.ultimoFps); choice.som = streemuPick(sound, caps.ultimoSom); choice.privacidade = streemuPick(privacy, lastPrivacy);
+    fill('streemuFps', 'fps', fps); fill('streemuSom', 'som', sound); fill('streemuPrivacy', 'privacidade', privacy);
+    $('streemuGroups').hidden = false; note('Escolha como transmitir.'); ready = true; $('streemuConfirm').disabled = false; focusControl($('streemuConfirm'));
+  }
+  $('streemuBack').onclick = close;
+  $('streemuConfirm').onclick = async function () {
+    if (!ready || sending) return;
+    sending = true; $('streemuConfirm').disabled = true; note('Iniciando a live no Streemu…');
+    try {
+      var result = await api('/api/streemu/transmitir', { fps: choice.fps, som: choice.som, privacidade: choice.privacidade });
+      if (!live()) return;
+      if (!result.ok) { note(result.error); return; }
+      try { localStorage.setItem('streemu-privacidade', choice.privacidade); } catch (_) { }
+      close(); message('Live iniciada no Streemu.'); streemuRefresh();
+    } catch (e) { if (live()) note(e.message); }
+    finally { sending = false; if (live()) $('streemuConfirm').disabled = !ready; }
+  };
+  dialog.hidden = false; $('streemuGroups').hidden = true; $('streemuConfirm').disabled = true;
+  note(streemuState && streemuState.conectado ? 'Lendo as opções do Streemu…' : 'Abrindo o Streemu…'); focusControl($('streemuBack'));
+  return (async function () {
+    try {
+      var state = streemuState && streemuState.conectado ? streemuState : null;
+      if (!state) {
+        state = await api('/api/streemu/preparar', {});
+        for (var waited = 0; live() && !state.conectado && state.abrindo && waited < 70; waited++) { await streemuWait(500); if (!live()) return; state = await api('/api/streemu'); }
+        if (!live()) return;
+        if (!state.conectado) { note(state.erroAbrir || 'Abra o Streemu no PC e tente de novo.'); return; }
+        note('Lendo as opções do Streemu…');
+      }
+      var caps = await api('/api/streemu/capacidades');
+      if (!live()) return;
+      if (!caps.ok) { note(caps.error); return; }
+      build(caps.capacidades || {});
+    } catch (e) { if (live()) note(e.message); }
+  })();
+}
+async function streemuStop() {
+  if (!await ask('Encerrar live?', 'A live no Streemu termina. O jogo continua aberto.', 'Encerrar live')) return;
+  var result = await api('/api/streemu/encerrar', {});
+  message(result.ok ? 'Live encerrada.' : result.error);
+  await streemuRefresh();
+  if ($('streemuCast').hidden) focusControl($('heroPlay'));
+}
+// ==== fim Streemu ====
 async function playSelected() {
   var game = currentGame(); if (!game || !game.available || game.starting) return;
   if (!game.running) return play(game);
@@ -535,6 +639,7 @@ async function refresh() {
   if (!connected && !desktop && !libraryOpened) { libraryOpened = true; prepareLauncherSounds(); setTimeout(playLauncherOpen, 350); }
   connected = true; needsPair = false; syncSetupLook();
   if (typeof LGDiagnostics !== 'undefined') LGDiagnostics.flush();
+  if (typeof streemuRefresh === 'function') streemuRefresh();
   $('connection').textContent = result.preview ? 'Prévia no PC' : result.simulation ? 'Simulação de testes' : 'PC conectado';
   $('setup').hidden = true; $('library').hidden = false;
   updateLiveBackground();
@@ -667,6 +772,7 @@ $('moveToTv').onclick = function () { run(async function () {
   await refresh();
   message('A janela do jogo foi movida para a TV. Selecione Continuar.');
 }); };
+$('streemuCast').onclick = function () { run(async function () { if ($('streemuCast').dataset.action === 'stop') await streemuStop(); else streemuDialog(); }); };
 $('monitorsOn').onclick = function () { run(function () { return setMonitors(true); }); };
 $('monitorsOff').onclick = function () { run(function () { return setMonitors(false); }); };
 $('liveBackgroundToggle').onclick = function () {
@@ -712,7 +818,7 @@ function handleRemoteNavigation(event) {
   if (handleVolumeKey(event)) return;
   var domFocus = document.activeElement;
   var active = (event.controller || !domFocus || domFocus.tagName === 'BODY') && controllerFocus && controllerFocus.isConnected ? controllerFocus : domFocus;
-  var scope = $('firstRun') && !$('firstRun').hidden ? $('firstRun') : $('transport') && !$('transport').hidden ? $('transport') : !$('modal').hidden ? $('modal') : !$('setup').hidden ? $('setup') : $('gameOptions') && !$('gameOptions').hidden ? $('gameOptions') : $('advanced') && !$('advanced').hidden ? $('advanced') : !$('options').hidden ? $('options') : document;
+  var scope = $('firstRun') && !$('firstRun').hidden ? $('firstRun') : $('streemuDialog') && !$('streemuDialog').hidden ? $('streemuDialog') : $('transport') && !$('transport').hidden ? $('transport') : !$('modal').hidden ? $('modal') : !$('setup').hidden ? $('setup') : $('gameOptions') && !$('gameOptions').hidden ? $('gameOptions') : $('advanced') && !$('advanced').hidden ? $('advanced') : !$('options').hidden ? $('options') : document;
   if ([13, 37, 38, 39, 40].indexOf(event.keyCode) !== -1 && scope !== document && scope.contains && (!active || !scope.contains(active))) {
     event.preventDefault();
     var first = Array.from(scope.querySelectorAll('button:not(:disabled),input')).filter(function (e) { return e.offsetParent !== null; })[0];
@@ -732,7 +838,8 @@ function handleRemoteNavigation(event) {
     if (event.repeat) return;
     if ($('firstRun') && !$('firstRun').hidden) { if (window.LGFirstRun) window.LGFirstRun.back(); return; }
     if ($('advanced') && !$('advanced').hidden) { if (window.LGAdvanced) window.LGAdvanced.close(); return; }
-    if ($('transport') && !$('transport').hidden) $('cancelTransport').click();
+    if ($('streemuDialog') && !$('streemuDialog').hidden) $('streemuBack').click();
+    else if ($('transport') && !$('transport').hidden) $('cancelTransport').click();
     else if (!$('modal').hidden) $('cancel').click();
     else if (!$('setup').hidden) {
       if (connected) {
@@ -744,7 +851,7 @@ function handleRemoteNavigation(event) {
     else if ($('gameOptions') && !$('gameOptions').hidden) closeGameOptions();
     else if (!$('options').hidden) { $('options').hidden = true; focusSelectedGame(); }
     else if (active && active.id === 'gameSettings') focusSelectedGame();
-    else if (active && ['heroPlay','heroStop','moveToTv','streamShortcut','settings','returnGame'].indexOf(active.id) !== -1) focusSelectedGame();
+    else if (active && ['heroPlay','heroStop','moveToTv','streemuCast','streamShortcut','settings','returnGame'].indexOf(active.id) !== -1) focusSelectedGame();
     else if (typeof window !== 'undefined' && window.LGStream && window.LGStream.active) window.LGStream.fullscreen();
     else if (desktop) { suppressBackSound = true; api('/api/launcher/hide', {}).catch(function (e) { message(e.message); }); }
     else if (typeof tizen !== 'undefined' && !local) {
@@ -774,10 +881,10 @@ function handleRemoteNavigation(event) {
       if (event.keyCode === 37) { focusSelectedGame(); return; }
       if (event.keyCode === 39) { focusControl($('heroPlay').disabled ? dockFallback() : $('heroPlay')); return; }
     }
-    if (['heroPlay','heroStop','moveToTv','streamShortcut','settings','returnGame'].indexOf(active.id) !== -1) {
+    if (['heroPlay','heroStop','moveToTv','streemuCast','streamShortcut','settings','returnGame'].indexOf(active.id) !== -1) {
       if (event.keyCode === 38) { focusSelectedGame(); return; }
       if (event.keyCode === 40) return;
-      var dock = [$('heroPlay'),$('heroStop'),$('moveToTv'),$('streamShortcut'),$('settings'),$('returnGame')].filter(function (item) { return item && !item.hidden && !item.disabled; });
+      var dock = [$('heroPlay'),$('heroStop'),$('moveToTv'),$('streemuCast'),$('streamShortcut'),$('settings'),$('returnGame')].filter(function (item) { return item && !item.hidden && !item.disabled; });
       var dockIndex = dock.indexOf(active);
       focusControl(dock[Math.max(0,Math.min(dock.length-1,dockIndex+(event.keyCode === 37 ? -1 : 1)))]); return;
     }

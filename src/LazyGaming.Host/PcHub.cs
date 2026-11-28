@@ -19,7 +19,7 @@ public sealed class HubSession
     public bool Authenticate(string supplied) => Security.Equal(cookie, supplied);
 }
 
-public sealed class PcHub(GameLibrary library, GameService games, Func<Task> enrich, Func<bool>? enabled = null)
+public sealed class PcHub(GameLibrary library, GameService games, Func<Task> enrich, Func<bool>? enabled = null, IStreemuBridge? streemu = null)
 {
     readonly SemaphoreSlim scan = new(1, 1);
     readonly LocalFilePicker picker = new();
@@ -73,6 +73,14 @@ public sealed class PcHub(GameLibrary library, GameService games, Func<Task> enr
             registrations = new LocalGameStore(library.Directory).Inspect(), notes = library.Notes
         };
     }
+    // Seção Streemu da Central (ponte, P3). Sem ponte (teste automático) a seção some; os nomes dos estados são os que o hub.js conhece.
+    public object StreemuSnapshot() {
+        if (streemu == null) return new { disponivel = false, estado = "indisponivel" };
+        var pairing = streemu.Pareamento; var installed = streemu.Instalado;
+        var state = pairing.Pairing ? "pareando" : !installed ? "nao-instalado" : streemu.Pareado ? "conectado" : "desconectado";
+        return new { disponivel = true, estado = state, instalado = installed, pareado = streemu.Pareado, canal = streemu.Conectado, aoVivo = streemu.EstadoLive == EstadoLive.NoAr, origem = streemu.OrigemLive,
+            codigo = pairing.Pairing ? pairing.Code : null, mensagem = pairing.Pairing ? null : pairing.Message };
+    }
     public void Map(WebApplication app, ArtworkStore art, HubSession session, int port) {
         var catalog = new GameCatalog(library.Directory);
         var wallpapers = new WallpaperCatalog(library.Directory);
@@ -93,6 +101,13 @@ public sealed class PcHub(GameLibrary library, GameService games, Func<Task> enr
             return Results.Ok(new { accepted = true });
         });
         app.MapGet("/api/hub", () => Results.Ok(Snapshot(art)));
+        app.MapGet("/api/hub/streemu", () => Results.Ok(StreemuSnapshot()));
+        app.MapPost("/api/hub/streemu/conectar", () => {
+            if (streemu != null && streemu.Instalado) streemu.IniciarPareamento();
+            return Results.Ok(StreemuSnapshot());
+        });
+        app.MapPost("/api/hub/streemu/cancelar", () => { streemu?.CancelarPareamento(); return Results.Ok(StreemuSnapshot()); });
+        app.MapPost("/api/hub/streemu/desconectar", () => { streemu?.Desconectar(); return Results.Ok(StreemuSnapshot()); });
         app.MapGet("/api/hub/catalog/search", async (string query, HttpContext ctx) => Results.Ok(await catalog.Search(query, ctx.RequestAborted)));
         app.MapGet("/api/hub/catalog/details", async (string id, HttpContext ctx) => Results.Ok(await catalog.Details(id, ctx.RequestAborted)));
         app.MapGet("/api/hub/catalog/art/{id}/{kind}", async (string id, string kind, HttpContext ctx) =>

@@ -3,7 +3,8 @@ namespace LazyGaming;
 // Com live do Streemu no ar a tela e o áudio do PC são dele: trocar monitores (SetDisplayConfig) ou o áudio padrão
 // (SetDefaultEndpoint) derruba ou corrompe a captura. Este decorador adia o que mexeria nisso:
 //  - Prepare: não faz nada (o jogo abre na configuração atual);
-//  - Restore: fica pendente e roda quando a live termina (cancelado se outro Prepare chegar antes);
+//  - Restore: se a live é do próprio launcher (ILiveController), manda parar, espera o live-terminou (até 5 s) e só então restaura;
+//    se é do Streemu, ou o parar não deu certo, fica pendente e roda quando a live termina (cancelado se outro Prepare chegar antes);
 //  - Tick (áudio), SetMonitors com sessão ativa e ManualAudio: ignorados/recusados enquanto a live durar.
 public sealed class LiveAwareEnvironment : IGameEnvironment
 {
@@ -11,11 +12,13 @@ public sealed class LiveAwareEnvironment : IGameEnvironment
     readonly ILiveState live;
     readonly Action<string> log;
     readonly Func<DateTime> now;
+    readonly ILiveController? controller;
+    public static readonly TimeSpan StopWait = TimeSpan.FromSeconds(5);
     readonly object gate = new();
-    bool restorePending;
+    bool restorePending, stopTried;
 
-    public LiveAwareEnvironment(IGameEnvironment inner, ILiveState live, Action<string>? log = null, Func<DateTime>? now = null) {
-        this.inner = inner; this.live = live; this.now = now ?? (() => DateTime.Now);
+    public LiveAwareEnvironment(IGameEnvironment inner, ILiveState live, Action<string>? log = null, Func<DateTime>? now = null, ILiveController? controller = null) {
+        this.inner = inner; this.live = live; this.controller = controller; this.now = now ?? (() => DateTime.Now);
         this.log = log ?? (message => RuntimeDiagnostics.Trace("streemu", "adiado-por-live", new { message }));
         live.LiveChanged += OnLiveChanged;
     }
@@ -26,6 +29,7 @@ public sealed class LiveAwareEnvironment : IGameEnvironment
     void OnLiveChanged(bool on) {
         if (on) return;
         lock (gate) {
+            stopTried = false;
             if (!restorePending) return;
             restorePending = false;
             log($"{Stamp} live do Streemu terminou: executando o Restore adiado");
@@ -39,12 +43,22 @@ public sealed class LiveAwareEnvironment : IGameEnvironment
 
     public void Prepare(string mode = "cable") {
         lock (gate) {
+            stopTried = false;
             if (live.LiveOn) { restorePending = false; log($"{Stamp} Prepare({mode}) adiado por live do Streemu: monitores e áudio ficam como estão"); return; }
             inner.Prepare(mode);
         }
     }
     public void Tick() { if (!live.LiveOn) inner.Tick(); }
     public void Restore() {
+        // Live iniciada pelo launcher: parar vem ANTES de trocar tela e áudio (fora do lock: o aviso live-terminou chega por outra thread).
+        bool tryStop; lock (gate) { tryStop = !stopTried && inner.Active && controller is { LauncherOwnsLive: true }; if (tryStop) stopTried = true; }
+        if (tryStop) {
+            log($"{Stamp} fim do jogo com live do launcher: enviando parar");
+            bool ended = false;
+            try { ended = controller!.StopLauncherLive(StopWait); } catch (Exception e) { RuntimeDiagnostics.Report("streemu", "parar-falhou", e); }
+            log($"{Stamp} " + (ended ? "live-terminou recebido: executando o Restore" : "a live não terminou em 5 s: o Restore fica adiado"));
+            if (ended) { lock (gate) { restorePending = false; stopTried = false; inner.Restore(); } return; }
+        }
         lock (gate) {
             if (live.LiveOn) {
                 if (inner.Active && !restorePending) log($"{Stamp} Restore adiado por live do Streemu: roda quando ela terminar");

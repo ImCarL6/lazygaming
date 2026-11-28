@@ -284,6 +284,11 @@ public sealed class GameService(GameLibrary library, IGamePlatform platform, IGa
         }
         finally { gate.Release(); }
     }
+    // Pid do jogo desta sessão do launcher (um único processo identificado). Nulo se não há jogo ou se há dúvida: quem transmite nunca recebe pid da interface.
+    public int? RunningPid() {
+        var mine = platform.Processes().Where(p => catalog.Any(g => LaunchChoices.Matches(g, p))).ToArray();
+        return mine.Length == 1 ? mine[0].Pid : null;
+    }
     public object Status() => StatusAsync().GetAwaiter().GetResult();
     public async Task<object> StatusAsync(CancellationToken cancellation = default)
     {

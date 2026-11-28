@@ -8,6 +8,7 @@ if (args.Contains("--verify-library")) {
     await LibraryMetadataTests.Run(); await GameCatalogTests.Run(); await WallpaperTests.Run(); await LocalGameTests.Run();
     await LaunchChoiceTests.Run(); await HubLibraryTests.Run(); await LaunchIsolationTests.Run(); await ProcessExitTests.Run(); return;
 }
+if (args.Contains("--verify-streemu")) { StreemuBridgeTests.Run(); await StreemuPonteTests.Run(); await StreemuCastTests.Run(); return; }
 if (args.Contains("--verify-hub")) { await HubLibraryTests.Run(); return; }
 if (args.Contains("--process-lifetime-fixture")) { await Task.Delay(1000); Environment.Exit(259); return; }
 if (args.Contains("--runtime-identity-fixture")) { await Task.Delay(30000); return; }
@@ -74,6 +75,8 @@ InputFocusHandoffTests.Run();
 LauncherOpeningFocusTests.Run();
 TaskbarOverflowTests.Run();
 StreemuBridgeTests.Run();
+await StreemuPonteTests.Run();
+await StreemuCastTests.Run();
 await TvInstallerTests.Run();
 await SamsungCertificateTests.Run();
 EmulatorLibraryTests.Run();

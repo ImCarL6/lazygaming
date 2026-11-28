@@ -240,7 +240,7 @@ if (platform is WindowsGames windowsGames) windowsGames.MenuVisible = () => desk
 IGameEnvironment environment = new TransportEnvironment(test ? new SimulatedEnvironment() : new TvSession(data, new NativeSessionPlatform(() => WindowFocus.GameWindow(library), desktop.AlignToTv)), data);
 // Com live do Streemu no ar o launcher não troca monitores nem áudio padrão (ponte com o Streemu, P2). Testes não olham processos reais.
 using var streemuBridge = test ? null : new StreemuBridge();
-if (streemuBridge != null) { environment = new LiveAwareEnvironment(environment, streemuBridge.Guard); streemuBridge.Start(); }
+if (streemuBridge != null) { environment = new LiveAwareEnvironment(environment, streemuBridge.Guard, controller: streemuBridge); streemuBridge.Start(); }
 IStreamHost streamHost = new SunshineHost(data);
 var streamControls = new StreamControls(data);
 long streamClientReport = 0;
@@ -482,8 +482,19 @@ app.MapPost("/api/tv", (HttpContext ctx) =>
 });
 app.MapGet("/api/tv", () => Results.Ok(tvReport));
 async Task EnrichLibrary(bool retryMissing = false) { try { await library.Metadata.EnsureAll(library.Games, retryMissing); await artwork.EnsureAll(); } catch (Exception e) { RuntimeDiagnostics.Report("library", "enrichment-failed", e); } }
-var pcHub = new PcHub(library, games, () => EnrichLibrary(true), () => pcPreferences.Current.Enabled);
+var pcHub = new PcHub(library, games, () => EnrichLibrary(true), () => pcPreferences.Current.Enabled, streemuBridge);
 pcHub.Map(app, artwork, hubSession, port);
+// Transmitir no Streemu pela TV e pela janela do PC (P5). Sem ponte (teste automático) o estado diz "indisponível" e a interface não mostra nada.
+var streemuCast = new StreemuCast(streemuBridge, games.RunningPid);
+app.MapGet("/api/streemu", () => Results.Ok(streemuCast.State()));
+app.MapPost("/api/streemu/preparar", () => { streemuCast.Prepare(); return Results.Ok(streemuCast.State()); });
+app.MapGet("/api/streemu/capacidades", async (HttpContext ctx) => Results.Ok(StreemuCast.Reply(await streemuCast.Capabilities(ctx.RequestAborted))));
+app.MapPost("/api/streemu/transmitir", async (HttpContext ctx) => {
+    RequireActivity();
+    using var body = JsonDocument.Parse((string)ctx.Items["body"]!);
+    return Results.Ok(StreemuCast.Reply(await streemuCast.Transmit(body.RootElement, ctx.RequestAborted)));
+});
+app.MapPost("/api/streemu/encerrar", async (HttpContext ctx) => Results.Ok(StreemuCast.Reply(await streemuCast.Stop(ctx.RequestAborted))));
 async Task QuitHelper() {
     await games.Rescan(() => {
         if (environment.Active) throw new InvalidOperationException("Aguarde o fim da sessão antes de fechar o auxiliar.");
