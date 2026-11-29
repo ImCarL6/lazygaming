@@ -496,6 +496,9 @@ app.MapGet("/api/tv", () => Results.Ok(tvReport));
 async Task EnrichLibrary(bool retryMissing = false) { try { await library.Metadata.EnsureAll(library.Games, retryMissing); await artwork.EnsureAll(); } catch (Exception e) { RuntimeDiagnostics.Report("library", "enrichment-failed", e); } }
 var pcHub = new PcHub(library, games, () => EnrichLibrary(true), () => pcPreferences.Current.Enabled, streemuBridge);
 pcHub.Map(app, artwork, hubSession, port);
+// Navegador de pastas e arquivos do controle (fase 2). Só a janela do PC (cookie sp-desktop); a chave da TV e a Central web não entram.
+var fileBrowser = new FileBrowser(data, () => library.Settings.Read().Folders.Where(f => f.Enabled).Select(f => f.Path), () => library.SteamPath);
+FileBrowserRoutes.Map(app, fileBrowser, ctx => desktop.Authenticate(ctx.Request.Cookies["sp-desktop"] ?? ""), port);
 // Transmitir no Streemu pela TV e pela janela do PC (P5). Sem ponte (teste automático) o estado diz "indisponível" e a interface não mostra nada.
 var streemuCast = new StreemuCast(streemuBridge, games.RunningPid);
 app.MapGet("/api/streemu", () => Results.Ok(streemuCast.State()));

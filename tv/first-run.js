@@ -1,4 +1,4 @@
-/* global $, api, focusControl, playMenuSound, playLauncherOpen, renderPadGlyphs, SPControllerArt */
+/* global $, api, focusControl, playMenuSound, playLauncherOpen, renderPadGlyphs, SPControllerArt, pickPath */
 /* Primeiro uso dentro do launcher do PC: mesma identidade, sons e navegação por controle. */
 (function () {
   'use strict';
@@ -92,7 +92,7 @@
   async function addFolder() {
     if (scanning || picking || !library) return;
     picking = true;
-    var picked; try { picked = (await api('/api/hub/pick', { kind: 'folder' })).path; } catch (e) { $('frError').textContent = e.message; return; }
+    var picked; try { picked = await pickPath({ kind: 'folder', title: 'Adicionar pasta de jogos' }); } catch (e) { $('frError').textContent = e.message; return; }
     finally { picking = false; }
     if (!picked) return;
     if (library.preferences.folders.some(function (f) { return f.path.toLowerCase() === picked.toLowerCase(); })) { $('frGamesCount').textContent = 'Essa pasta já está na lista.'; return; }
@@ -328,7 +328,7 @@
   };
   $('frTvTools').onclick = function () {
     if (picking) return; picking = true;
-    api('/api/hub/pick', { kind: 'folder' }).then(function (r) { if (r.path) return tvAction('tools', { path: r.path }); })
+    pickPath({ kind: 'folder', title: 'Escolher a pasta do Tizen Studio' }).then(function (path) { if (path) return tvAction('tools', { path: path }); })
       .catch(function (e) { $('frError').textContent = e.message; }).finally(function () { picking = false; });
   };
   $('frNext').onclick = function () { if (step === 4) finish(); else if (step === 0 && !choice.display) $('frError').textContent = 'Escolha a tela em que você vai jogar.'; else show(step + 1); };

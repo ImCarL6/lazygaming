@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from 'node:fs';
 
 const read = file => readFileSync(file, 'utf8');
 const html = read('tv/index.html'), app = read('tv/app.js');
-const onDemand = ['ui-stack.js', 'ui-controls.js', 'keyboard.js', 'keyboard.css'];
+const onDemand = ['ui-stack.js', 'ui-controls.js', 'keyboard.js', 'keyboard.css', 'file-browser.js', 'file-browser.css'];
 
 // A TV não recebe a interface do controle: nada de referência estática no index.html, nem nas listas de pacote da TV.
 for (const file of onDemand) {
@@ -17,7 +17,10 @@ assert.ok(read('src/StreemuPlay.Host/StreemuPlay.Host.csproj').includes('..\\..\
 const loader = app.slice(app.indexOf('function loadPcUi()'), app.indexOf('// Abre o teclado virtual'));
 for (const file of onDemand) assert.ok(loader.includes("'" + file + "'"), 'app.js carrega ' + file + ' sob demanda');
 assert.ok(/desktop-launcher'\); prepareLauncherSounds\(\); renderPadGlyphs\(null\); loadPcUi\(\);/.test(app), 'só a janela do PC chama loadPcUi');
-assert.equal(app.split('loadPcUi()').length - 1, 2, 'loadPcUi aparece só na definição e na chamada do PC');
+assert.equal(app.split('loadPcUi()').length - 1, 3, 'loadPcUi aparece só na definição, na chamada do PC e no navegador de arquivos (pickPath)');
+// Navegador de pastas e arquivos (fase 2): as telas do PC o chamam por pickPath, que espera o carregamento sob demanda.
+assert.ok(/async function pickPath\(options\) \{\s*if \(!\(await loadPcUi\(\)\)\) throw Error/.test(app), 'pickPath espera o carregamento e avisa se falhar');
+for (const file of ['tv/advanced.js', 'tv/first-run.js']) { const text = read(file); assert.ok(text.includes('pickPath({ kind:') && !text.includes('/api/hub/pick'), file + ' escolhe pastas por pickPath'); }
 // Os campos que abrem o teclado são só os dois pedidos (nome do jogo e busca da ficha), com título.
 const fields = [...html.matchAll(/<input id="(\w+)"[^>]*data-keyboard="(\w+)"[^>]*data-keyboard-title="([^"]+)"/g)].map(m => [m[1], m[2], m[3]]);
 assert.deepEqual(fields.map(f => f.slice(0, 2)), [['gameName', 'text'], ['metadataQuery', 'search']]);
@@ -28,7 +31,7 @@ assert.ok(/id="openPcHub"[^>]*aria-describedby="openPcHubNote"/.test(html) && /i
 assert.ok(/id="advCentral"[^>]*aria-describedby="advCentralNote"/.test(html) && /id="advCentralNote"[^>]*>[^<]*mouse e teclado/.test(html));
 assert.ok(read('tv/advanced.js').includes('Ela exige mouse e teclado') && app.includes('Ela exige mouse e teclado'));
 // As telas internas novas nunca usam o seletor do Windows, select nativo nem confirm() do navegador.
-for (const file of ['tv/ui-stack.js', 'tv/ui-controls.js', 'tv/keyboard.js']) {
+for (const file of ['tv/ui-stack.js', 'tv/ui-controls.js', 'tv/keyboard.js', 'tv/file-browser.js']) {
   const text = read(file);
   assert.ok(!text.includes('/api/hub/pick') && !/createElement\(['"]select['"]\)/.test(text) && !/[^.\w]confirm\(/.test(text.replace(/confirmDialog|Ui\.confirm|\.confirm\b/g, '')), file + ' não usa pick, select nem confirm()');
   assert.ok(!/createElement\(['"]input['"]\)|createElement\(['"]textarea['"]\)/.test(text), file + ': o campo é desenhado, sem <input> em foco');

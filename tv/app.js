@@ -180,8 +180,7 @@ async function api(path, payload) {
   if (!desktop && Date.now() - proofAt > 15000) { await proof(base); proofAt = Date.now(); }
   var method = payload === undefined ? 'GET' : 'POST', body = payload === undefined ? '' : JSON.stringify(payload);
   var time = Date.now().toString(), nonce = SPCrypto.nonce();
-  // O seletor nativo espera a escolha humana; cinco segundos não são uma falha de conexão.
-  if (desktop) return request(base + path, { method: method, headers: { 'Content-Type': 'application/json' }, body: body || undefined }, path === '/api/hub/pick' ? 600000 : /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/(displays|hub\/setup)$/.test(path) ? 15000 : /api\/hub\/(scan|settings)$/.test(path) ? 30000 : /start$/.test(path) ? 30000 : 5000);
+  if (desktop) return request(base + path, { method: method, headers: { 'Content-Type': 'application/json' }, body: body || undefined }, /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/(displays|hub\/setup)$/.test(path) ? 15000 : /api\/hub\/(scan|settings)$/.test(path) ? 30000 : /start$/.test(path) ? 30000 : 5000);
   return request(base + path, { method: method, headers: { 'Content-Type': 'application/json', 'X-SP-Time': time, 'X-SP-Nonce': nonce,
     'X-SP-Signature': SPCrypto.hmac(session.key, method + '\n' + path + '\n' + time + '\n' + nonce + '\n' + body) }, body: body || undefined }, /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/displays$/.test(path) ? 15000 : /\/(start|move-to-tv)$/.test(path) ? 30000 : 5000);
 }
@@ -633,8 +632,8 @@ function loadPcUi() {
   if (pcUiReady) return pcUiReady;
   if (typeof document === 'undefined' || !document.head || !document.createElement) return Promise.resolve(false);
   pcUiReady = new Promise(function (resolve) {
-    var link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'keyboard.css'; document.head.appendChild(link);
-    var files = ['ui-stack.js', 'ui-controls.js', 'keyboard.js'], position = 0;
+    ['keyboard.css', 'file-browser.css'].forEach(function (sheet) { var link = document.createElement('link'); link.rel = 'stylesheet'; link.href = sheet; document.head.appendChild(link); });
+    var files = ['ui-stack.js', 'ui-controls.js', 'keyboard.js', 'file-browser.js'], position = 0;
     (function next() {
       if (position >= files.length) { try { configurePcUi(); resolve(true); } catch (_) { resolve(false); } return; }
       var script = document.createElement('script'); script.src = files[position++]; script.onload = next;
@@ -643,6 +642,12 @@ function loadPcUi() {
     }());
   });
   return pcUiReady;
+}
+// Navegador de pastas e arquivos do controle (fase 2): no lugar do seletor do Windows, que tirava o foco do launcher.
+// Devolve o caminho escolhido, ou null se a pessoa cancelar. kind: folder, executable, image, manifest ou content.
+async function pickPath(options) {
+  if (!(await loadPcUi())) throw Error('Não foi possível abrir o navegador de arquivos. Reinicie o ' + SPBrand.name + '.');
+  return SPFileBrowser.open(Object.assign({ api: api }, options));
 }
 // Abre o teclado virtual para um campo com data-keyboard (nome do jogo, busca da ficha). Cancelar mantém o texto como estava.
 async function openKeyboardFor(input) {
