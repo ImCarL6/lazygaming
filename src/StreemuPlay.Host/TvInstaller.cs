@@ -29,6 +29,7 @@ public sealed class TvInstaller
     readonly SemaphoreSlim gate = new(1, 1);
     readonly object sync = new();
     string? failedFingerprint; long retryAfter;
+    long? lastSeen; // Só nesta execução: distingue TV reiniciando de TV nunca encontrada.
     public string BundledVersion { get; }
     public Status Current { get; private set; } = new("idle", [], null, null, null, null, false, null);
 
@@ -64,15 +65,21 @@ public sealed class TvInstaller
             var tvs = await Discover(preferredIp, cancel);
             var mine = pcAddresses();
             if (tvs.Count == 0) {
+                if (lastSeen is { } seen && System.Environment.TickCount64 - seen < 5 * 60_000) {
+                    steps.Add(new("tv", "running", "A TV parou de responder"));
+                    return Done("tv-not-found", "Se ela estiver reiniciando, aguarde. O " + Brand.Name + " continua tentando sozinho.");
+                }
                 steps.Add(new("tv", "fail", "Nenhuma TV Samsung encontrada na rede"));
                 return Done("tv-not-found", "Ligue a TV e confira se ela e o PC estão na mesma rede.");
             }
-            var matching = tvs.Where(t => t.DeveloperMode && mine.Contains(t.DeveloperIp)).ToList();
+            lastSeen = System.Environment.TickCount64;
+            var matching = tvs.Where(t => t.DeveloperMode && SameNetwork(mine, t.Ip).Contains(t.DeveloperIp)).ToList();
             var tv = matching.Count == 1 ? matching[0] : tvs.FirstOrDefault(t => t.Ip == preferredIp) ?? (tvs.Count == 1 ? tvs[0] : null);
             if (tv == null) {
                 steps.Add(new("tv", "fail", tvs.Count + " TVs Samsung encontradas"));
                 return Done("tv-ambiguous", "Ligue o modo desenvolvedor só na TV em que vai jogar, com o endereço deste PC.");
             }
+            mine = SameNetwork(mine, tv.Ip);
             steps.Add(new("tv", "ok", tv.Name + " (" + tv.Model + ") em " + tv.Ip));
             if (!tv.DeveloperMode) {
                 steps.Add(new("developer", "fail", "Modo desenvolvedor desligado"));
@@ -186,6 +193,13 @@ public sealed class TvInstaller
         : "A TV recusou a instalação.";
 
     static Dictionary<string, string> ToolEnvironment(TizenTools tools) => tools.JavaHome != null ? new() { ["JAVA_HOME"] = tools.JavaHome } : [];
+    // Adaptadores virtuais (WSL, Hyper-V, VirtualBox) não alcançam a TV. Usa o mesmo /24 da busca;
+    // sem nenhum igual (TV em outra faixa, por exemplo), mantém todos.
+    public static string[] SameNetwork(string[] addresses, string tvIp) {
+        var prefix = tvIp[..(tvIp.LastIndexOf('.') + 1)];
+        var same = addresses.Where(a => a[..(a.LastIndexOf('.') + 1)] == prefix).ToArray();
+        return same.Length > 0 ? same : addresses;
+    }
     static string Join(string[] addresses) => addresses.Length == 0 ? "o endereço deste PC" : string.Join(" ou ", addresses);
     static string Trim(string text) { text = text.Trim(); return text.Length > 600 ? text[^600..] : text; }
 

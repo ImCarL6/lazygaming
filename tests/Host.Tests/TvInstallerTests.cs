@@ -117,6 +117,19 @@ static class TvInstallerTests
             Assert((await Make(refusing, located).Check(true, false, null, default)).Phase == "sdb-failed", "SDB recusado");
             Assert((await new TvInstaller(bundle, root, () => located, runner, () => ["192.168.0.10"], (_, _) => Task.FromResult<TvDevice?>(null), () => ["192.168.0.20"]).Check(true, false, null, default)).Phase == "tv-not-found", "sem TV");
 
+            // Com adaptadores virtuais, orienta só o endereço da rede da TV e não aceita o de outro adaptador.
+            string[] many = ["192.168.0.10", "192.168.56.1", "172.24.224.1"];
+            TvDevice? answer = TvInstaller.ParseInfo("192.168.0.14", Info.Replace("\"developerIP\":\"192.168.0.10\"", "\"developerIP\":\"192.168.56.1\""));
+            var restarting = new TvInstaller(bundle, root, () => located, runner, () => many, (_, _) => Task.FromResult(answer), () => ["192.168.0.14"]);
+            s = await restarting.Check(false, false, null, default);
+            Assert(s.Phase == "developer-ip" && s.Message!.EndsWith("para 192.168.0.10."), "só o endereço da rede da TV: " + s.Message);
+            Assert(TvInstaller.SameNetwork(many, "10.0.0.5").Length == 3, "sem endereço na mesma faixa, mantém todos");
+            // TV vista há pouco que some: pode estar reiniciando, e volta sozinha.
+            answer = null; s = await restarting.Check(false, false, "192.168.0.14", default);
+            Assert(s.Phase == "tv-not-found" && s.Steps[0].State == "running" && s.Message!.Contains("reiniciando"), "TV vista há pouco: orienta aguardar");
+            answer = TvInstaller.ParseInfo("192.168.0.14", Info);
+            Assert((await restarting.Check(false, false, "192.168.0.14", default)).Phase == "ready", "continua quando a TV volta");
+
             // Falha de assinatura: explica, não repete sozinho em seguida; Tentar agora força.
             var failing = new FakeRunner((file, args) => {
                 if (args[0] == "connect") return new(0, "connected to", false);
