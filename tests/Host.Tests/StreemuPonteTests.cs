@@ -85,6 +85,7 @@ static class StreemuPonteTests
         await PairingWithoutPipeOrLink();
         await PairingCancel();
         await LinkLiveAndNotices();
+        await LateStateReply();
         await LinkRejections();
         await LinkReconnects();
         await DisconnectedNotice();
@@ -244,6 +245,21 @@ static class StreemuPonteTests
         var caps = await link.CapabilitiesAsync(CancellationToken.None);
         Check(caps.Ok && caps.Data!["estado"] != null, "pedido e resposta passam pela conferência (seq e id crescentes)");
         for (int i = 0; i < 5; i++) Check((await link.RequestAsync(new JsonObject { ["cmd"] = "estado" }, CancellationToken.None)).Ok, "várias respostas seguidas");
+    }
+
+    // Um aviso que chega antes da resposta de "estado" é mais novo que ela. Um erro sem texto válido não derruba a conexão.
+    static async Task LateStateReply() {
+        var key = NewKey(); int commands = 0;
+        using var server = new FakeStreemu(PairedServer(key, async (c, msg) => {
+            if (Interlocked.Increment(ref commands) > 1) { await c.Send("{\"erro\":\"ocupado\",\"mensagem\":{\"x\":1}}"); return; }
+            await c.SendSigned(new JsonObject { ["aviso"] = "live-comecou", ["origem"] = "streemu" });
+            await c.SendSigned(new JsonObject { ["re"] = msg["id"]!.DeepClone(), ["ok"] = true, ["estado"] = "sem-live" });
+        }));
+        using var link = NewLink(server, new StreemuKeys(new MemoryStore { Key = key }));
+        await WaitFor(() => link.LiveOn == true, "aviso de live");
+        await Task.Delay(200); Check(link.LiveOn == true && link.LiveOrigin == "streemu", "resposta atrasada não apaga o aviso mais novo");
+        var refused = await link.RequestAsync(new JsonObject { ["cmd"] = "capacidades" }, CancellationToken.None);
+        Check(!refused.Ok && refused.Code == "ocupado" && link.Connected && server.Connections == 1, "mensagem de erro em formato errado não derruba o canal");
     }
 
     static async Task LinkRejections() {
@@ -408,6 +424,13 @@ static class StreemuPonteTests
         g3.Restore(); g3.Restore(); g3.Restore();
         Check(stuck.Stops == 1 && g3.RestorePending && env3.Events.Count == 0, "parar sem fim: tenta uma vez e deixa o Restore adiado");
         live3.Set(false); Check(env3.Events.SequenceEqual(["restore"]) && !g3.RestorePending, "quando a live acaba, o Restore adiado roda");
+        // O canal caiu (o parar diz "acabou"), mas a live continua: o Restore espera o fim de verdade.
+        var dropped = new FakeController { Owns = true, Ends = true }; var env4 = new RecordingEnv([]);
+        var live4 = new FakeLive(); live4.Set(true);
+        var g4 = new LiveAwareEnvironment(env4, live4, _ => { }, controller: dropped);
+        g4.Restore(); Check(dropped.Stops == 1 && g4.RestorePending && env4.Events.Count == 0, "live ainda no ar depois do parar: Restore pendente");
+        live4.Late(); Check(g4.RestorePending && env4.Events.Count == 0, "aviso de fim atrasado com outra live no ar não restaura");
+        live4.Set(false); Check(env4.Events.SequenceEqual(["restore"]) && !g4.RestorePending, "fim de verdade: Restore roda uma vez");
     }
 
     sealed class FakeController : ILiveController {
@@ -419,6 +442,7 @@ static class StreemuPonteTests
         public bool LiveOn { get; private set; }
         public event Action<bool>? LiveChanged;
         public void Set(bool on) { LiveOn = on; LiveChanged?.Invoke(on); }
+        public void Late() => LiveChanged?.Invoke(false); // aviso antigo: o estado atual continua "no ar"
     }
 
     static void GuardUsesChannel() {

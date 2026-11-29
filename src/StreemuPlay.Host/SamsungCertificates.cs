@@ -28,7 +28,7 @@ public sealed class SamsungCertificates(HttpClient http, string folder)
     public string DistributorFile => Path.Combine(folder, "distributor.p12");
 
     // Espera o retorno da página oficial de login (POST com "code" = JSON). Só aceita conexões locais; 5 minutos de prazo.
-    public static async Task<SamsungLogin> WaitLogin(Action<string> openBrowser, CancellationToken cancel, int port = CallbackPort, string? url = null) {
+    public static async Task<SamsungLogin> WaitLogin(Action<string> openBrowser, CancellationToken cancel, int port = CallbackPort, string? url = null, TimeSpan? connectionWait = null) {
         var listener = new TcpListener(IPAddress.Loopback, port);
         try { listener.Start(); }
         catch (SocketException) { throw new InvalidOperationException("A porta " + port + " está em uso (o Certificate Manager pode estar aberto). Feche-o e tente de novo."); }
@@ -38,12 +38,20 @@ public sealed class SamsungCertificates(HttpClient http, string folder)
             while (true) {
                 TcpClient client;
                 try { client = await listener.AcceptTcpClientAsync(timeout.Token); }
+                catch (SocketException e) when (e.SocketErrorCode is SocketError.ConnectionReset or SocketError.ConnectionAborted) { continue; }
                 catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { throw new InvalidOperationException("O login na conta Samsung não terminou em 5 minutos. Tente de novo."); }
+                // Conexão parada (o navegador abre algumas sem usar) ou derrubada: só ela é descartada, o login continua esperando.
                 using (client) {
-                    var (path, body) = await ReadRequest(client.GetStream(), timeout.Token);
-                    var login = path.StartsWith(CallbackPath, StringComparison.Ordinal) ? ParseCallback(body) : null;
-                    await Respond(client.GetStream(), login != null ? "Login concluído. Volte ao " + Brand.Name + "." : "Aguardando o login da Samsung…", timeout.Token);
-                    if (login != null) return login;
+                    SamsungLogin? login = null;
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token); limit.CancelAfter(connectionWait ?? TimeSpan.FromSeconds(5));
+                    try {
+                        var (path, body) = await ReadRequest(client.GetStream(), limit.Token);
+                        login = path.StartsWith(CallbackPath, StringComparison.Ordinal) ? ParseCallback(body) : null;
+                        await Respond(client.GetStream(), login != null ? "Login concluído. Volte ao " + Brand.Name + "." : "Aguardando o login da Samsung…", limit.Token);
+                    }
+                    catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { }
+                    catch (Exception e) when (e is IOException or SocketException or InvalidOperationException) { }
+                    if (login != null) return login; // o token já chegou, mesmo que a página de confirmação não tenha sido entregue
                 }
             }
         } finally { listener.Stop(); }
@@ -54,7 +62,7 @@ public sealed class SamsungCertificates(HttpClient http, string folder)
             var read = await stream.ReadAsync(buffer.AsMemory(total), cancel); if (read == 0) break; total += read;
             var text = Encoding.ASCII.GetString(buffer, 0, total);
             if (headerEnd < 0 && (headerEnd = text.IndexOf("\r\n\r\n", StringComparison.Ordinal)) >= 0) {
-                var m = Regex.Match(text[..headerEnd], @"(?im)^content-length:\s*(\d+)"); length = m.Success ? int.Parse(m.Groups[1].Value) : 0;
+                var m = Regex.Match(text[..headerEnd], @"(?im)^content-length:\s*(\d+)"); length = m.Success && int.TryParse(m.Groups[1].Value, out var declared) ? Math.Min(declared, buffer.Length) : 0;
             }
             if (headerEnd >= 0 && total >= headerEnd + 4 + length) break;
         }
@@ -138,8 +146,12 @@ public sealed class SamsungCertificates(HttpClient http, string folder)
             using (key) {
                 var signed = await Submit(AuthorsUrl, login, csr, [], "author.csr", cancel);
                 authorPassword = NewPassword();
-                Write(AuthorFile, Pkcs12(signed, key, Ca("vd_tizen_dev_author_ca.cer"), authorPassword));
+                var authorData = Pkcs12(signed, key, Ca("vd_tizen_dev_author_ca.cer"), authorPassword);
+                // A senha vai primeiro: um author.p12 sem senha não serve e nunca é recriado. Uma senha sem o .p12
+                // (parou no meio, ou o .p12 foi guardado em outro lugar) fica de lado antes de ser trocada.
+                if (File.Exists(SecretFile("author"))) DurableJson.SetAside(SecretFile("author"), tag: "anterior", keep: int.MaxValue);
                 SaveSecret("author", authorPassword);
+                Write(AuthorFile, authorData);
             }
         }
         var subject = "CN=TizenSDK" + (login.Email.Contains('@') ? ", E=" + login.Email : "");
@@ -159,11 +171,17 @@ public sealed class SamsungCertificates(HttpClient http, string folder)
         var collection = new X509Certificate2Collection { withKey, ca };
         return collection.ExportPkcs12(Pkcs12ExportPbeParameters.Pkcs12TripleDesSha1, password)!;
     }
-    static void Write(string file, byte[] data) { var temp = file + ".tmp"; File.WriteAllBytes(temp, data); File.Move(temp, file, true); }
+    static void Write(string file, byte[] data) {
+        var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try {
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough)) { stream.Write(data); stream.Flush(flushToDisk: true); }
+            File.Move(temp, file, true);
+        } finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
     // Senhas só com letras e números: vão como argumento fixo da Tizen CLI.
     static string NewPassword() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
     string SecretFile(string name) => Path.Combine(folder, name + ".pwd");
-    void SaveSecret(string name, string value) => File.WriteAllBytes(SecretFile(name), ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
+    void SaveSecret(string name, string value) => Write(SecretFile(name), ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
     public string? ReadSecret(string name) {
         try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(SecretFile(name)), null, DataProtectionScope.CurrentUser)); }
         catch (Exception e) when (e is IOException or CryptographicException or UnauthorizedAccessException) { return null; }

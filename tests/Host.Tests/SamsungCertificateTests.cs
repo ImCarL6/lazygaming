@@ -50,6 +50,21 @@ static class SamsungCertificateTests
         for (int i = 0; i < 50 && page == null; i++) await Task.Delay(50);
         Assert(waited.UserId == "u42" && page != null && page.Contains("Volte ao " + Brand.Name), "login recebido pelo retorno local: " + waited.UserId + " | " + page);
 
+        // Conexão parada e conexão derrubada não atrasam nem encerram o login.
+        probe = new TcpListener(IPAddress.Loopback, 0); probe.Start(); port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
+        using (var idle = new TcpClient()) {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var survived = await SamsungCertificates.WaitLogin(url => {
+                idle.Connect(IPAddress.Loopback, port);
+                using (var reset = new TcpClient()) { reset.Connect(IPAddress.Loopback, port); reset.GetStream().Write("POST /sig"u8); reset.LingerState = new LingerOption(true, 0); }
+                _ = Task.Run(async () => {
+                    using var http = new HttpClient();
+                    await http.PostAsync($"http://127.0.0.1:{port}/signin/callback", new StringContent("code=" + json, Encoding.UTF8, "application/x-www-form-urlencoded"));
+                });
+            }, default, port, "about:blank", TimeSpan.FromMilliseconds(300));
+            Assert(survived.UserId == "u42" && clock.Elapsed < TimeSpan.FromSeconds(20), "conexão parada ou derrubada não impede o login");
+        }
+
         // Pedido do distribuidor com as URIs exatas da extensão oficial.
         var (key, csrPem) = SamsungCertificates.Request("CN=TizenSDK, E=carl@example.com", "KLCDNLDVDORTK");
         var parsed = CertificateRequest.LoadSigningRequestPem(csrPem, HashAlgorithmName.SHA512, CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
@@ -84,6 +99,16 @@ static class SamsungCertificateTests
                 Assert(preserved && fake.Calls.Count == calls && File.ReadAllBytes(certs.AuthorFile).SequenceEqual(authorBytes), "senha ausente/corrompida nunca recria nem substitui autor");
             }
             File.WriteAllBytes(passwordFile, protectedPassword);
+            // Falha ao gravar a senha: nenhum author.p12 sem senha fica para trás (pasta falsa).
+            var broken = new SamsungCertificates(new HttpClient(fake), Path.Combine(root, "senha-falha"));
+            Directory.CreateDirectory(Path.Combine(broken.Folder, "author.pwd")); bool failed = false;
+            try { await broken.Create(login, "KLCDNLDVDORTK", default); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { failed = true; }
+            Assert(failed && !File.Exists(broken.AuthorFile) && Directory.GetFiles(broken.Folder, "*.tmp").Length == 0, "sem senha gravada não existe author.p12");
+            // Senha sem o .p12: a antiga é guardada antes de criar outro autor.
+            var orphan = new SamsungCertificates(new HttpClient(fake), Path.Combine(root, "senha-orfa"));
+            Directory.CreateDirectory(orphan.Folder); File.WriteAllBytes(Path.Combine(orphan.Folder, "author.pwd"), protectedPassword);
+            var fresh = await orphan.Create(login, "KLCDNLDVDORTK", default);
+            Assert(orphan.ReadSecret("author") == fresh.AuthorPassword && Directory.GetFiles(orphan.Folder, "author.pwd.anterior-*") is [var kept] && File.ReadAllBytes(kept).SequenceEqual(protectedPassword), "senha antiga sem .p12 fica guardada");
             // Erro da Samsung explicado, sem gravar distribuidor novo.
             fake.Status = 401; var before = File.ReadAllBytes(certs.DistributorFile); string? error = null;
             try { await certs.Create(login, "KLCDNLDVDORTK", default); } catch (InvalidOperationException e) { error = e.Message; }

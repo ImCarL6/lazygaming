@@ -38,6 +38,7 @@ public sealed class StreemuLink : IDisposable
     readonly CancellationTokenSource stop = new();
     Session? current;
     bool? liveOn; string? liveOrigin;
+    long liveNotices; // avisos de live recebidos: uma resposta de "estado" pedida antes do último aviso já está velha
     int rejected;
     Task? loop;
 
@@ -98,7 +99,7 @@ public sealed class StreemuLink : IDisposable
         lock (gate) current = session;
         trace("canal conectado");
         Changed?.Invoke();
-        _ = RefreshStateAsync();
+        _ = RefreshStateAsync(session);
         try { await ReadLoopAsync(session, key, reader, ct); }
         finally {
             lock (gate) { if (current == session) current = null; liveOn = null; liveOrigin = null; session.Pending?.Reply.TrySetResult(StreemuResult.Failure(StreemuMessages.Closed)); }
@@ -120,7 +121,7 @@ public sealed class StreemuLink : IDisposable
                 trace("mensagem do Streemu recusada (" + verdict + ")");
                 // Erro sem assinatura do Streemu (ele recusou algo nosso): serve só para destravar o pedido em andamento, nunca para decidir estado.
                 if (StreemuWire.ReadLine(line) is { } raw && raw["erro"] is JsonValue ev && ev.TryGetValue<string>(out var code) && raw["re"] == null)
-                    session.Pending?.Reply.TrySetResult(StreemuResult.Failure(code, raw["mensagem"]?.GetValue<string>()));
+                    session.Pending?.Reply.TrySetResult(StreemuResult.Failure(code, raw["mensagem"] is JsonValue mv && mv.TryGetValue<string>(out var reason) ? reason : null));
                 if (++bad >= 3) return;
                 continue;
             }
@@ -147,15 +148,22 @@ public sealed class StreemuLink : IDisposable
     }
 
     void SetLive(bool on, string? origin) {
-        lock (gate) { if (liveOn == on && liveOrigin == origin) return; liveOn = on; liveOrigin = origin; }
+        lock (gate) { liveNotices++; if (liveOn == on && liveOrigin == origin) return; liveOn = on; liveOrigin = origin; }
         Changed?.Invoke();
     }
 
-    async Task RefreshStateAsync() {
+    // Só vale na mesma conexão e se nenhum aviso de live chegou depois do pedido.
+    async Task RefreshStateAsync(Session session) {
+        long seen; lock (gate) { if (current != session) return; seen = liveNotices; }
         var r = await RequestAsync(new JsonObject { ["cmd"] = "estado" }, stop.Token);
         if (!r.Ok || r.Data == null) return;
         bool on = r.Data["estado"] is JsonValue v && v.TryGetValue<string>(out var s) && s == "ao-vivo";
-        SetLive(on, on && r.Data["origem"] is JsonValue o && o.TryGetValue<string>(out var origin) ? origin : null);
+        var from = on && r.Data["origem"] is JsonValue o && o.TryGetValue<string>(out var origin) ? origin : null;
+        lock (gate) {
+            if (current != session || liveNotices != seen || liveOn == on && liveOrigin == from) return;
+            liveOn = on; liveOrigin = from;
+        }
+        Changed?.Invoke();
     }
 
     // Um pedido de cada vez (a resposta traz "re" com o id; erro sem assinatura destrava o pedido em andamento).

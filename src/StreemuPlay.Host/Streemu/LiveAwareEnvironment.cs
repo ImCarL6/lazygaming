@@ -31,6 +31,8 @@ public sealed class LiveAwareEnvironment : IGameEnvironment
         lock (gate) {
             stopTried = false;
             if (!restorePending) return;
+            // Outra live pode ter começado enquanto este aviso esperava o trinco: continua pendente até ela terminar.
+            if (live.LiveOn) return;
             restorePending = false;
             log($"{Stamp} live do Streemu terminou: executando o Restore adiado");
             try { inner.Restore(); } catch (Exception e) { RuntimeDiagnostics.Report("streemu", "restore-adiado-falhou", e); }
@@ -56,8 +58,9 @@ public sealed class LiveAwareEnvironment : IGameEnvironment
             log($"{Stamp} fim do jogo com live do launcher: enviando parar");
             bool ended = false;
             try { ended = controller!.StopLauncherLive(StopWait); } catch (Exception e) { RuntimeDiagnostics.Report("streemu", "parar-falhou", e); }
-            log($"{Stamp} " + (ended ? "live-terminou recebido: executando o Restore" : "a live não terminou em 5 s: o Restore fica adiado"));
-            if (ended) { lock (gate) { restorePending = false; stopTried = false; inner.Restore(); } return; }
+            log($"{Stamp} " + (ended ? "live-terminou recebido" : "a live não terminou em 5 s: o Restore fica adiado"));
+            if (ended) lock (gate) stopTried = false;
+            // A decisão é sempre a de baixo, sob o trinco: "acabou" também pode ser o canal que caiu com a live ainda no ar.
         }
         lock (gate) {
             if (live.LiveOn) {
