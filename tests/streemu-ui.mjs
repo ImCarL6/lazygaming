@@ -7,7 +7,7 @@ const source = readFileSync('tv/app.js', 'utf8');
 const code = source.slice(source.indexOf('// ==== Streemu (P5) ===='), source.indexOf('// ==== fim Streemu ===='));
 assert.ok(code.length > 500, 'bloco Streemu encontrado');
 const html = readFileSync('tv/index.html', 'utf8');
-for (const id of ['streemuCast','streemuCastLabel','streemuBadge','streemuDialog','streemuNote','streemuGroups','streemuFps','streemuSom','streemuPrivacy','streemuConfirm','streemuBack'])
+for (const id of ['streemuCast','streemuCastLabel','streemuBadge','streemuDialog','streemuNote','streemuGroups','streemuResolutionGroup','streemuResolution','streemuFps','streemuSom','streemuPrivacy','streemuConfirm','streemuBack'])
   assert.ok(html.includes('id="' + id + '"'), 'index.html tem #' + id);
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
@@ -15,9 +15,9 @@ function fixture({games = [{id:'g',running:true}], state = null, store = {}} = {
   const elements = {};
   const make = (id, extra = {}) => elements[id] = Object.assign({id, hidden: true, disabled: false, isConnected: true, dataset: {}, children: [], textContent: '', attrs: {},
     setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.children.push(c); }}, extra);
-  for (const id of ['streemuCast','streemuBadge','streemuDialog','streemuGroups']) make(id);
+  for (const id of ['streemuCast','streemuBadge','streemuDialog','streemuGroups','streemuResolutionGroup']) make(id);
   for (const id of ['streemuCastLabel','streemuNote','streemuConfirm','streemuBack','heroPlay']) make(id, {hidden: false});
-  for (const id of ['streemuFps','streemuSom','streemuPrivacy']) { make(id, {hidden: false}); Object.defineProperty(elements[id], 'innerHTML', {set() { this.children = []; }, get() { return ''; }}); }
+  for (const id of ['streemuResolution','streemuFps','streemuSom','streemuPrivacy']) { make(id, {hidden: false}); Object.defineProperty(elements[id], 'innerHTML', {set() { this.children = []; }, get() { return ''; }}); }
   const calls = [], messages = [], asks = [];
   const handlers = {};
   const ctx = {libraryGames: games, controllerFocus: null, document: {activeElement: null, createElement() { return {attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }}; }},
@@ -75,6 +75,17 @@ const sent = f.calls.find(c => c.path === '/api/streemu/transmitir');
 assert.deepEqual(JSON.parse(JSON.stringify(sent.payload)), {fps: 30, som: 'so-app', privacidade: 'aberta'}); assert.ok(!('processo' in sent.payload) && !('pid' in sent.payload), 'a interface não manda pid');
 assert.equal(f.elements.streemuDialog.hidden, true, 'fecha ao iniciar'); assert.match(f.messages.at(-1), /Live iniciada/);
 assert.equal(f.ctx.streemuState.live, 'launcher', 'estado atualizado depois de iniciar');
+
+assert.equal(f.elements.streemuResolutionGroup.hidden, true, 'Streemu antigo: sem grupo de resolução');
+// Resolução: opções e última escolha vêm do Streemu; Original (0) é uma escolha válida.
+f = fixture({state: ready(), store: {}});
+f.handlers['/api/streemu/capacidades'] = {ok: true, capacidades: {...caps.capacidades, alturas: [720, 1080, 1440, 0], ultimaAltura: 0}};
+f.handlers['/api/streemu/transmitir'] = {ok: true}; f.handlers['/api/streemu'] = ready({live: 'launcher'});
+await f.ctx.streemuDialog(); assert.equal(f.elements.streemuResolutionGroup.hidden, false);
+assert.deepEqual(f.elements.streemuResolution.children.map(b => b.textContent), ['720p', '1080p', '1440p', 'Original']);
+assert.deepEqual(f.elements.streemuResolution.children.filter(b => b.attrs['aria-pressed'] === 'true').map(b => b.textContent), ['Original']);
+f.elements.streemuConfirm.onclick(); await flush(); await flush();
+assert.equal(f.calls.find(c => c.path === '/api/streemu/transmitir').payload.altura, 0, 'Original vai no pedido');
 
 // Privacidade vem de capacidades e a última escolha é lembrada se ainda existe.
 f = fixture({state: ready(), store: {'streemu-privacidade': 'privada'}});

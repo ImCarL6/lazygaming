@@ -74,9 +74,14 @@ public sealed class StreemuCast(IStreemuBridge? bridge, Func<int?> gamePid, Time
             || !body.TryGetProperty("som", out var sound) || sound.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(sound.GetString())
             || !body.TryGetProperty("privacidade", out var privacy) || privacy.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(privacy.GetString()))
             return StreemuResult.Failure("parametro");
+        int? height = null; // opcional; 0 = Original
+        if (body.TryGetProperty("altura", out var h)) {
+            if (h.ValueKind != JsonValueKind.Number || !h.TryGetInt32(out var heightValue) || heightValue < 0) return StreemuResult.Failure("parametro");
+            height = heightValue;
+        }
         if (bridge.Conectado && bridge.OrigemLive != null) return StreemuResult.Failure("ja-ao-vivo");
         // Sem processo identificado (jogo aberto por atalho, iniciador que sai): o Streemu transmite a tela inteira onde está a janela do launcher (spec 039).
-        return await bridge.Transmitir(gamePid() ?? 0, fpsValue, sound.GetString()!, privacy.GetString()!, ct);
+        return await bridge.Transmitir(gamePid() ?? 0, fpsValue, sound.GetString()!, privacy.GetString()!, height, ct);
     }
 
     public async Task<StreemuResult> Stop(CancellationToken ct) =>
@@ -84,6 +89,6 @@ public sealed class StreemuCast(IStreemuBridge? bridge, Func<int?> gamePid, Time
 
     // Forma que a interface recebe: sempre 200 com ok/erro, para não confundir recusa do Streemu com falha de conexão com o PC.
     public static object Reply(StreemuResult result) => result.Ok
-        ? new { ok = true, capacidades = result.Capabilities is { } c ? new { fps = c.Fps, som = c.Sound, privacidade = c.Privacy, ultimoFps = c.LastFps, ultimoSom = c.LastSound } : null }
+        ? new { ok = true, capacidades = result.Capabilities is { } c ? new { fps = c.Fps, som = c.Sound, privacidade = c.Privacy, ultimoFps = c.LastFps, ultimoSom = c.LastSound, alturas = c.Heights, ultimaAltura = c.LastHeight } : null }
         : new { ok = false, codigo = result.Code, error = result.Message };
 }

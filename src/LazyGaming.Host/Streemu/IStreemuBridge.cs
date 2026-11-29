@@ -28,7 +28,7 @@ public interface IStreemuBridge
     bool Conectado { get; }
     string? OrigemLive { get; }
     Task<StreemuResult> Capacidades(CancellationToken ct = default);
-    Task<StreemuResult> Transmitir(int processo, int fps, string som, string privacidade, CancellationToken ct = default);
+    Task<StreemuResult> Transmitir(int processo, int fps, string som, string privacidade, int? altura = null, CancellationToken ct = default);
     Task<StreemuResult> Encerrar(CancellationToken ct = default);
 }
 
