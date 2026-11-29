@@ -1,5 +1,6 @@
 ﻿param([switch]$SkipRestore)
 $ErrorActionPreference = 'Stop'
+$env:STREEMUPLAY_TESTE = '1' # instalador e desinstalador recusam rodar sem isolamento
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
     if (!$SkipRestore) {

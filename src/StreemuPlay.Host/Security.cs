@@ -10,6 +10,8 @@ public sealed class Security
     public string Code { get; private set; } = "";
     byte[]? key;
     public bool Paired { get { lock (gate) return key != null; } }
+    // Alguém já tentou o código atual e ele ainda vale: há um pareamento com a TV em andamento (o atualizador espera).
+    public bool PairingInProgress { get { lock (gate) return attempts > 0 && DateTime.UtcNow <= expires; } }
     readonly string file;
     DateTime expires;
     int attempts;

@@ -9,6 +9,12 @@ New-Item -ItemType Directory -Path $package -Force | Out-Null
 & (Join-Path $PSScriptRoot 'Publicar-PC.ps1') -OutputDirectory $package -SelfContained:(!$FrameworkDependent) -RuntimeIdentifier $RuntimeIdentifier
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Atualizar-PC.ps1') -Destination (Join-Path $package 'Atualizar-PC.ps1')
 Copy-Item -LiteralPath (Join-Path $projectRoot 'docs/PC-PARA-AMIGOS.md') -Destination (Join-Path $package 'LEIA-ME.md')
+# O instalador e o desinstalador da versao NOVA vao no pacote (a atualizacao automatica roda o instalador da versao que chega).
+# UTF-8 com BOM: o Windows PowerShell 5.1 le arquivos sem BOM como ANSI e corromperia os acentos.
+foreach ($script in 'Instalar-StreemuPlay.ps1', 'Desinstalar-StreemuPlay.ps1') {
+    $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $script), [Text.UTF8Encoding]::new($false, $true))
+    [IO.File]::WriteAllText((Join-Path $package $script), $text, [Text.UTF8Encoding]::new($true))
+}
 $tvKit = Join-Path $package 'TV-opcional'
 New-Item -ItemType Directory -Path (Join-Path $tvKit 'scripts') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $projectRoot 'tv') -Destination (Join-Path $tvKit 'tv') -Recurse

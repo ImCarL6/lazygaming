@@ -87,7 +87,22 @@ O auxiliar aparece na área de notificação do Windows com um L verde (ativo) o
 
 Pausar desliga a leitura do controle, mouse e busca automática e bloqueia novas aberturas/trocas de telas pelo launcher. Não fecha o jogo atual e mantém a recuperação de telas/áudio ao terminar a sessão; fechamento normal de jogo continua disponível. A escolha de pausa é guardada entre reinicializações e atualizações. Sair/fechar para atualizar exige ausência de jogo, abertura pendente e sessão. Não instala autostart por conta própria.
 
-## Atualizações
+## Atualização automática
+
+A partir da versão que traz esta função, o Streemu Play procura sozinho uma versão nova de vez em quando e a instala quando você não está usando o PC para jogar. **Central → Configurações → Atualizações** mostra a versão instalada, o que está acontecendo e tem três controles: o interruptor **Atualizar automaticamente** (vem ligado), **Procurar agora** e **Atualizar agora**.
+
+- **O que ela olha:** apenas a última release estável e publicada de `Streemu/StreemuPlay` no GitHub, num endereço fixo no programa. Rascunhos e pré-lançamentos são ignorados. Nada seu é enviado além do nome do programa e da versão (cabeçalho `User-Agent`): sem cookie, sem identificador, sem dados da biblioteca. Sem internet, ou sem release, nada acontece e nada é mostrado. As consultas são espaçadas (horas, com variação) e, se falharem, espaçam ainda mais.
+- **Desligado quer dizer desligado:** com o interruptor desligado o programa não faz nenhuma consulta nem download sozinho. **Procurar agora** e **Atualizar agora** continuam funcionando, só a pedido.
+- **Só quando está livre:** a instalação espera não haver jogo aberto, sessão ou restauração de telas pendente, live do Streemu no ar, launcher aberto ou em foco, app da TV conectado, pareamento, instalação do app da TV nem gravação de atalho do controle. Isso é conferido de novo no último instante. Se algo estiver impedindo, **Atualizar agora** diz o quê.
+- **O que muda e o que não muda:** só a pasta do programa (`%LOCALAPPDATA%\Programs\StreemuPlay`). A atualização nunca grava `pc-settings.json` nem mexe em iniciar com o Windows, no atalho da área de trabalho, na biblioteca, nas capas, no pareamento com a TV, na ponte com o Streemu, no perfil do navegador embutido ou na configuração inicial. As escolhas feitas por versões mais novas que esta ainda não conhece são guardadas e devolvidas intactas.
+- **Como a troca acontece:** o programa baixa o pacote para `%LOCALAPPDATA%\StreemuPlay\updates`, confere tamanho e SHA-256, extrai com verificação de caminhos e chama o instalador da versão nova (PowerShell do sistema, sem janela). O Streemu Play fecha normalmente, a pasta é trocada e ele reabre sozinho em segundo plano, como o "iniciar com o Windows". A versão anterior fica em `StreemuPlay.anterior` até a seguinte.
+- **Se algo der errado:** qualquer falha na troca volta a versão anterior e a reabre. Se a versão nova abrir mas não confirmar que está saudável, ela é desfeita desde que o processo novo não esteja rodando (nada é encerrado à força; se estiver rodando, só aparece um aviso). O app mostra uma vez "Atualizado para a versão X" ou o motivo da falha. Uma versão que falhou duas vezes não é tentada de novo sozinha; **Atualizar agora** ainda tenta.
+- **Cópia portátil:** só a instalação feita pelo `StreemuPlay-Setup` (pasta acima) se atualiza sozinha. Uma cópia extraída do ZIP em outra pasta só recebe o aviso de que há versão nova; atualize-a manualmente como abaixo.
+- **Versões 0.28.x:** não têm o atualizador. Quem está nelas precisa instalar uma vez, manualmente, o `StreemuPlay-Setup-<versão>.exe` mais novo; dali em diante a atualização é automática.
+
+Limites honestos: o SHA-256 do `versao.json` vem da **mesma release** que o pacote, então protege contra download corrompido ou truncado, mas não contra uma conta do GitHub comprometida; os executáveis e o instalador **não são assinados digitalmente**. Quem publica a release é uma pessoa, depois de conferir o rascunho (veja `docs/DESENVOLVIMENTO.md`).
+
+## Atualização manual (cópia portátil ou ZIP)
 
 Cada ZIP tem versão e `release.json` com arquitetura e SHA-256 dos arquivos. Programas ficam na pasta extraída; biblioteca, atalhos de controle, tela escolhida e demais preferências ficam em `%LOCALAPPDATA%/StreemuPlay`. Atualizar os binários não substitui esses dados. Os atalhos devem apontar sempre para a mesma pasta fixa.
 
@@ -103,7 +118,7 @@ O destino é sua instalação anterior. Pode conferir previamente com `-VerifyOn
 
 Se a instalação anterior for do LazyGaming (0.28.x), o atualizador aceita: a pasta continua com o nome antigo, mas passa a conter o `StreemuPlay.Host.exe` novo (o `LazyGaming.Host.exe` fica na pasta de backup). Na primeira abertura o aplicativo leva dados, "iniciar com o Windows" e atalhos para os nomes novos. O pacote novo precisa ser do Streemu Play; para trocar também a pasta e a entrada em Aplicativos, prefira o instalador (`StreemuPlay-Setup`).
 
-A primeira versão desse fluxo é 0.18.0; instalações anteriores sem `release.json` precisam ser preparadas separadamente. As releases ficam no GitHub e a atualização do PC é manual; o instalador não tem assinatura digital. Evoluções devem manter leitura dos dados anteriores e fazer backup antes de migrá-los; uma migração futura não pode presumir compatibilidade de downgrade.
+A primeira versão desse fluxo é 0.18.0; instalações anteriores sem `release.json` precisam ser preparadas separadamente. As releases ficam no GitHub; a instalação por `StreemuPlay-Setup` se atualiza sozinha (seção acima) e as demais cópias, manualmente. O instalador não tem assinatura digital. Evoluções devem manter leitura dos dados anteriores e fazer backup antes de migrá-los; uma migração futura não pode presumir compatibilidade de downgrade.
 
 ## Integração Samsung Tizen opcional
 

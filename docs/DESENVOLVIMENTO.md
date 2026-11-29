@@ -30,6 +30,17 @@ A Central usa `--open-hub`/`Central-StreemuPlay.cmd`, páginas `hub.html/css/js`
 
 TV: `Empacotar-TV.ps1 -StageOnly` não exige CLI nem assinatura. Para gerar WGT, forneça `-TizenCli` e `-SigningProfile`, ou variáveis `STREEMUPLAY_TIZEN_CLI`/`STREEMUPLAY_TIZEN_PROFILE`. O perfil já deve existir localmente; senha/chaves não são argumentos do script. O script não instala o WGT na TV. `Verificar-Pacote.py` confere conteúdo/fontes, referências SHA-512, validade de certificados e assinaturas; isso não comprova instalação ou funcionamento físico.
 
+## Como publicar uma versão
+
+1. Suba o `<Version>` de `src/StreemuPlay.Host/StreemuPlay.Host.csproj`: é a **única fonte** da versão do PC (os User-Agents leem o assembly). O app da TV tem versão própria em `tv/config.xml`; divergir só gera aviso em `node scripts/Verificar-Versao.mjs`.
+2. Faça o merge na `main` com a suíte verde.
+3. Crie a tag `v<versão>` **a partir da `main`** (`v0.29.0` para `<Version>0.29.0</Version>`) e envie a tag. O workflow `.github/workflows/release.yml` confere que a tag é exatamente `v<versão do csproj>` e que o commit está em `origin/main`; senão falha. Depois audita o índice, obtém o motor com hash fixado, roda `Testar.ps1` inteiro e monta os arquivos com `scripts/Montar-Release.ps1`: `StreemuPlay-<versão>-win-x64.zip`, `StreemuPlay-Setup-<versão>.exe`, os dois `.sha256` e o `versao.json` (gerado por `scripts/Gerar-VersaoJson.ps1` a partir do `release.json` de dentro do ZIP).
+4. O job `rascunho` (só em tag, com a única permissão de escrita, sem executar código do repositório) cria um **rascunho** de release com esses arquivos, usando só o `GITHUB_TOKEN`. Ele nunca publica nem sobrescreve uma release existente.
+5. Uma pessoa confere o rascunho (arquivos, `.sha256`, `versao.json`), escreve as notas e **publica manualmente**. Só a publicação faz o atualizador dos usuários enxergar a versão.
+6. A execução manual do workflow (`workflow_dispatch`) só gera os arquivos como artifact, sem rascunho nem release.
+
+A suíte cobre o fluxo: `tests/release-pipeline.mjs` (workflow sempre rascunho, permissões mínimas, nada de `github.event` em `run`), `tests/release-versao.ps1` (`versao.json`), `Host.Tests` (atualizador contra servidor HTTP falso em loopback, sem internet) e `tests/installer-update.ps1` (instalador em modo `-Update`, só em `-Sandbox`). Para rodar o instalador ou o desinstalador em teste, defina `STREEMUPLAY_TESTE=1`: sem `-Sandbox` (ou `-Root` com `-SkipIntegration`) eles saem com código 97 sem tocar no perfil real; `tests/installer-guard.ps1` mantém essa trava.
+
 ## Git e CI
 
 `node scripts/Auditar-Git.mjs` examina os bytes do **índice Git**: bloqueia caminhos privados/produtos de build e padrões conhecidos de chaves/tokens, sem imprimir conteúdo suspeito. É uma verificação complementar; revisar nomes e diff continua necessário.

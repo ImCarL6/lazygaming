@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+$env:STREEMUPLAY_TESTE = '1' # instalador e desinstalador recusam rodar sem isolamento
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $testRoot = Join-Path $env:TEMP ('sp-installer-hash-' + [guid]::NewGuid().ToString('N'))
 $content = Join-Path $testRoot 'payload/StreemuPlay'

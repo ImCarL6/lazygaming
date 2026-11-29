@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+$env:STREEMUPLAY_TESTE = '1' # instalador e desinstalador recusam rodar sem isolamento
 $repo = Split-Path -Parent $PSScriptRoot
 $scratch = Join-Path $env:TEMP ('sp-install-diagnostics-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null

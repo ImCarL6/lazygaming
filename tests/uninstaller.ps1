@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+$env:STREEMUPLAY_TESTE = '1' # instalador e desinstalador recusam rodar sem isolamento
 # Desinstalador em raiz isolada: acentos pelo Windows PowerShell 5.1, manter/apagar dados, integracoes proprias x de terceiros,
 # links, processo em uso, sessao pendente e remocao parcial. Nunca toca no perfil real.
 $projectRoot = Split-Path -Parent $PSScriptRoot

@@ -50,7 +50,7 @@ A TV instalada com 0.28.x segue falando com o PC novo: envia `X-LG-*` (aceito), 
 
 ## Limites conhecidos
 
-- Atualização automática (auto-update) e o pipeline do GitHub Actions do instalador estão fora desta migração.
+- A atualização automática e o pipeline de release foram feitos depois desta migração (veja `docs/PC-PARA-AMIGOS.md` e `docs/DESENVOLVIMENTO.md`). As versões 0.28.x não têm o atualizador: a primeira instalação do Streemu Play com ele é manual.
 - O instalador migra a tarefa agendada; o host (rede de segurança para cópias portáteis) não.
 - Há uma janela mínima entre o host antigo soltar o `host.lock` e a pasta de dados ser movida; se algo abrir nesse intervalo, o movimento falha com segurança e a migração é refeita na abertura seguinte.
 - Pasta antiga de programa que seja link (junction, link simbólico) não é atravessada nem apagada; o instalador avisa para remover manualmente.

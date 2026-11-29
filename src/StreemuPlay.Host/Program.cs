@@ -562,18 +562,17 @@ app.MapGet("/api/hub/controller", () => Results.Ok(new {
     defaultControllerOptions=PcSetup.Defaults(touchpad.Detection,pcPreferences.Current.ControllerSource)
 }));
 app.MapPost("/api/hub/pc-settings", async (HttpContext ctx) => {
-    var value = JsonSerializer.Deserialize<PcPreferences>((string)ctx.Items["body"]!, new JsonSerializerOptions(JsonSerializerDefaults.Web))
-        ?? throw new InvalidOperationException("Configuração vazia.");
-    value.Validate();
+    // Só os campos enviados mudam; o resto (inclusive AutoUpdate, que tem endpoint próprio) fica como está.
+    var body = (string)ctx.Items["body"]!;
+    PcPreferenceMerge.Apply(pcPreferences.Current, body);
     await pcHub.Index(() => {
         if (environment.Active) throw new InvalidOperationException("Encerre a sessão antes de alterar a configuração do PC.");
+        var value = PcPreferenceMerge.Apply(pcPreferences.Current, body);
         if (!test && !string.IsNullOrEmpty(value.DisplayPath) && !Displays.List().Any(s => s.Available && s.DevicePath == value.DisplayPath))
             throw new InvalidOperationException("A tela escolhida está desconectada.");
         if (!test && value.AudioDeviceId is { Length: > 0 } and not "keep" && !Audio.List().Any(d => d.Id == value.AudioDeviceId))
             throw new InvalidOperationException("A saída de áudio está desconectada.");
-        pcPreferences.Save(value with { Enabled = pcPreferences.Current.Enabled, SetupCompleted = pcPreferences.Current.SetupCompleted,
-            SamsungHintDismissed = pcPreferences.Current.SamsungHintDismissed, TvAutoInstall = pcPreferences.Current.TvAutoInstall,
-            TizenToolsPath = pcPreferences.Current.TizenToolsPath, TvAddress = pcPreferences.Current.TvAddress, TvSetupResume = pcPreferences.Current.TvSetupResume });
+        pcPreferences.Update(c => PcPreferenceMerge.Apply(c, body));
     });
     return Results.Ok(pcPreferences.Current);
 });
@@ -604,7 +603,7 @@ app.MapPost("/api/hub/integration", (HttpContext ctx) => {
         if (Flag("desktopShortcut") is bool shortcut) PcIntegration.SetDesktopShortcut(shortcut);
         PcIntegration.EnsureStartMenu();
     }
-    if (Flag("blockSteamGuide") is bool block) pcPreferences.Save(pcPreferences.Current with { BlockSteamGuide = block });
+    if (Flag("blockSteamGuide") is bool block) pcPreferences.Update(c => c with { BlockSteamGuide = block });
     return Results.Ok(IntegrationSnapshot());
 });
 app.MapPost("/api/hub/controller-capture", async () => {
@@ -621,14 +620,14 @@ app.MapPost("/api/hub/setup", async (HttpContext ctx) => {
         ?? throw new InvalidOperationException("Confira a configuração inicial.");
     await pcHub.Index(() => {
         if (environment.Active) throw new InvalidOperationException("Encerre a sessão antes de configurar.");
-        var value = PcSetup.Complete(pcPreferences.Current,setup,SetupScreens(),SetupAudio());
+        PcSetup.Complete(pcPreferences.Current,setup,SetupScreens(),SetupAudio());
         environment.SetMonitors(!setup.OnlyGameDisplay);
-        pcPreferences.Save(value);
+        pcPreferences.Update(c => PcSetup.Complete(c,setup,SetupScreens(),SetupAudio()));
     });
     return Results.Ok(SetupSnapshot());
 });
 app.MapPost("/api/hub/samsung-hint/dismiss", () => {
-    pcPreferences.Save(pcPreferences.Current with { SamsungHintDismissed = true });
+    pcPreferences.Update(c => c with { SamsungHintDismissed = true });
     return Results.Ok(new { accepted = true });
 });
 // Instalação automática do app da TV: só depois da adesão do usuário (Configurar agora).
@@ -638,6 +637,46 @@ var tvInstaller = new TvInstaller(Path.Combine(AppContext.BaseDirectory, "wwwroo
     () => lanAddresses.Select(a => a.Address.ToString()).ToArray(), (ip, cancel) => TvInstaller.Probe(tvHttp, ip, cancel),
     () => TvInstaller.Subnets(lanAddresses.Select(a => a.Address)),
     () => JsonSerializer.Serialize(new { identity = security.Identity, addresses = lanAddresses.Select(a => $"http://{a.Address}:{port}"), invite = security.IssueInvite(TimeSpan.FromHours(24)) }));
+// Atualização automática (só fora de --test): consulta a release oficial, baixa e confere e entrega ao instalador novo quando o app está livre.
+UpdateService? updater = null;
+if (!test) {
+    var installDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "StreemuPlay");
+    updater = new UpdateService(new UpdateOptions {
+        DataDirectory = data, Current = AppVersion.Current, AutoEnabled = () => pcPreferences.Current.AutoUpdate,
+        InstallDirectory = installDirectory, RunningDirectory = AppContext.BaseDirectory,
+        Exclusive = action => games.Rescan(action), Shutdown = () => app.Lifetime.StopApplication(),
+        Signals = new UpdateIdleSignals {
+            GameRunning = () => platform.Processes().Count > 0,
+            SessionActive = () => environment.Active || File.Exists(Path.Combine(data, "session.json")),
+            DisplayVerification = () => File.Exists(Path.Combine(data, "display-verification.json")),
+            LiveOn = () => streemuBridge?.Guard.LiveOn == true || streemuBridge?.EstadoLive == EstadoLive.NoAr,
+            LauncherOpen = () => desktop.Visible,
+            TvClientActive = () => streamControls.Online || Interlocked.Read(ref streamClientReport) != 0 && Environment.TickCount64 - Interlocked.Read(ref streamClientReport) < 120000,
+            Pairing = () => security.PairingInProgress || streemuBridge?.Pareamento.Pairing == true,
+            TvInstalling = () => tvInstaller.Current.Phase is "searching" or "installing",
+            Capturing = () => touchpad.Capture.Active(Environment.TickCount64)
+        }
+    });
+}
+UpdateStatus UpdateSnapshot() => updater?.Status() ?? new UpdateStatus(pcPreferences.Current.AutoUpdate, AppVersion.CurrentText, "idle", null, null, [], false, null, null, false);
+app.MapGet("/api/hub/update", () => Results.Ok(UpdateSnapshot()));
+app.MapPost("/api/hub/update", (HttpContext ctx) => {
+    using var body = JsonDocument.Parse((string)ctx.Items["body"]!);
+    if (!body.RootElement.TryGetProperty("autoUpdate", out var flag) || flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        return Results.BadRequest(new { error = "Escolha ligar ou desligar a atualização automática." });
+    var enabled = flag.GetBoolean();
+    pcPreferences.Update(c => c with { AutoUpdate = enabled });
+    return Results.Ok(UpdateSnapshot());
+});
+app.MapPost("/api/hub/update/check", async (HttpContext ctx) => {
+    var status = updater == null ? (UpdateStatus)UpdateSnapshot() : await updater.Check(true, ctx.RequestAborted);
+    return Results.Json(status);
+});
+app.MapPost("/api/hub/update/apply", async (HttpContext ctx) => {
+    var status = updater == null ? (UpdateStatus)UpdateSnapshot() : await updater.Apply(true, ctx.RequestAborted);
+    return Results.Json(status);
+});
+app.MapPost("/api/hub/update/ack", () => { updater?.AcknowledgeNotice(); return Results.Ok(UpdateSnapshot()); });
 TvInstaller.Status PreviewTv() => new("installed", [new("tv", "ok", "TV de teste (prévia)"), new("developer", "ok", "Modo desenvolvedor com o endereço deste PC"),
     new("tools", "ok", "Ferramentas Tizen e perfil de teste"), new("access", "ok", "Acesso de desenvolvimento confirmado"), new("app", "ok", Brand.Name + " " + tvInstaller.BundledVersion + " instalado na TV")],
     new("127.0.0.1", "Prévia", "TV de teste", true, "127.0.0.1", "preview"), tvInstaller.BundledVersion, null, null, false, DateTimeOffset.UtcNow);
@@ -681,14 +720,14 @@ void StartSamsungCertificate() {
 long toolsSearchedAt = -600_000; var toolsSearch = new SemaphoreSlim(1, 1);
 async Task FindTizenTools() {
     if (TvInstaller.Locate(TvInstaller.DefaultRoots(pcPreferences.Current.TizenToolsPath)) is { } known) {
-        if (pcPreferences.Current.TizenToolsPath == null) pcPreferences.Save(pcPreferences.Current with { TizenToolsPath = known.Root });
+        if (pcPreferences.Current.TizenToolsPath == null) pcPreferences.Update(c => c with { TizenToolsPath = known.Root });
         return;
     }
     if (Environment.TickCount64 - toolsSearchedAt < (tizenDownload.Current.Phase == "opened" ? 60_000 : 600_000) || !await toolsSearch.WaitAsync(0)) return;
     try {
         toolsSearchedAt = Environment.TickCount64;
         var found = await Task.Run(() => TvInstaller.Search(TvInstaller.SearchStarts(), 9, TimeSpan.FromSeconds(25)));
-        if (found != null) pcPreferences.Save(pcPreferences.Current with { TizenToolsPath = found });
+        if (found != null) pcPreferences.Update(c => c with { TizenToolsPath = found });
     } finally { toolsSearch.Release(); }
 }
 async Task<TvInstaller.Status> CheckTv(bool force) {
@@ -696,7 +735,7 @@ async Task<TvInstaller.Status> CheckTv(bool force) {
     await FindTizenTools();
     var status = await tvInstaller.Check(pcPreferences.Current.TvAutoInstall && lan, force, pcPreferences.Current.TvAddress, app.Lifetime.ApplicationStopping);
     RuntimeDiagnostics.State("tv-install", status.Phase is "installed" or "idle" or "ready" ? null : status.Phase + ": " + status.Message);
-    if (status.Tv?.Ip is { } ip && ip != pcPreferences.Current.TvAddress) pcPreferences.Save(pcPreferences.Current with { TvAddress = ip });
+    if (status.Tv?.Ip is { } ip && ip != pcPreferences.Current.TvAddress) pcPreferences.Update(c => c with { TvAddress = ip });
     return status;
 }
 object TvInstallSnapshot() => new { auto = pcPreferences.Current.TvAutoInstall, lanEnabled = lan || test, restartRequired = pcPreferences.Current.TvIntegrationEnabled && !lan && !test,
@@ -710,12 +749,12 @@ app.MapPost("/api/hub/tv-install", async (HttpContext ctx) => {
     using var body = JsonDocument.Parse((string)ctx.Items["body"]!);
     var action = body.RootElement.TryGetProperty("action", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : null;
     switch (action) {
-        case "enable": pcPreferences.Save(pcPreferences.Current with { TvAutoInstall = true, TvIntegrationEnabled = true, SamsungHintDismissed = true }); break;
-        case "disable": pcPreferences.Save(pcPreferences.Current with { TvAutoInstall = false }); break;
+        case "enable": pcPreferences.Update(c => c with { TvAutoInstall = true, TvIntegrationEnabled = true, SamsungHintDismissed = true }); break;
+        case "disable": pcPreferences.Update(c => c with { TvAutoInstall = false }); break;
         case "tools": {
             var path = body.RootElement.TryGetProperty("path", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
             if (path != null && (!Path.IsPathFullyQualified(path) || TvInstaller.Locate([path]) == null)) return Results.BadRequest(new { error = "Essa pasta não tem o Tizen Studio (sdb e tizen)." });
-            pcPreferences.Save(pcPreferences.Current with { TizenToolsPath = path }); break;
+            pcPreferences.Update(c => c with { TizenToolsPath = path }); break;
         }
         case "check": break;
         case "download-tools": {
@@ -727,7 +766,7 @@ app.MapPost("/api/hub/tv-install", async (HttpContext ctx) => {
                 await process.WaitForExitAsync(app.Lifetime.ApplicationStopping); return process.ExitCode;
             }, () => {
                 if (TvInstaller.Locate([target]) == null) return false;
-                pcPreferences.Save(pcPreferences.Current with { TizenToolsPath = target }); _ = CheckTv(true); return true;
+                pcPreferences.Update(c => c with { TizenToolsPath = target }); _ = CheckTv(true); return true;
             }, app.Lifetime.ApplicationStopping);
             return Results.Ok(TvInstallSnapshot());
         }
@@ -758,17 +797,17 @@ app.MapPost("/api/hub/tv-install", async (HttpContext ctx) => {
 app.MapPost("/api/hub/restart", async () => {
     if (test) return Results.Conflict(new { error = "A prévia não reinicia o auxiliar." });
     await games.Rescan(() => { if (environment.Active) throw new InvalidOperationException("Encerre a sessão antes de reiniciar o " + Brand.Name + "."); });
-    pcPreferences.Save(pcPreferences.Current with { TvSetupResume = true });
+    pcPreferences.Update(c => c with { TvSetupResume = true });
     app.Lifetime.ApplicationStopped.Register(() => {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, ["--wait-pid", Environment.ProcessId.ToString(), "--launcher"]) { UseShellExecute = false }); } catch { }
     });
     _ = Task.Run(async () => { await Task.Delay(300); app.Lifetime.StopApplication(); });
     return Results.Ok(new { accepted = true });
 });
-app.MapPost("/api/hub/tv-setup/opened", () => { if (pcPreferences.Current.TvSetupResume) pcPreferences.Save(pcPreferences.Current with { TvSetupResume = false }); return Results.Ok(new { accepted = true }); });
+app.MapPost("/api/hub/tv-setup/opened", () => { if (pcPreferences.Current.TvSetupResume) pcPreferences.Update(c => c with { TvSetupResume = false }); return Results.Ok(new { accepted = true }); });
 // Retomar pelo painel avançado: só desfaz a dispensa; não ativa LAN nem consulta a TV.
 app.MapPost("/api/hub/samsung-hint/resume", () => {
-    pcPreferences.Save(pcPreferences.Current with { SamsungHintDismissed = false });
+    pcPreferences.Update(c => c with { SamsungHintDismissed = false });
     return Results.Ok(SetupSnapshot());
 });
 app.MapPost("/api/library/refresh", async () => { await games.Rescan(); if (!test || preview) _ = EnrichLibrary(true); return Results.Ok(new { count = library.Games.Count }); });
@@ -946,6 +985,11 @@ app.Lifetime.ApplicationStarted.Register(() => {
         await diagnostics.ImportWindowsCrashes(library.Games.Where(g => g.ProcessArgument == null || EmulatorLibrary.IsEmulator(g.ProcessPath)).Select(g => Path.GetFileName(g.ProcessPath)));
     });
 });
+// O instalador novo espera este arquivo para saber que a versão que ele acabou de abrir subiu de verdade.
+app.Lifetime.ApplicationStarted.Register(() => UpdateService.WriteHealth(data, AppVersion.CurrentText, Environment.ProcessId));
+// Primeira consulta só alguns minutos depois da abertura, para não pesar nela.
+updater?.Start(TimeSpan.FromMinutes(3));
+app.Lifetime.ApplicationStopping.Register(() => updater?.Dispose());
 await app.RunAsync(); diagnostics.Complete();
 } catch (Exception e) { RuntimeDiagnostics.Report("process", "host-failed", e); throw; }
 record PairRequest(string? Code, string? Invite = null);

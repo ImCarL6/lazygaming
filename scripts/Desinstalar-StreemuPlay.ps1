@@ -4,6 +4,8 @@ param([switch]$Quiet, [switch]$RemoveData, [string]$Sandbox)
 # -Quiet/-RemoveData: sem janela (testes/automação). -Sandbox: raiz isolada para testes; nada fora dela é tocado
 # (programa, dados, menu, área de trabalho e registro ficam sob a raiz/uma chave de teste; tarefa agendada é ignorada).
 $ErrorActionPreference = 'Stop'
+# Trava dos testes: com STREEMUPLAY_TESTE=1, sem isolamento explícito, sai antes de ler ou gravar qualquer coisa do perfil real.
+if ($env:STREEMUPLAY_TESTE -eq '1' -and !$Sandbox) { [Console]::Error.WriteLine('TRAVA-DE-TESTE: execução sem isolamento recusada.'); exit 97 }
 $Brand = 'Streemu Play' # nome que a pessoa lê; identificadores técnicos continuam StreemuPlay
 $Old = 'LazyGaming' # produto anterior: sobras dele (programa, dados, atalhos, Run, protocolo, tarefa) também saem
 Add-Type -AssemblyName System.Windows.Forms

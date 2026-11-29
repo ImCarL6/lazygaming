@@ -437,6 +437,35 @@ function streemuRender(info) {
   $('streemuMessage').hidden = !info.mensagem; $('streemuMessage').textContent = info.mensagem || '';
   $('streemuConnect').hidden = state !== 'desconectado'; $('streemuCancel').hidden = state !== 'pareando'; $('streemuDisconnect').hidden = state !== 'conectado';
 }
+// Atualizações: o estado vem pronto do PC (/api/hub/update); aqui só se escolhe o texto e quais botões aparecem.
+let updateInfo = null;
+function updateRender(info) {
+  updateInfo = info; if (!info) return;
+  const busy = ['checking', 'downloading', 'installing'].includes(info.state);
+  $('updateVersion').textContent = 'Versão instalada: ' + info.version;
+  $('updateAuto').checked = !!info.enabled;
+  const latest = info.latest;
+  let status, note = '';
+  if (info.state === 'checking') status = 'Procurando atualização…';
+  else if (info.state === 'downloading') status = 'Baixando a versão ' + latest + '…';
+  else if (info.state === 'installing') { status = 'Instalando a versão ' + latest + '…'; note = 'O Streemu Play fecha e abre de novo sozinho em instantes.'; }
+  else if (info.state === 'ready' && info.blockers?.length) { status = 'A versão ' + latest + ' está pronta.'; note = 'Vai instalar quando estes pontos terminarem: ' + info.blockers.join('; ') + '.'; }
+  else if (info.state === 'ready') { status = 'A versão ' + latest + ' está pronta para instalar.'; }
+  else if (info.state === 'failed') { status = latest ? 'Não foi possível atualizar para a versão ' + latest + '.' : 'Não foi possível procurar atualização.'; note = info.reason || ''; }
+  else if (latest && info.portable) { status = 'Há uma versão nova: ' + latest + '.'; note = 'Esta é uma cópia portátil. Baixe a versão nova e substitua os arquivos manualmente.'; }
+  else if (latest) { status = 'Há uma versão nova: ' + latest + '.'; note = info.enabled ? 'Ela será instalada sozinha quando o PC estiver livre.' : 'A atualização automática está desligada. Use Atualizar agora quando quiser.'; }
+  else { status = 'Você está na versão mais recente.'; note = info.reason || ''; }
+  $('updateStatus').textContent = status; $('updateNote').textContent = note;
+  $('updateCheck').disabled = busy; $('updateApply').hidden = !info.canApply; $('updateApply').disabled = busy;
+  // O aviso é entregue uma vez (o PC apaga depois do ack); a tela o mantém até a página ser recarregada.
+  const shown = info.notice || updateShownNotice; if (info.notice) updateShownNotice = info.notice;
+  $('updateNotice').hidden = !shown;
+  $('updateNotice').textContent = !shown ? '' : shown.kind === 'updated' ? 'Atualizado para a versão ' + shown.version + '.' + (shown.reason ? ' ' + shown.reason : '') : 'A atualização para a versão ' + (shown.version || 'nova') + ' não foi concluída. ' + (shown.reason || '');
+  if (shown && !updateNoticeAcked) { updateNoticeAcked = true; api('/api/hub/update/ack', {}).catch(() => {}); }
+}
+let updateNoticeAcked = false, updateShownNotice = null;
+async function updateRefresh() { updateRender(await api('/api/hub/update')); }
+async function updateAct(path, body = {}) { updateRender(await api(path, body)); }
 async function streemuRefresh() { streemuRender(await api('/api/hub/streemu')); }
 async function streemuAct(path) { streemuRender(await api(path, {})); }
 async function system() {
@@ -467,6 +496,7 @@ async function system() {
   $('audio').replaceChildren(...audio.map(device => button(device.name + (device.current ? ' · Em uso' : ''), async () => { await api('/api/audio', { id: device.id }); await system(); notice('Saída de áudio atualizada.'); })));
   if (!audio.length) $('audio').append(el('p', 'muted', 'Nenhuma saída disponível nesta sessão.'));
   try { await streemuRefresh(); } catch (_) { $('streemuPanel').hidden = true; }
+  try { await updateRefresh(); } catch (_) { $('updatePanel').hidden = true; }
   const controller = state.controller || {};
   $('activity').checked = state.enabled;
   paths($('systemStatus'), [['Aplicativo', state.enabled ? 'Ativo neste PC' : 'Pausado'], ['Versão', state.version], ['Biblioteca', state.state.games.length + ' jogos'], ['Controle', controller.connected ? 'Conectado' : 'Confira a conexão USB ou Bluetooth'], ['Busca automática', snapshot.preferences.automatic && state.enabled ? 'Ativada' : 'Pausada']]);
@@ -557,6 +587,9 @@ $('initialSetup').onsubmit = event => {
 };
 $('samsungLearn').onclick = () => { document.querySelector('[data-view="system"]').click(); setTimeout(() => $('tvIntegration').scrollIntoView({behavior:'smooth',block:'center'}),100); };
 $('samsungDismiss').onclick = () => run(async () => { await api('/api/hub/samsung-hint/dismiss',{}); $('samsungHint').hidden = true; });
+$('updateAuto').onchange = () => run(() => updateAct('/api/hub/update', { autoUpdate: $('updateAuto').checked }), $('updateAuto').checked ? 'Atualização automática ligada.' : 'Atualização automática desligada. Nenhuma consulta será feita sozinha.');
+$('updateCheck').onclick = () => run(() => updateAct('/api/hub/update/check'));
+$('updateApply').onclick = () => run(() => updateAct('/api/hub/update/apply'));
 $('streemuConnect').onclick = () => run(() => streemuAct('/api/hub/streemu/conectar'));
 $('streemuCancel').onclick = () => run(() => streemuAct('/api/hub/streemu/cancelar'));
 $('streemuDisconnect').onclick = () => run(async () => { await streemuAct('/api/hub/streemu/desconectar'); notice('Desconectado do Streemu neste PC. Para conectar de novo, use Conectar ao Streemu.'); });
@@ -575,4 +608,5 @@ setInterval(() => { if (!offline && !working && snapshot && !$('gameDialog').ope
 setInterval(() => { if (!offline && setupPending && !working && !finishing && document.visibilityState === 'visible') refreshSetup().catch(error => { if(!offline)$('setupError').textContent = error.message; }); },2000);
 setInterval(refreshController,750);
 // Enquanto espera a permissão no Streemu, acompanha o pedido (sem janela aberta ou fora da aba, não consulta).
+setInterval(() => { if (!offline && !working && view === 'system' && ['checking', 'downloading', 'installing'].includes(updateInfo?.state) && document.visibilityState === 'visible') updateRefresh().catch(() => {}); }, 1500);
 setInterval(() => { if (!offline && !working && view === 'system' && streemuInfo?.estado === 'pareando' && document.visibilityState === 'visible') streemuRefresh().catch(() => {}); }, 1000);

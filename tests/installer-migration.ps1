@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+$env:STREEMUPLAY_TESTE = '1' # instalador e desinstalador recusam rodar sem isolamento
 # Instalador em raiz isolada (-Sandbox): instalacao nova, por cima da versao anterior (LazyGaming) com integracoes ligadas e
 # desligadas, reinstalacao, queda em cada etapa seguida de nova execucao, processo em uso, sessao pendente, links e pacote
 # corrompido. Nunca toca no perfil real, no registro real, em atalhos reais nem em tarefas agendadas; nenhum processo e iniciado.

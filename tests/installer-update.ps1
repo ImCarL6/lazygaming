@@ -1,0 +1,223 @@
+﻿$ErrorActionPreference = 'Stop'
+$env:STREEMUPLAY_TESTE = '1' # instalador e desinstalador recusam rodar sem isolamento
+# Instalador em modo -Update, sempre em raiz isolada (-Sandbox): sucesso, falha em cada etapa com volta da versão anterior,
+# pacote ruim, programa aberto, espera que estoura, versão nova que não confirma, outra atualização em curso e reexecução.
+# Nunca toca no perfil real, no registro real (só HKCU\Software\StreemuPlay-InstallTest), em atalhos reais nem em tarefas
+# agendadas. Os únicos processos criados são os de espera deste teste, encerrados por ele mesmo.
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$ps51 = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+$testRoot = Join-Path ([IO.Path]::GetFullPath($env:TEMP)) ('sp-install-update-' + [guid]::NewGuid().ToString('N'))
+$utf8 = [Text.UTF8Encoding]::new($false)
+$failures = 0
+$owned = New-Object System.Collections.Generic.List[System.Diagnostics.Process]
+$mutexes = New-Object System.Collections.Generic.List[Threading.Mutex]
+function Check([bool]$ok, [string]$name) { if ($ok) { Write-Output "PASS $name" } else { Write-Output "FAIL $name"; $script:failures++ } }
+
+# Mesma conversão do Construir-Instalador-PC.ps1: fontes sem BOM, cópia de trabalho com BOM.
+$stage = Join-Path $testRoot 'stage'; New-Item -ItemType Directory -Path $stage -Force | Out-Null
+foreach ($name in 'Instalar-StreemuPlay.ps1', 'Desinstalar-StreemuPlay.ps1') {
+    [IO.File]::WriteAllText((Join-Path $stage $name), [IO.File]::ReadAllText((Join-Path $projectRoot "scripts\$name"), [Text.UTF8Encoding]::new($false, $true)), [Text.UTF8Encoding]::new($true))
+}
+$installer = Join-Path $stage 'Instalar-StreemuPlay.ps1'
+$wrapper = Join-Path $testRoot 'run.ps1'
+@'
+param($Script, $Out, [string]$Pairs)
+$arguments = @{}
+if (!($Pairs.Split('|') | Where-Object { $_ -like 'Sandbox=*' })) { [IO.File]::WriteAllText($Out, 'sem Sandbox', [Text.UTF8Encoding]::new($false)); exit 96 }
+foreach ($pair in $Pairs.Split('|')) { $i = $pair.IndexOf('='); if ($i -lt 0) { $arguments[$pair] = [switch]$true } else { $arguments[$pair.Substring(0, $i)] = $pair.Substring($i + 1) } }
+$r = & $Script @arguments
+[IO.File]::WriteAllText($Out, (@($r) -join "`n"), [Text.UTF8Encoding]::new($false))
+exit $LASTEXITCODE
+'@ | Set-Content -LiteralPath $wrapper -Encoding Ascii
+
+function New-Package([string]$name, [string]$version, [string]$product = 'StreemuPlay', [switch]$Corrupt, [switch]$Unsafe) {
+    $content = Join-Path $testRoot "payload-$name\StreemuPlay"; New-Item -ItemType Directory -Path $content -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $content 'StreemuPlay.Host.exe'), "fixture never executed $version")
+    [IO.File]::WriteAllText((Join-Path $content 'LEIA-ME.md'), "leia-me $version")
+    $files = foreach ($file in 'StreemuPlay.Host.exe', 'LEIA-ME.md') { @{ path = $file; sha256 = (Get-FileHash -LiteralPath (Join-Path $content $file) -Algorithm SHA256).Hash.ToLowerInvariant() } }
+    @{ product = $product; version = $version; files = @($files) } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $content 'release.json') -Encoding UTF8
+    if ($Corrupt) { [IO.File]::WriteAllText((Join-Path $content 'LEIA-ME.md'), 'adulterado') }
+    $zip = Join-Path $testRoot "$name.zip"
+    Compress-Archive -LiteralPath $content -DestinationPath $zip
+    if ($Unsafe) {
+        Add-Type -AssemblyName System.IO.Compression
+        $archive = [IO.Compression.ZipFile]::Open($zip, 'Update')
+        $entry = $archive.CreateEntry('StreemuPlay/../fugiu.txt'); $writer = New-Object IO.StreamWriter($entry.Open()); $writer.Write('x'); $writer.Dispose(); $archive.Dispose()
+    }
+    return $zip
+}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$v1 = New-Package 'v1' '1.0.0'; $v2 = New-Package 'v2' '2.0.0'
+
+function Run-Installer([string]$sandbox, [string[]]$pairs) {
+    # Nunca cria o processo sem isolamento: exige Sandbox=<pasta dentro da pasta temporaria deste teste>.
+    $given = @($pairs | Where-Object { $_ -like 'Sandbox=*' })
+    if ($given.Count -ne 1 -or !$given[0].Substring(8).StartsWith($testRoot + [string][char]92, [StringComparison]::OrdinalIgnoreCase) -or $env:STREEMUPLAY_TESTE -ne '1') {
+        throw 'Chamada ao instalador sem Sandbox dentro da pasta de teste (ou sem STREEMUPLAY_TESTE=1): recusada pelo proprio teste.'
+    }
+    $out = Join-Path $testRoot ([guid]::NewGuid().ToString('N') + '.out')
+    & $ps51 -NoProfile -ExecutionPolicy Bypass -File $wrapper -Script $installer -Out $out -Pairs ($pairs -join '|') | Out-Null
+    [pscustomobject]@{ Code = $LASTEXITCODE; Output = $(if (Test-Path -LiteralPath $out) { [IO.File]::ReadAllText($out) } else { '' }) }
+}
+function Install-V1([string]$name) {
+    $sandbox = Join-Path $testRoot $name
+    $r = Run-Installer $sandbox @("Package=$v1", "Sandbox=$sandbox", 'Quiet')
+    if ($r.Code -ne 0) { throw "Instalação base falhou ($name): $($r.Output)" }
+    $data = Join-Path $sandbox 'LocalAppData\StreemuPlay'; New-Item -ItemType Directory -Path "$data\library\covers", "$data\webview-profile" -Force | Out-Null
+    [IO.File]::WriteAllText("$data\pc-settings.json", '{"AutoUpdate":false,"ControllerSource":"dualsense","CampoDoFuturo":{"a":1}}')
+    [IO.File]::WriteAllText("$data\pairing.json", '{"Identity":"fixture"}'); [IO.File]::WriteAllBytes("$data\streemu-ponte.dat", [byte[]](1, 2, 3, 250))
+    [IO.File]::WriteAllText("$data\library\settings.json", '{"Folders":[]}'); [IO.File]::WriteAllBytes("$data\library\covers\a.jpg", [byte[]](9, 8))
+    [IO.File]::WriteAllText("$data\webview-profile\Local Storage", 'localStorage')
+    return $sandbox
+}
+function Update-Args([string]$sandbox, [string]$zip, [string]$version, [string[]]$extra = @()) { @("Package=$zip", "Sandbox=$sandbox", 'Update', "TargetVersion=$version", 'Quiet', 'HealthSeconds=3', 'WaitSeconds=3') + $extra }
+# Tudo que uma atualização não pode mexer: dados do app, atalhos, Run do registro e protocolo. (updates/ é a área do atualizador.)
+function Protected-State([string]$sandbox) {
+    $parts = @()
+    foreach ($dir in 'LocalAppData', 'StartMenu', 'Desktop') {
+        $root = Join-Path $sandbox $dir
+        if (Test-Path -LiteralPath $root) {
+            $parts += Get-ChildItem -LiteralPath $root -Recurse -File -Force | Where-Object { $_.FullName -notmatch '\\(updates|diagnostics)\\' } | Sort-Object FullName |
+                ForEach-Object { $_.FullName.Substring($sandbox.Length) + '=' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash + '@' + $_.LastWriteTimeUtc.Ticks }
+        }
+    }
+    $registry = 'HKCU:\Software\StreemuPlay-InstallTest\' + (Split-Path -Leaf $sandbox)
+    foreach ($sub in 'Microsoft\Windows\CurrentVersion\Run', 'Classes') {
+        $path = "$registry\$sub"
+        if (Test-Path -LiteralPath $path) { $parts += Get-ChildItem -LiteralPath $path -Recurse | ForEach-Object { $_.Name + '=' + ((Get-ItemProperty -LiteralPath $_.PSPath | Out-String).Trim()) } }
+    }
+    $parts -join "`n"
+}
+function Installed-Text([string]$sandbox) { [IO.File]::ReadAllText((Join-Path $sandbox 'Programs\StreemuPlay\StreemuPlay.Host.exe')) }
+function Registered-Version([string]$sandbox) { (Get-ItemProperty -LiteralPath ('HKCU:\Software\StreemuPlay-InstallTest\' + (Split-Path -Leaf $sandbox) + '\Microsoft\Windows\CurrentVersion\Uninstall\StreemuPlay')).DisplayVersion }
+function Result-Of([string]$sandbox) { $f = Join-Path $sandbox 'LocalAppData\StreemuPlay\updates\result.json'; if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f, $utf8) | ConvertFrom-Json } }
+function Reopen-Log([string]$sandbox) { $f = Join-Path $sandbox 'LocalAppData\StreemuPlay\updates\reopen.log'; if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) } else { '' } }
+function Intact-V1([string]$sandbox, [string]$label) {
+    Check ((Installed-Text $sandbox) -eq 'fixture never executed 1.0.0') "$label : programa continua na versão anterior"
+    Check ((Registered-Version $sandbox) -eq '1.0.0') "$label : versão registrada continua a anterior"
+}
+
+try {
+    # --- sucesso -----------------------------------------------------------------------------------------------------
+    $sb = Install-V1 'ok'; $before = Protected-State $sb
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=ok'))
+    Check ($r.Code -eq 0) "atualização com sucesso termina em 0 ($($r.Output))"
+    Check ((Installed-Text $sb) -eq 'fixture never executed 2.0.0') 'programa passou para a versão nova'
+    Check ((Registered-Version $sb) -eq '2.0.0') 'versão registrada atualizada'
+    Check ((Result-Of $sb).status -eq 'ok' -and (Result-Of $sb).from -eq '1.0.0' -and (Result-Of $sb).to -eq '2.0.0') 'resultado ok com de/para'
+    Check ((Reopen-Log $sb) -match '(?m)^new ') 'reabriu a versão nova (--startup, sem janela)'
+    Check (Test-Path -LiteralPath (Join-Path $sb 'Programs\StreemuPlay.anterior\StreemuPlay.Host.exe')) 'versão anterior guardada até a próxima'
+    Check ((Protected-State $sb) -eq $before) 'dados, biblioteca, capas, pareamento, ponte, perfil do WebView2, atalhos, Run e protocolo ficaram idênticos'
+    Check (!(Test-Path -LiteralPath (Join-Path $sb 'LocalAppData\StreemuPlay\updates\result.json.tmp'))) 'sem arquivo temporário sobrando'
+
+    # --- reexecução --------------------------------------------------------------------------------------------------
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=ok'))
+    Check ($r.Code -eq 0 -and (Installed-Text $sb) -eq 'fixture never executed 2.0.0') 'repetir a mesma atualização não quebra nada'
+    Check ((Protected-State $sb) -eq $before) 'repetição também não tocou nos dados'
+    $r = Run-Installer $sb @("Package=$v2", "Sandbox=$sb", 'Quiet')
+    Check ($r.Code -eq 0 -and (Registered-Version $sb) -eq '2.0.0') 'instalação normal por cima da atualizada funciona'
+
+    # --- falha em cada etapa: volta a anterior e reabre a anterior; depois uma nova tentativa passa ----------------------
+    foreach ($step in 'extracting-package', 'checking-integrity', 'replacing-program', 'validating-install', 'migrating-integrations', 'registering-uninstall', 'removing-legacy', 'opening-launcher') {
+        $sb = Install-V1 "falha-$step"; $before = Protected-State $sb
+        $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @("FailAt=$step", 'SimulateHealth=ok'))
+        Check ($r.Code -eq 1) "falha simulada em $step termina em 1"
+        Intact-V1 $sb "falha em $step"
+        $res = Result-Of $sb
+        Check (@('failed', 'rolledback') -contains $res.status -and $res.reason -match 'Falha simulada') "falha em $step : resultado explica o motivo ($($res.status))"
+        Check ((Reopen-Log $sb) -match '(?m)^previous ') "falha em $step : reabriu a versão anterior"
+        Check (!((Reopen-Log $sb) -match '(?m)^new ')) "falha em $step : não deixou a nova aberta"
+        Check ((Protected-State $sb) -eq $before) "falha em $step : dados, atalhos e Run intactos"
+        $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=ok'))
+        Check ($r.Code -eq 0 -and (Installed-Text $sb) -eq 'fixture never executed 2.0.0') "depois da falha em $step uma nova execução conclui"
+    }
+
+    # --- pacote ruim: nada muda --------------------------------------------------------------------------------------
+    $bad = @(
+        @{ name = 'hash errado'; zip = (New-Package 'corrompido' '2.0.0' -Corrupt); version = '2.0.0'; text = 'corrompido' },
+        @{ name = 'caminho inseguro'; zip = (New-Package 'inseguro' '2.0.0' -Unsafe); version = '2.0.0'; text = 'inseguro' },
+        @{ name = 'outro produto'; zip = (New-Package 'produto' '2.0.0' 'Outro'); version = '2.0.0'; text = 'outro produto' },
+        @{ name = 'versão diferente da esperada'; zip = $v2; version = '3.0.0'; text = 'não é da versão|versão' },
+        @{ name = 'arquivo inexistente'; zip = (Join-Path $testRoot 'nao-existe.zip'); version = '2.0.0'; text = '.' })
+    foreach ($case in $bad) {
+        $sb = Install-V1 ('ruim-' + ($case.name -replace '\W', '')); $before = Protected-State $sb
+        $r = Run-Installer $sb (Update-Args $sb $case.zip $case.version @('SimulateHealth=ok'))
+        Check ($r.Code -eq 1) "pacote com $($case.name) é recusado"
+        Intact-V1 $sb "pacote com $($case.name)"
+        Check ((Result-Of $sb).status -eq 'failed') "pacote com $($case.name) : resultado failed"
+        Check ((Protected-State $sb) -eq $before) "pacote com $($case.name) : dados intactos"
+        Check (!(Test-Path -LiteralPath (Join-Path $sb 'Programs\fugiu.txt')) -and !(Test-Path -LiteralPath (Join-Path $sb 'fugiu.txt'))) "pacote com $($case.name) : nada escrito fora da pasta"
+    }
+
+    # --- programa aberto: desiste sem mudar nada e sem encerrar ninguém --------------------------------------------------
+    $sb = Install-V1 'aberto'; $before = Protected-State $sb
+    $hostExe = Join-Path $sb 'Programs\StreemuPlay\StreemuPlay.Host.exe'
+    Copy-Item -LiteralPath $ps51 -Destination $hostExe -Force
+    $running = Start-Process -FilePath $hostExe -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 90' -PassThru -WindowStyle Hidden; $owned.Add($running)
+    Start-Sleep -Milliseconds 800
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=ok'))
+    Check ($r.Code -eq 1) 'com o programa aberto a atualização desiste'
+    $res = Result-Of $sb
+    Check ($res.status -eq 'aborted' -and $res.reason -match 'aberto') "desistência vira 'aborted' (não conta falha da versão) com o motivo ($($res.status))"
+    Check (!$running.HasExited) 'o programa aberto não foi encerrado pelo instalador'
+    Check ((Registered-Version $sb) -eq '1.0.0' -and !(Test-Path -LiteralPath (Join-Path $sb 'Programs\StreemuPlay.anterior'))) 'nada foi trocado'
+    Check ((Reopen-Log $sb) -eq '') 'não reabriu nada (a versão anterior ainda está aberta)'
+    Check ((Protected-State $sb) -eq $before) 'dados intactos'
+    $running.Kill(); $running.WaitForExit(5000) | Out-Null
+
+    # --- espera pelo fechamento: estoura e desiste; termina a tempo e segue ----------------------------------------------
+    $sb = Install-V1 'espera'; $before = Protected-State $sb
+    $sleeper = Start-Process -FilePath $ps51 -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 90' -PassThru -WindowStyle Hidden; $owned.Add($sleeper)
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @("WaitPid=$($sleeper.Id)", 'WaitSeconds=2', 'SimulateHealth=ok'))
+    Check ($r.Code -eq 1 -and (Result-Of $sb).status -eq 'aborted' -and (Result-Of $sb).reason -match 'fechou a tempo') 'espera que estoura: desiste com o motivo'
+    Check (!$sleeper.HasExited -and (Installed-Text $sb) -eq 'fixture never executed 1.0.0' -and (Protected-State $sb) -eq $before) 'espera que estoura: ninguém foi encerrado, nada mudou'
+    $sleeper.Kill(); $sleeper.WaitForExit(5000) | Out-Null
+    $short = Start-Process -FilePath $ps51 -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 2' -PassThru -WindowStyle Hidden; $owned.Add($short)
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @("WaitPid=$($short.Id)", 'WaitSeconds=30', 'SimulateHealth=ok'))
+    Check ($r.Code -eq 0 -and (Installed-Text $sb) -eq 'fixture never executed 2.0.0') 'o app fecha a tempo: a atualização segue'
+
+    # --- versão nova que não confirma: volta a anterior ------------------------------------------------------------------
+    $sb = Install-V1 'sem-saude'; $before = Protected-State $sb
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=none'))
+    Check ($r.Code -eq 1) 'sem confirmação de saúde a atualização falha'
+    Intact-V1 $sb 'sem confirmação'
+    Check ((Result-Of $sb).status -eq 'rolledback' -and (Result-Of $sb).reason -match 'confirmou') 'sem confirmação: resultado rolledback com o motivo'
+    $log = Reopen-Log $sb
+    Check ($log -match '(?m)^new ' -and $log -match '(?m)^previous ') 'sem confirmação: abriu a nova, depois reabriu a anterior'
+    Check ((Protected-State $sb) -eq $before) 'sem confirmação: dados intactos'
+
+    # --- outra atualização em andamento (mesma exclusão mútua) -----------------------------------------------------------
+    $sb = Install-V1 'mutex'; $before = Protected-State $sb
+    $held = New-Object Threading.Mutex($false, 'Local\StreemuPlay-Update-mutex'); $mutexes.Add($held); [void]$held.WaitOne(0)
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=ok'))
+    Check ($r.Code -eq 1 -and (Result-Of $sb).status -eq 'aborted' -and (Result-Of $sb).reason -match 'outra atualização') 'com outra atualização em curso esta não mexe em nada'
+    Check ((Installed-Text $sb) -eq 'fixture never executed 1.0.0' -and (Reopen-Log $sb) -eq '' -and (Protected-State $sb) -eq $before) 'outra atualização em curso: nada trocado nem reaberto'
+    $held.ReleaseMutex()
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=ok'))
+    Check ($r.Code -eq 0) 'liberada a exclusão, a atualização conclui'
+
+    # --- queda no meio da troca: sem programa e com a pasta anterior, a anterior volta antes de tudo ----------------------
+    $sb = Install-V1 'queda'
+    Move-Item -LiteralPath (Join-Path $sb 'Programs\StreemuPlay') -Destination (Join-Path $sb 'Programs\StreemuPlay.anterior')
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('FailAt=checking-integrity', 'SimulateHealth=ok'))
+    Check ((Installed-Text $sb) -eq 'fixture never executed 1.0.0') 'queda no meio da troca: a versão anterior volta mesmo quando a nova falha'
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=ok'))
+    Check ($r.Code -eq 0 -and (Installed-Text $sb) -eq 'fixture never executed 2.0.0') 'e uma nova execução conclui'
+
+    # --- a validacao de parametros de -Update (-Root, -SimulateHealth) e conferida estaticamente: rodar o instalador sem isolamento nao e permitido em teste.
+    $source = [IO.File]::ReadAllText((Join-Path $projectRoot 'scripts\Instalar-StreemuPlay.ps1'), [Text.UTF8Encoding]::new($false))
+    Check ($source -match 'if \(\$Root -or \$SkipIntegration\) \{ throw ''-Update') '-Update com -Root ou -SkipIntegration e recusado (validacao presente no script)'
+    Check ($source -match 'if \(\$SimulateHealth -and !\$Sandbox\) \{ throw') '-SimulateHealth sem -Sandbox e recusado (validacao presente no script)'
+} finally {
+    foreach ($process in $owned) { try { if (!$process.HasExited) { $process.Kill() } } catch { } }
+    foreach ($mutex in $mutexes) { try { $mutex.Dispose() } catch { } }
+    # Chaves de teste do registro e pasta temporária, só dentro dos limites esperados.
+    Get-ChildItem -LiteralPath $testRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath ('HKCU:\Software\StreemuPlay-InstallTest\' + $_.Name) -Recurse -Force -ErrorAction SilentlyContinue }
+    if ((Test-Path -LiteralPath 'HKCU:\Software\StreemuPlay-InstallTest') -and !@(Get-ChildItem -LiteralPath 'HKCU:\Software\StreemuPlay-InstallTest' -ErrorAction SilentlyContinue).Count) { Remove-Item -LiteralPath 'HKCU:\Software\StreemuPlay-InstallTest' -Force -ErrorAction SilentlyContinue }
+    $absolute = [IO.Path]::GetFullPath($testRoot)
+    if ($absolute.StartsWith([IO.Path]::GetFullPath($env:TEMP).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -and [IO.Path]::GetFileName($absolute) -like 'sp-install-update-*') {
+        for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $absolute); $i++) { try { Remove-Item -LiteralPath $absolute -Recurse -Force } catch { Start-Sleep -Milliseconds 500 } }
+    }
+}
+if ($failures) { Write-Output "FAIL: $failures verificações do instalador em modo de atualização falharam."; exit 1 }
+Write-Output 'PASS: instalador em modo de atualização (sucesso, falha em cada etapa com volta, pacote ruim, programa aberto, espera, sem confirmação, outra atualização e reexecução).'
