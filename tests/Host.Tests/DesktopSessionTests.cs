@@ -23,6 +23,17 @@ static class DesktopSessionTests {
         Check(!launcher.SessionEstablished, "token novo zera a sessão até a página confirmar");
         Check(launcher.Bootstrap(firstToken) == null, "token antigo não vale depois do novo");
         Check(launcher.Authenticate(launcher.Bootstrap(secondToken) ?? ""), "cookie da janela não muda ao recuperar a sessão");
+
+        // Página que aceita o token e falha logo depois: o limite não zera a cada token aceito e volta com o tempo.
+        var looping = new DesktopLauncher(47831, Path.GetTempPath()); int reloads = 0;
+        while (reloads < 20 && looping.TryStartRecovery(true, 1000 + reloads)) {
+            reloads++; var url = looping.NextSessionUrl();
+            Check(looping.Bootstrap(url[(url.IndexOf("#desktop=") + 9)..]) != null, "token da recuperação é aceito");
+        }
+        Check(reloads == DesktopLauncher.MaxSessionRecoveries, "recarrega no máximo " + DesktopLauncher.MaxSessionRecoveries + " vezes seguidas: " + reloads);
+        Check(!looping.SessionEstablished, "recusada pelo limite, a janela fica sem sessão para tentar de novo ao reexibir");
+        Check(looping.TryStartRecovery(true, 2000 + DesktopLauncher.SessionRecoveryWindow), "depois do intervalo uma nova perda ainda é recuperada");
+        Check(!launcher.TryStartRecovery(false), "com sessão confirmada o vigia não recarrega");
         Console.WriteLine("PASS: sessão da janela do PC aceita token uma vez e recupera com token e endereço novos.");
     }
 }

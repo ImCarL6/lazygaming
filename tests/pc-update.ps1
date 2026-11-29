@@ -81,8 +81,12 @@ try {
     New-Item -ItemType Directory -Path $target -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $source 'StreemuPlay.Host.exe') -Destination (Join-Path $target 'LazyGaming.Host.exe')
     Set-Content -LiteralPath (Join-Path $target 'payload.txt') -Value 'old'
-    Manifest $target '0.17.0' 'LazyGaming' 'LazyGaming.Host.exe'
-    Update -Verify | Out-Null
+    # A mesma versao com o nome antigo (0.28.5 -> 0.28.5) precisa poder trocar de nome; uma mais nova nunca volta.
+    foreach ($legacyVersion in '9.0.0', 'igual', '0.17.0') {
+        if ($legacyVersion -eq 'igual') { $legacyVersion = (Get-Content -LiteralPath (Join-Path $source 'release.json') -Raw | ConvertFrom-Json).version }
+        Manifest $target $legacyVersion 'LazyGaming' 'LazyGaming.Host.exe'
+        if ($legacyVersion -eq '9.0.0') { Refused { Update -Verify } 'a newer legacy installation must not be downgraded' } else { Update -Verify | Out-Null }
+    }
     New-Item -ItemType Directory -Path (Join-Path $source 'fixture-legacy-data') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $source 'fixture-legacy-data/session.json') -Value '{}'
     Refused { Update } 'pending session in the legacy data folder must block'

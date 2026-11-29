@@ -76,19 +76,32 @@ public sealed class Security
     public object PairInvite(string token) {
         lock (gate) {
             Invite? invite = null;
-            try { invite = JsonSerializer.Deserialize<Invite>(File.ReadAllText(InviteFile)); } catch (Exception e) when (e is IOException or JsonException) { }
+            try { invite = JsonSerializer.Deserialize<Invite>(File.ReadAllText(InviteFile)); }
+            catch (Exception e) when (e is JsonException || DurableJson.Missing(e)) { }
+            catch (Exception e) when (DurableJson.Locked(e)) { throw InUse(e); }
             var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token ?? "")));
             if (invite == null || DateTime.UtcNow > invite.Expires || ++inviteAttempts > 10 || !Equal(invite.Hash, hash))
                 throw new InvalidOperationException("Convite de instalação inválido ou expirado. Mostre o código no PC.");
-            File.Delete(InviteFile);
-            return Issue();
+            // Uso único: o convite sai do lugar antes de parear (sem isso, não pareia) e volta se o pareamento não concluir.
+            var used = InviteFile + ".usado";
+            try { File.Move(InviteFile, used, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw InUse(e); }
+            object paired;
+            try { paired = Issue(); }
+            catch {
+                try { File.Move(used, InviteFile, true); inviteAttempts--; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("pairing", "invite-return-failed", e); }
+                throw;
+            }
+            try { File.Delete(used); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // nunca é lido como convite
+            return paired;
         }
     }
+    static InvalidOperationException InUse(Exception? inner = null) => new("O arquivo de pareamento está em uso por outro programa. Tente de novo em instantes.", inner);
     record Invite(string Hash, DateTime Expires);
     // Só chamado após autorização pelo vínculo independente de recuperação.
     public object RecoverPairing() { lock (gate) return Issue(); }
     object Issue() {
-        if (blocked && !Load()) throw new InvalidOperationException("O arquivo de pareamento está em uso por outro programa. Tente de novo em instantes.");
+        if (blocked && !Load()) throw InUse();
         if (needsCopy) {
             // Sem cópia do pareamento ilegível, nada é substituído.
             try { if (File.Exists(file)) DurableJson.SetAside(file); }

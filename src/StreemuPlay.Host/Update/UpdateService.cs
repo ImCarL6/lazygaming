@@ -168,7 +168,7 @@ public sealed class UpdateService : IDisposable
     TimeSpan Spread(TimeSpan baseInterval) => baseInterval + TimeSpan.FromTicks((long)(o.MaxJitter.Ticks * Math.Clamp(o.Jitter(), 0, 1)));
 
     // Se o instalador desistiu sem trocar nada (result.json "aborted" deste mesmo envio) e o host segue aberto, sai de "installing".
-    // Só "aborted": ali o instalador não mexeu em nada nem reabriu o app, então não há risco de dois instaladores.
+    // Só "aborted": ali o instalador não mexeu em nada e só reabre o app depois que este sai, então não há risco de dois instaladores.
     void RecoverInstalling() {
         DateTime since; string? version;
         lock (sync) { if (phase != "installing" || installingUtc == null) return; since = installingUtc.Value; version = installingVersion; }

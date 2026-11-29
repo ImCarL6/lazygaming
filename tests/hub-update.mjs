@@ -125,6 +125,11 @@ e = estado({notice:null}); assert.equal(e.aviso,'Atualizado para a versão 0.29.
 await flush(); assert.equal(requests.filter(r => r.path === '/api/hub/update/ack').length,1,'não confirma de novo');
 e = estado({notice:{kind:'failed',version:'0.29.0',reason:'A versão nova não confirmou que abriu.'}});
 assert.match(e.aviso,/não foi concluída/); assert.match(e.aviso,/não confirmou/);
+await flush(); assert.equal(requests.filter(r => r.path === '/api/hub/update/ack').length,2,'outro aviso na mesma página também é confirmado');
+
+// Uma leitura que falha esconde a seção; a próxima que funciona a mostra de novo.
+$('updatePanel').hidden = true; reply = async () => response({...base}); await ctx.updateRefresh();
+assert.equal($('updatePanel').hidden,false,'a seção volta quando o PC responde');
 
 // Os controles chamam os endpoints certos e nenhum envia dado pessoal.
 requests.length = 0;
@@ -141,5 +146,13 @@ await $('updateApply').onclick(); await flush(); assert.equal(requests.at(-1).pa
 reply = async () => response({error:'Escolha ligar ou desligar a atualização automática.'},400);
 await $('updateAuto').onchange(); await flush();
 assert.match($('notice').textContent,/Escolha ligar ou desligar/);
+// O interruptor só mostra o que está salvo: recusado (outra operação) ou com falha, volta ao valor do PC.
+assert.equal(vm.runInContext('updateInfo.enabled', ctx),true);
+$('updateAuto').checked = false; await $('updateAuto').onchange(); await flush();
+assert.equal($('updateAuto').checked,true,'gravação que falhou (e releitura também) volta ao valor salvo');
+requests.length = 0; vm.runInContext('working = true', ctx);
+$('updateAuto').checked = false; await $('updateAuto').onchange(); await flush();
+assert.equal(requests.length,0,'recusado com outra operação em andamento'); assert.equal($('updateAuto').checked,true,'e o interruptor volta ao valor salvo');
+vm.runInContext('working = false', ctx);
 
 console.log('PASS: Central mostra interruptor, versão, estados, bloqueios e aviso único das atualizações.');

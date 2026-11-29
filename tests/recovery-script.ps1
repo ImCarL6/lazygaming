@@ -8,7 +8,7 @@ $taskAst = [Management.Automation.Language.Parser]::ParseFile($taskSource, [ref]
 if ($taskParseErrors.Count) { throw 'Sintaxe inválida.' }
 foreach ($taskFunction in $taskAst.EndBlock.Statements | Where-Object {
     $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and
-    $_.Name -in @('Get-ConnectionSignature', 'Test-Connection')
+    $_.Name -in @('Get-ConnectionSignature', 'Test-Connection', 'Resolve-TaskData')
 }) { Invoke-Expression $taskFunction.Extent.Text }
 $taskPreflight = [regex]::Match($taskSourceText, '(?s)    \$taskHashes = @\{\}.*?(?=    \$taskRestarted =)')
 if (!$taskPreflight.Success) { throw 'Pré-condições não encontradas.' }
@@ -59,4 +59,13 @@ $null = New-Item -ItemType Directory -Path $taskData
 $taskRejected = $false
 try { Invoke-Expression $taskPreflight.Value } catch { $taskRejected = $true }
 if (!$taskRejected) { throw 'Vínculo principal ausente deveria ser recusado antes de reiniciar.' }
+# O host chamado pelo script pode renomear a pasta antiga: a pasta atual precisa ser achada de novo.
+$taskNewData = Join-Path $taskData 'nova'; $taskLegacyData = Join-Path $taskData 'antiga'
+if ((Resolve-TaskData) -ne $taskNewData) { throw 'Sem nenhuma pasta vale a nova.' }
+$null = New-Item -ItemType Directory -Path $taskLegacyData
+if ((Resolve-TaskData) -ne $taskLegacyData) { throw 'Antes da migração vale a pasta antiga.' }
+[IO.Directory]::Move($taskLegacyData, $taskNewData)
+if ((Resolve-TaskData) -ne $taskNewData) { throw 'Depois da migração vale a pasta nova.' }
+if ($taskSourceText -notmatch '--inspect-library \| ConvertFrom-Json\r?\n\s+\$script:taskData = Resolve-TaskData' -or
+    $taskSourceText -notmatch 'Start-Sleep -Seconds 1\r?\n\s+\$taskData = Resolve-TaskData') { throw 'A pasta precisa ser conferida depois de chamar o host.' }
 'PASS: reserva opcional; principal/HMAC/status obrigatórios; reserva existente protegida; credenciais ausentes/inválidas recusadas.'

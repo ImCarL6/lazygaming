@@ -3,10 +3,12 @@ $ErrorActionPreference = 'Stop'
 $taskBrand = 'Streemu Play' # nome que a pessoa lê; identificadores técnicos continuam StreemuPlay
 $taskRoot = Split-Path -Parent $PSScriptRoot
 $taskExe = Join-Path $taskRoot 'dist\StreemuPlay\StreemuPlay.Host.exe'
-$taskData = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'StreemuPlay'
+$taskNewData = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'StreemuPlay'
 # Dados ainda não migrados do produto anterior (0.28.x): usa a pasta antiga enquanto a nova não existir; o host migra na primeira abertura.
 $taskLegacyData = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'LazyGaming'
-if (!(Test-Path -LiteralPath $taskData -PathType Container) -and (Test-Path -LiteralPath $taskLegacyData -PathType Container)) { $taskData = $taskLegacyData }
+# Por isso a pasta é conferida de novo depois de chamar o host.
+function Resolve-TaskData { if (!(Test-Path -LiteralPath $taskNewData -PathType Container) -and (Test-Path -LiteralPath $taskLegacyData -PathType Container)) { $taskLegacyData } else { $taskNewData } }
+$taskData = Resolve-TaskData
 $taskMutex = New-Object Threading.Mutex($false, 'Local\StreemuPlay.ConnectionRepair')
 $taskLocked = $false
 
@@ -74,6 +76,7 @@ function Assert-NoGameForConnectionRepair {
     try { $status = Get-ConnectionStatus } catch { $status = $null }
     if ($status -and ($status.state.environment.active -or @($status.state.games | Where-Object { $_.running -or $_.starting }).Count)) { throw "Existe um jogo aberto. Encerre-o pelo $taskBrand antes de recuperar a conexão." }
     $library = & $taskExe --inspect-library | ConvertFrom-Json
+    $script:taskData = Resolve-TaskData
     if ($LASTEXITCODE -ne 0 -or $null -eq $library -or $null -eq $library.games) { # lista vazia e valida
         throw 'Não foi possível conferir os jogos; nenhuma alteração foi feita.' }
     $paths = @($library.games | ForEach-Object { $_.ProcessPath })
@@ -122,6 +125,7 @@ try {
         $taskHealthy = $false
         for ($taskAttempt = 0; $taskAttempt -lt 8; $taskAttempt++) {
             Start-Sleep -Seconds 1
+            $taskData = Resolve-TaskData
             if (Test-Connection $taskAddresses) { $taskHealthy = $true; break }
         }
         if (!$taskHealthy) { throw "O auxiliar não confirmou a conexão. Os vínculos foram preservados; consulte o diagnóstico do $taskBrand." }

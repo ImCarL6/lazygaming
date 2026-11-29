@@ -101,7 +101,10 @@ public static class BalatroDisplayProfile
         if (configured == null || configured == original) return;
         var journal = Path.Combine(directory, Journal);
         // Registro pendente válido é o original e nunca é sobrescrito; inválido vai de lado e conclui-se um novo.
-        if (ReadJournal(journal) == null) {
+        Backup? pending;
+        try { pending = ReadJournal(journal); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("game-settings", "balatro-journal-in-use", e); return; } // o jogo abre sem o ajuste
+        if (pending == null) {
             Directory.CreateDirectory(directory);
             DurableJson.Write(journal, new Backup(path, Paths.ToDictionary(p => p, p => Read(Table(original), p))));
         }

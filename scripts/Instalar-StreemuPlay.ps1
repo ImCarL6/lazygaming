@@ -289,8 +289,10 @@ try {
     }
     # Sessão ou restauração de telas pendente: os arquivos guardam as telas e o áudio originais.
     if ($touchSystem) {
-        $pending = @($legacyData, $currentData | ForEach-Object { foreach ($name in 'session.json', 'display-verification.json') { Join-Path $_ $name } } | Where-Object { Test-Path -LiteralPath $_ })
-        if ($pending.Count) { throw "Há uma sessão de jogo ou restauração de telas pendente. Abra o $Brand, encerre a sessão (as telas voltam ao normal) e execute o instalador novamente." }
+        # A atualização só olha a pasta que o app usa (a mesma que ele confere antes de fechar): uma sobra na pasta antiga não é dele.
+        $pendingFolders = if ($Update) { @($currentData) } else { @($legacyData, $currentData) }
+        $pending = @($pendingFolders | ForEach-Object { foreach ($name in 'session.json', 'display-verification.json') { Join-Path $_ $name } } | Where-Object { Test-Path -LiteralPath $_ })
+        if ($pending.Count) { if ($Update) { $abortOnly = $true }; throw "Há uma sessão de jogo ou restauração de telas pendente. Abra o $Brand, encerre a sessão (as telas voltam ao normal) e execute o instalador novamente." }
     }
 
     Stage 'extracting-package'
@@ -488,19 +490,18 @@ try {
         $reason += " A versão nova ficou instalada em $target porque as integrações do Windows já tinham sido alteradas e voltar atrás as deixaria apontando para a pasta errada. Execute o instalador novamente para concluir."
     }
     if ($Update) {
-        # 'aborted' = nada foi alterado porque o app ainda estava aberto ou outra atualização corria: não conta como falha da versão.
+        # 'aborted' = nada foi alterado (app ainda aberto, outra atualização em curso ou sessão pendente): não conta como falha da versão.
         $outcome = if ($abortOnly) { 'aborted' } else { 'failed' }
-        if (!$abortOnly) {
-            # rolledback só quando a troca aconteceu e a anterior voltou (a .anterior de antes não vale); a versão registrada volta junto.
-            if ($hadSwap -and $undone) {
-                $outcome = 'rolledback'
-                try { if ($oldRegistryVersion -and (Test-Path -LiteralPath $key)) { Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $oldRegistryVersion } } catch { }
-            }
-            # Reabre a anterior só se o app original fechou de fato, a pasta voltou ao que era e nenhum host está aberto (nunca dois apps).
-            $anyHost = $true; try { $anyHost = [bool]@(Get-RunningHosts).Count } catch { } # sem conseguir consultar, não reabre
-            if ($appClosed -and $undone -and !$anyHost) { [void](Reopen $exe $target 'previous') }
+        # rolledback só quando a troca aconteceu e a anterior voltou (a .anterior de antes não vale); a versão registrada volta junto.
+        if (!$abortOnly -and $hadSwap -and $undone) {
+            $outcome = 'rolledback'
+            try { if ($oldRegistryVersion -and (Test-Path -LiteralPath $key)) { Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $oldRegistryVersion } } catch { }
         }
+        # O resultado é gravado antes da reabertura: o app lê o arquivo uma vez, ao abrir.
         Write-UpdateResult $outcome $oldVersion $newVersion $reason
+        # Reabre a anterior só se o app original fechou de fato, a pasta voltou ao que era e nenhum host está aberto (nunca dois apps).
+        $anyHost = $true; try { $anyHost = [bool]@(Get-RunningHosts).Count } catch { } # sem conseguir consultar, não reabre
+        if ($appClosed -and $undone -and !$anyHost) { [void](Reopen $exe $target 'previous') }
         exit 1
     }
     Exit-UpdateLock

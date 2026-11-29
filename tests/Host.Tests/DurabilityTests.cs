@@ -140,6 +140,8 @@ static class DurabilityTests
             Check(File.ReadAllText(optionsA).Contains("Windowed") && File.ReadAllText(optionsB).Contains("Windowed"), "preparo alterou os dois jogos");
             // Preparar de novo com a entrada antiga pendente não sobrescreve o backup original.
             File.WriteAllText(optionsA, Options.Replace("Shadows = 3", "Shadows = 1"));
+            using (Hold(Path.Combine(data, WindowedOptionsProfile.Journal))) WindowedOptionsProfile.Prepare(a, data, () => Tv);
+            Check(File.ReadAllText(optionsA) == Options.Replace("Shadows = 3", "Shadows = 1"), "registro em uso não impede abrir nem muda o jogo");
             WindowedOptionsProfile.Prepare(a, data, () => Tv);
             Check(File.ReadAllText(Path.Combine(data, WindowedOptionsProfile.Journal)).Contains("Borderless"), "nova preparação mantém o backup original");
             // Jogo A desinstalado (pasta some, unidade presente): só a entrada de A é descartada; B volta ao original.
@@ -295,6 +297,17 @@ static class DurabilityTests
 
     // ---------- D2: Wilds (caminhos falsos; o caminho fixo real nunca é usado)
     const string Ini = "[Display]\r\nDeviceInstanceName=X\r\nDisplayName=SAM\r\nNormalWindowResolution=(1,1)\r\nWindowMode=Fullscreen\r\nFullScreenMode=true\r\nOutro=1\r\n";
+    // Nega criar arquivos só na pasta falsa do teste e desfaz a permissão ao terminar.
+    static void WithoutCreating(string folder, Action action)
+    {
+        var info = new DirectoryInfo(folder); using var me = System.Security.Principal.WindowsIdentity.GetCurrent();
+        var rule = new System.Security.AccessControl.FileSystemAccessRule(me.User!, System.Security.AccessControl.FileSystemRights.CreateFiles, System.Security.AccessControl.AccessControlType.Deny);
+        var access = info.GetAccessControl(System.Security.AccessControl.AccessControlSections.Access); access.AddAccessRule(rule); info.SetAccessControl(access);
+        try {
+            Check(Throws<UnauthorizedAccessException>(() => File.WriteAllText(Path.Combine(folder, "novo.tmp"), "")), "a pasta do teste recusa arquivo novo");
+            action();
+        } finally { access = info.GetAccessControl(System.Security.AccessControl.AccessControlSections.Access); access.RemoveAccessRule(rule); info.SetAccessControl(access); }
+    }
     static void Wilds()
     {
         var root = Temp(); var data = Path.Combine(root, "data"); Directory.CreateDirectory(data);
@@ -308,6 +321,14 @@ static class DurabilityTests
             File.WriteAllText(cfg, GameDisplaySettings.ConfigureWilds(Ini, "tela", 3840, 2160), new UTF8Encoding(true));
             Check(GameDisplaySettings.Restore(data, fixedFake).Pending == 0 && File.ReadAllText(cfg) == Ini && File.ReadAllBytes(cfg).Take(3).SequenceEqual(new byte[] { 0xEF, 0xBB, 0xBF }), "restaura no caminho real, com finais de linha e BOM preservados");
             Check(!File.Exists(Backup()) && !File.Exists(Record()), "backup e registro de caminho removidos depois de restaurar");
+
+            // Pasta que deixa alterar o config.ini, mas não criar arquivo novo: a restauração ainda conclui.
+            var locked = Cfg("W1-sem-criar"); GameDisplaySettings.BackupWilds(locked, data, fixedFake);
+            // Registro em uso: não altera o jogo e não derruba a abertura.
+            using (Hold(Record())) Check(!GameDisplaySettings.BackupWilds(locked, data, fixedFake), "registro em uso: segue sem o ajuste");
+            File.WriteAllText(locked, GameDisplaySettings.ConfigureWilds(Ini, "tela", 3840, 2160));
+            WithoutCreating(Path.GetDirectoryName(locked)!, () =>
+                Check(GameDisplaySettings.Restore(data, fixedFake).Pending == 0 && File.ReadAllText(locked) == Ini && !File.Exists(Backup()), "restaura em pasta que não aceita arquivo novo"));
 
             // Backup antigo (sem caminho) continua com o caminho padrão; sem arquivo no padrão nada é descartado.
             cfg = Cfg("W2");
@@ -364,6 +385,17 @@ static class DurabilityTests
                 Check(Throws<InvalidOperationException>(() => blocked.RecoverPairing()), "bloqueado: recuperação também espera");
             }
             Check(File.ReadAllBytes(file).SequenceEqual(bytes) && !Aside(d, "pairing.json").Any(), "bloqueado: arquivo intacto e sem cópia");
+            // Convite da TV: pareamento bloqueado não gasta o convite; liberado, vale uma única vez. Convite em uso também só espera.
+            var token = first.IssueInvite(TimeSpan.FromHours(1)); var inviteFile = Path.Combine(d, "install-invite.json");
+            string Invited(Security s) { try { s.PairInvite(token); return "ok"; } catch (InvalidOperationException e) { return e.Message; } }
+            Security inviting;
+            using (Hold(file)) {
+                inviting = new Security(d);
+                for (int i = 0; i < 12; i++) Check(Invited(inviting).Contains("em uso") && File.Exists(inviteFile), "pareamento em uso: o convite continua valendo");
+            }
+            using (Hold(inviteFile)) Check(Invited(inviting).Contains("em uso"), "convite em uso: espera, não recusa");
+            Check(Invited(inviting) == "ok" && inviting.Paired && !File.Exists(inviteFile) && !File.Exists(inviteFile + ".usado"), "liberado: o mesmo convite pareia");
+            Check(Invited(inviting).Contains("inválido") && Invited(new Security(d)).Contains("inválido"), "convite usado não serve de novo, nem depois de reabrir");
             Console.WriteLine("PASS: pareamento corrompido abre sem parear, com cópia; bloqueado nunca é substituído.");
         } finally { Clean(d); }
     }

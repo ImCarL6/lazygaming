@@ -43,7 +43,9 @@ function Test-Release([string]$folder, $release) {
 }
 $next = Read-Release $source
 $previous = Read-Release $target @('StreemuPlay', 'LazyGaming')
-if ([version]$next.version -le [version]$previous.version) { throw 'A atualizacao precisa ter uma versao mais recente.' }
+# Troca de nome: a mesma versao do produto anterior tambem passa para o StreemuPlay; versao menor nunca.
+$renaming = $previous.product -ne 'StreemuPlay' -and [version]$next.version -eq [version]$previous.version
+if (!$renaming -and [version]$next.version -le [version]$previous.version) { throw 'A atualizacao precisa ter uma versao mais recente.' }
 if ($next.runtime -ne $previous.runtime) { throw 'Use um pacote para a mesma arquitetura da instalacao.' }
 Test-Release $source $next
 if ($VerifyOnly) { Write-Output 'PASS: versao, arquitetura, caminhos e integridade do novo pacote.'; return }

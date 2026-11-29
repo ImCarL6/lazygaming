@@ -49,7 +49,9 @@ public static class WindowedOptionsProfile
         var values = Read(original); if (values == null) return;
         var configured = Configure(original, target()); if (configured == null || configured == original) return;
         var journal = Path.Combine(directory, Journal);
-        var backups = ReadJournal(journal) ?? [];
+        List<Backup> backups;
+        try { backups = ReadJournal(journal) ?? []; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("game-settings", "windowed-journal-in-use", e); return; } // o jogo abre sem o ajuste
         // Entrada antiga (pendente) do mesmo jogo é o original: nunca é sobrescrita.
         if (!backups.Any(b => b != null && string.Equals(b.GamePath, game.ProcessPath, StringComparison.OrdinalIgnoreCase))) {
             backups.Add(new(game.ProcessPath, Keys.ToDictionary(k => k, k => values[k])));

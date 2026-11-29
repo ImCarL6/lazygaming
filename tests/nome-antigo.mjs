@@ -50,6 +50,7 @@ allow('tests/Host.Tests/MigrationTests.cs', TESTA, ['"LAZYGAMING_*', 1], ['"X-LG
 allow('tests/brand.mjs', 'o campo "former" da marca é o nome anterior', ["'LazyGaming'", 1]);
 allow('tests/installer-migration.ps1', TESTA, ['lazygaming-pc', 8], ['lazygaming-dev.exe', 2], ["'LazyGaming'", 2], ['(LazyGaming)', 1], ['LazyGaming.Host.exe', 2], ['Programs\\LazyGaming', 1], ['\\lazygaming\\dist\\LazyGaming\\LazyGaming.Host.exe', 2]);
 allow('tests/integration.mjs', 'o app da TV 0.28.x ainda envia X-LG-*; a API real tem de aceitá-lo', ['X-LG-*', 2]);
+allow('tests/installer-update.ps1', TESTA, ['LocalAppData\\LazyGaming\\session.json', 1]);
 allow('tests/pc-update.ps1', TESTA, ["'LazyGaming'", 3], ["'LazyGaming.Host.exe'", 4], ["'LazyGaming.backup-*'", 1], ["'Programs\\LazyGaming'", 1], ['(LazyGaming)', 1], ['produto LazyGaming', 1]);
 allow('tests/uninstaller.ps1', TESTA, ['lazygaming-pc', 6], ['lazygaming-dev.exe', 2], ["'LazyGaming'", 2], ['$run.LazyGaming', 1], ['LazyGaming.lnk', 4], ['StartMenu\\LazyGaming', 3], ['(LazyGaming)', 1]);
 allow('tv/brand.js', 'campo "former" da marca (nome anterior, só para exibir "antes chamado")', ["'LazyGaming'", 1]);

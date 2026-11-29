@@ -441,6 +441,7 @@ function streemuRender(info) {
 let updateInfo = null;
 function updateRender(info) {
   updateInfo = info; if (!info) return;
+  $('updatePanel').hidden = false;
   const busy = info.working || ['checking', 'downloading', 'installing'].includes(info.state);
   $('updateVersion').textContent = 'Versão instalada: ' + info.version;
   $('updateAuto').checked = !!info.enabled;
@@ -464,9 +465,11 @@ function updateRender(info) {
   const shown = info.notice || updateShownNotice; if (info.notice) updateShownNotice = info.notice;
   $('updateNotice').hidden = !shown;
   $('updateNotice').textContent = !shown ? '' : shown.kind === 'updated' ? 'Atualizado para a versão ' + shown.version + '.' + (shown.reason ? ' ' + shown.reason : '') : 'A atualização para a versão ' + (shown.version || 'nova') + ' não foi concluída. ' + (shown.reason || '');
-  if (shown && !updateNoticeAcked) { updateNoticeAcked = true; api('/api/hub/update/ack', {}).catch(() => {}); }
+  const notice = info.notice ? JSON.stringify(info.notice) : null;
+  if (!notice) updateNoticeAcked = null;
+  else if (notice !== updateNoticeAcked) { updateNoticeAcked = notice; api('/api/hub/update/ack', {}).catch(() => {}); }
 }
-let updateNoticeAcked = false, updateShownNotice = null;
+let updateNoticeAcked = null, updateShownNotice = null;
 async function updateRefresh() { updateRender(await api('/api/hub/update')); }
 async function updateAct(path, body = {}) {
   try { updateRender(await api(path, body)); }
@@ -601,7 +604,12 @@ $('initialSetup').onsubmit = event => {
 };
 $('samsungLearn').onclick = () => { document.querySelector('[data-view="system"]').click(); setTimeout(() => $('tvIntegration').scrollIntoView({behavior:'smooth',block:'center'}),100); };
 $('samsungDismiss').onclick = () => run(async () => { await api('/api/hub/samsung-hint/dismiss',{}); $('samsungHint').hidden = true; });
-$('updateAuto').onchange = () => run(() => updateAct('/api/hub/update', { autoUpdate: $('updateAuto').checked }), $('updateAuto').checked ? 'Atualização automática ligada.' : 'Atualização automática desligada. Nenhuma consulta será feita sozinha.');
+$('updateAuto').onchange = async () => {
+  const wanted = $('updateAuto').checked;
+  await run(() => updateAct('/api/hub/update', { autoUpdate: wanted }), wanted ? 'Atualização automática ligada.' : 'Atualização automática desligada. Nenhuma consulta será feita sozinha.');
+  // Recusado ou com falha: volta ao que está salvo no PC.
+  $('updateAuto').checked = updateInfo ? !!updateInfo.enabled : !wanted;
+};
 $('updateCheck').onclick = () => run(() => updateAct('/api/hub/update/check'));
 $('updateApply').onclick = () => run(() => updateAct('/api/hub/update/apply'));
 $('streemuConnect').onclick = () => run(() => streemuAct('/api/hub/streemu/conectar'));

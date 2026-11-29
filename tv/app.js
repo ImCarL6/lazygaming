@@ -1150,19 +1150,25 @@ window.addEventListener('resize', function () {
 async function initialize() {
   var token = new URLSearchParams(location.hash.slice(1)).get('desktop');
   if (local && (token || desktop)) {
+    var accepted = false;
     try {
       await request(location.origin + '/desktop-session', token ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SP-Client': inputClient }, body: JSON.stringify({ token: token }) } : { headers: { 'X-SP-Client': inputClient } }, 15000);
-      desktop = true; localStorage.setItem('desktop-client', 'true'); session = { desktop: true }; base = location.origin;
-      if ($('pcHubSection')) $('pcHubSection').hidden = false;
-      $('streamShortcut').hidden = true; $('streamSettings').hidden = true; if ($('advancedEntry')) $('advancedEntry').hidden = false;
-      document.documentElement.classList.add('controller-navigation', 'desktop-launcher'); prepareLauncherSounds(); renderPadGlyphs(null);
-      history.replaceState(null, '', location.pathname); document.title = SPBrand.name + ' — PC';
-      var back = button('Ocultar launcher', function () { return api('/api/launcher/hide', {}); }); back.id = 'returnGame'; $('dockActions').appendChild(back);
+      accepted = true;
     } catch (_) {
       desktop = false; localStorage.removeItem('desktop-client');
       // Janela nativa do PC sem sessão: o host reabre com token novo em vez de deixar a tela de conexão da TV.
       try { if (window.SPNativeDesktop && window.SPNativeDesktop.sessionLost) window.SPNativeDesktop.sessionLost(); } catch (__) { }
     }
+    // A sessão já vale: um erro ao montar a tela não pede outra (recarregaria com o mesmo erro).
+    if (accepted) try {
+      desktop = true; session = { desktop: true }; base = location.origin;
+      try { localStorage.setItem('desktop-client', 'true'); } catch (__) { }
+      if ($('pcHubSection')) $('pcHubSection').hidden = false;
+      $('streamShortcut').hidden = true; $('streamSettings').hidden = true; if ($('advancedEntry')) $('advancedEntry').hidden = false;
+      document.documentElement.classList.add('controller-navigation', 'desktop-launcher'); prepareLauncherSounds(); renderPadGlyphs(null);
+      history.replaceState(null, '', location.pathname); document.title = SPBrand.name + ' — PC';
+      var back = button('Ocultar launcher', function () { return api('/api/launcher/hide', {}); }); back.id = 'returnGame'; $('dockActions').appendChild(back);
+    } catch (error) { if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('desktop-setup-failed', error); }
   }
   if (session && desktop) (async function () {
     // Primeiro uso no próprio launcher; a biblioteca carrega depois (ou direto, se já configurado).

@@ -183,6 +183,29 @@ try {
     $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @("WaitPid=$($short.Id)", 'WaitSeconds=30', 'SimulateHealth=ok'))
     Check ($r.Code -eq 0 -and (Installed-Text $sb) -eq 'fixture never executed 2.0.0') 'o app fecha a tempo: a atualização segue'
 
+    # --- sessão pendente: desiste sem contar falha e reabre o app; sobra na pasta antiga não impede --------------------
+    foreach ($name in 'session.json', 'display-verification.json') {
+        $sb = Install-V1 ('pendente-' + $name.Split('.')[0])
+        $pendingFile = Join-Path $sb "LocalAppData\StreemuPlay\$name"
+        New-Item -ItemType Directory -Path (Split-Path -Parent $pendingFile) -Force | Out-Null
+        [IO.File]::WriteAllText($pendingFile, '{}')
+        $before = Protected-State $sb
+        $gone = Start-Process -FilePath $ps51 -ArgumentList '-NoProfile', '-Command', 'exit' -PassThru -WindowStyle Hidden; $owned.Add($gone); $gone.WaitForExit()
+        $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @("WaitPid=$($gone.Id)", 'SimulateHealth=ok'))
+        Check ($r.Code -eq 1 -and (Result-Of $sb).status -eq 'aborted' -and (Result-Of $sb).reason -match 'pendente') "$name pendente: desiste sem contar falha da versão"
+        Check ((Reopen-Log $sb) -match '(?m)^previous ') "$name pendente: o app que fechou é reaberto"
+        Check ((Installed-Text $sb) -eq 'fixture never executed 1.0.0' -and (Protected-State $sb) -eq $before) "$name pendente: nada mudou"
+    }
+    $sb = Install-V1 'sobra-antiga'
+    $legacyFile = Join-Path $sb 'LocalAppData\LazyGaming\session.json'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $legacyFile) -Force | Out-Null
+    [IO.File]::WriteAllText($legacyFile, '{}')
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=ok'))
+    Check ($r.Code -eq 0 -and (Installed-Text $sb) -eq 'fixture never executed 2.0.0' -and (Test-Path -LiteralPath $legacyFile)) 'sobra na pasta antiga não impede a atualização e não é apagada'
+    # O app lê o resultado ao abrir: ele precisa existir antes da reabertura.
+    $failureBlock = [IO.File]::ReadAllText((Join-Path $projectRoot 'scripts\Instalar-StreemuPlay.ps1'), [Text.UTF8Encoding]::new($false))
+    Check ($failureBlock.IndexOf('Write-UpdateResult $outcome') -gt 0 -and $failureBlock.IndexOf('Write-UpdateResult $outcome') -lt $failureBlock.IndexOf("Reopen `$exe `$target 'previous'")) 'o resultado é gravado antes de reabrir a anterior'
+
     # --- versão nova que não confirma: volta a anterior ------------------------------------------------------------------
     $sb = Install-V1 'sem-saude'; $before = Protected-State $sb
     $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=none'))

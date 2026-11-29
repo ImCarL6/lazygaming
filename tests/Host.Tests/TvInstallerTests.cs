@@ -169,6 +169,18 @@ static class TvInstallerTests
             download.Start(_ => true, _ => opened = true, default);
             for (int i = 0; i < 200 && download.Current.Phase is "idle" or "downloading" or "verifying"; i++) await Task.Delay(20);
             Assert(download.Current.Phase == "failed" && !opened && !File.Exists(download.File), "download incompleto recusado: " + download.Current.Phase);
+            for (int i = 0; i < 200 && download.Busy; i++) await Task.Delay(20);
+            Assert(!download.Busy, "download terminado libera a atualização");
+            var busyFolder = Path.Combine(root, "dl-ocupado");
+            using (var held = new HeldHandler()) {
+                var slow = new TizenStudioDownload(new HttpClient(held), busyFolder);
+                Assert(!slow.Busy && slow.Start(_ => true, _ => { }, default) && slow.Busy, "download em andamento segura a atualização");
+                held.Release.TrySetResult();
+                for (int i = 0; i < 200 && slow.Busy; i++) await Task.Delay(20);
+                Assert(!slow.Busy, "falha no download também libera");
+            }
+            var program = File.ReadAllText(Path.Combine(repo.FullName, "src", "StreemuPlay.Host", "Program.cs"));
+            Assert(System.Text.RegularExpressions.Regex.IsMatch(program, @"TvInstalling = \(\) => [^\n]*tizenDownload\.Busy[^\n]*certificateRunning"), "atualização espera o Tizen e o certificado");
             Assert(TizenStudioDownload.Url.StartsWith("https://download.tizen.org/"), "origem oficial fixa em HTTPS");
             var official = Path.Combine(Path.GetTempPath(), "sp-tizen-dl", "web-cli_Tizen_Studio_6.1_windows-64.exe");
             if (File.Exists(official)) Assert(Authenticode.SignedBySamsung(official), "instalador oficial com assinatura Samsung válida");
@@ -177,6 +189,13 @@ static class TvInstallerTests
         }
         finally { try { Directory.Delete(root, true); } catch { } }
         Console.WriteLine("PASS: instalação automática da TV — condições, argumentos fixos, versão confirmada pela TV, falhas explicadas sem repetição e sem desinstalar; busca de ferramentas e download verificado.");
+    }
+}
+
+sealed class HeldHandler : HttpMessageHandler {
+    public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) {
+        await Release.Task; return new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable);
     }
 }
 

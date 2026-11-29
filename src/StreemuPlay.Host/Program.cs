@@ -639,6 +639,9 @@ var tvInstaller = new TvInstaller(Path.Combine(AppContext.BaseDirectory, "wwwroo
     () => lanAddresses.Select(a => a.Address.ToString()).ToArray(), (ip, cancel) => TvInstaller.Probe(tvHttp, ip, cancel),
     () => TvInstaller.Subnets(lanAddresses.Select(a => a.Address)),
     () => JsonSerializer.Serialize(new { identity = security.Identity, addresses = lanAddresses.Select(a => $"http://{a.Address}:{port}"), invite = security.IssueInvite(TimeSpan.FromHours(24)) }));
+// Preparação da TV (ferramentas Tizen e certificado Samsung): enquanto roda, a atualização automática espera.
+var tizenDownload = new TizenStudioDownload(tvHttp, Path.Combine(Path.GetTempPath(), "StreemuPlay-Tizen"));
+int certificateRunning = 0;
 // Atualização automática (só fora de --test): consulta a release oficial, baixa e confere e entrega ao instalador novo quando o app está livre.
 UpdateService? updater = null;
 if (!test) {
@@ -656,7 +659,7 @@ if (!test) {
             LauncherOpen = () => desktop.Visible,
             TvClientActive = () => streamControls.Online || Interlocked.Read(ref streamClientReport) != 0 && Environment.TickCount64 - Interlocked.Read(ref streamClientReport) < 120000,
             Pairing = () => security.PairingInProgress || streemuBridge?.Pareamento.Pairing == true,
-            TvInstalling = () => tvInstaller.Current.Phase is "searching" or "installing",
+            TvInstalling = () => tvInstaller.Current.Phase is "searching" or "installing" || tizenDownload.Busy || Volatile.Read(ref certificateRunning) == 1,
             Capturing = () => touchpad.Capture.Active(Environment.TickCount64)
         }
     });
@@ -682,10 +685,9 @@ app.MapPost("/api/hub/update/ack", () => { updater?.AcknowledgeNotice(); return 
 TvInstaller.Status PreviewTv() => new("installed", [new("tv", "ok", "TV de teste (prévia)"), new("developer", "ok", "Modo desenvolvedor com o endereço deste PC"),
     new("tools", "ok", "Ferramentas Tizen e perfil de teste"), new("access", "ok", "Acesso de desenvolvimento confirmado"), new("app", "ok", Brand.Name + " " + tvInstaller.BundledVersion + " instalado na TV")],
     new("127.0.0.1", "Prévia", "TV de teste", true, "127.0.0.1", "preview"), tvInstaller.BundledVersion, null, null, false, DateTimeOffset.UtcNow);
-var tizenDownload = new TizenStudioDownload(tvHttp, Path.Combine(Path.GetTempPath(), "StreemuPlay-Tizen"));
 // Certificado Samsung pelo app: login na página oficial, chaves geradas aqui, perfil registrado pela Tizen CLI.
 var certificates = new SamsungCertificates(tvHttp, SamsungCertificates.DefaultFolder());
-object certificateState = new { phase = "idle" }; int certificateRunning = 0;
+object certificateState = new { phase = "idle" };
 void StartSamsungCertificate() {
     if (Interlocked.Exchange(ref certificateRunning, 1) == 1) return;
     _ = Task.Run(async () => {

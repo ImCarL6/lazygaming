@@ -142,6 +142,19 @@ static class StreemuPonteTests
             File.WriteAllBytes(file, [1, 2, 3]);
             Check(store.Read() == null, "arquivo estragado vira não pareado, sem lançar");
             store.Save(key); store.Delete(); Check(store.Read() == null && !File.Exists(file), "apagar");
+            // Arquivo em uso ao desconectar: a chave não volta ao reabrir, some quando liberado, e um pareamento novo vale.
+            store.Save(key);
+            using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                var held = new StreemuKeys(new DpapiKeyStore(file));
+                Check(held.Revoke(key) && !held.Paired && File.Exists(file), "desconectar com o arquivo em uso");
+                Check(new DpapiKeyStore(file).Read() == null, "reabrir com o arquivo ainda em uso: continua desconectado");
+            }
+            Check(new DpapiKeyStore(file).Read() == null && !File.Exists(file), "arquivo liberado: a chave revogada é apagada");
+            Check(Directory.GetFiles(dir).Length == 0, "não sobra marcador");
+            store.Save(key);
+            using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)) store.Delete();
+            var again = NewKey(); store.Save(again);
+            Check(new DpapiKeyStore(file).Read()!.SequenceEqual(again), "pareamento novo depois de uma revogação pendente vale");
             Check(DpapiKeyStore.DefaultPath.EndsWith(Path.Combine("StreemuPlay", "streemu-ponte.dat")), "caminho em %LOCALAPPDATA%\\StreemuPlay\\streemu-ponte.dat");
         } finally { try { Directory.Delete(dir, true); } catch { } }
     }

@@ -42,7 +42,7 @@ public static class GameDisplaySettings
         if (!BackupWilds(path, directory)) return target;
         var (original, encoding) = ReadWithEncoding(path);
         var updated = ConfigureWilds(original, display, (uint)target.Bounds.Width, (uint)target.Bounds.Height, Displays.Tv().Name);
-        DurableJson.WriteText(path, updated, encoding);
+        DurableJson.ReplaceText(path, updated, encoding); // a pasta do jogo pode não aceitar arquivo novo
         return target;
     }
     static (string Text, Encoding Encoding) ReadWithEncoding(string path) {
@@ -71,7 +71,8 @@ public static class GameDisplaySettings
         fixedConfig ??= WildsConfig;
         var backup = Path.Combine(directory, WildsBackup);
         if (File.Exists(backup)) {
-            if (SamePath(RecordedWilds(directory, fixedConfig).Path, path)) return true;
+            try { if (SamePath(RecordedWilds(directory, fixedConfig).Path, path)) return true; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("game-settings", "wilds-record-in-use", e); return false; } // o jogo abre sem o ajuste
             // O jogo mudou de pasta: desfaz o que ficou pendente no caminho antigo, ou guarda aquele backup de lado, antes de começar outro.
             var outcome = RestoreWilds(directory, fixedConfig);
             if (outcome == WildsOutcome.Pending) { RuntimeDiagnostics.Report("game-settings", "wilds-previous-pending"); return false; }
@@ -167,7 +168,7 @@ public static class GameDisplaySettings
             int split = line.IndexOf('=');
             if (split > 0 && previous.TryGetValue((section, line[..split]), out var value)) lines[i] = line[..(split + 1)] + value + cr;
         }
-        DurableJson.WriteText(config, string.Join('\n', lines), encoding);
+        DurableJson.ReplaceText(config, string.Join('\n', lines), encoding);
         try { File.Delete(backup); DiscardRecord(directory); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("game-settings", "wilds-backup-delete-failed", e); }
         return WildsOutcome.Done;

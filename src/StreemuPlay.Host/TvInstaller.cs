@@ -379,6 +379,8 @@ public sealed class TizenStudioDownload(HttpClient http, string folder)
     public sealed record State(string Phase, long Received, long Total, string? Error);
     public State Current { get; private set; } = new("idle", 0, Size, null);
     int running;
+    // Do pedido ao fim (inclui conferir, baixar e, na instalação sem telas, o instalador terminar).
+    public bool Busy => Volatile.Read(ref running) == 1;
     public string File => Path.Combine(folder, "web-cli_Tizen_Studio_6.1_windows-64.exe");
     // Pasta padrão sem espaços (o instalador não aceita espaços no destino).
     public static string InstallPath() {

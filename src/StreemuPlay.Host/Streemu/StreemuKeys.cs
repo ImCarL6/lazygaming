@@ -20,8 +20,12 @@ public sealed class DpapiKeyStore(string file) : IStreemuKeyStore
 
     public static string DefaultPath => Path.Combine(AppPaths.DataFolder, "streemu-ponte.dat");
 
+    // Chave revogada que ainda não pôde ser apagada (arquivo em uso): enquanto o marcador existir, ela não vale.
+    string Revoked => file + ".revogada";
+
     public byte[]? Read() {
         try {
+            if (File.Exists(Revoked)) { Delete(); return null; }
             if (!File.Exists(file)) return null;
             var json = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(file), Entropy, DataProtectionScope.CurrentUser));
             if (JsonNode.Parse(json) is not JsonObject o) return null;
@@ -37,9 +41,22 @@ public sealed class DpapiKeyStore(string file) : IStreemuKeyStore
         var temp = file + ".tmp";
         File.WriteAllBytes(temp, protectedBytes);
         File.Move(temp, file, overwrite: true);
+        File.Delete(Revoked); // se falhar, o erro sobe e a chave nova também não vale: o pareamento não conclui pela metade
     }
 
-    public void Delete() { try { if (File.Exists(file)) File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+    public void Delete() {
+        for (int attempt = 1; ; attempt++) {
+            try { if (File.Exists(file)) File.Delete(file); break; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                if (attempt < 3) { Thread.Sleep(50); continue; }
+                RuntimeDiagnostics.Report("streemu", "key-delete-failed", e);
+                try { File.WriteAllBytes(Revoked, []); }
+                catch (Exception w) when (w is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("streemu", "key-revoke-mark-failed", w); }
+                return;
+            }
+        }
+        try { File.Delete(Revoked); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 }
 
 // A chave em uso, com cache em memória (sem decifrar o arquivo a cada consulta). "Revogar só se for a mesma" evita que o aviso
