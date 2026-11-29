@@ -3,15 +3,17 @@ using System.Text.Json.Nodes;
 
 namespace LazyGaming;
 
-public sealed record StreemuCapabilities(int[] Fps, string[] Sound, string[] Privacy, int LastFps, string LastSound)
+public sealed record StreemuCapabilities(int[] Fps, string[] Sound, string[] Privacy, int LastFps, string LastSound, int[] Heights, int? LastHeight)
 {
-    // Tudo que o launcher oferece vem daqui; nada de FPS, som ou privacidade fixo no código.
+    // Tudo que o launcher oferece vem daqui; nada de resolução, FPS, som ou privacidade fixo no código.
     public static StreemuCapabilities? From(JsonObject? o) {
         if (o == null) return null;
         static T[] List<T>(JsonNode? node) => node is JsonArray a ? a.Select(i => i is JsonValue v && v.TryGetValue<T>(out var t) ? t : default).Where(t => t != null).Select(t => t!).ToArray() : [];
         return new(List<int>(o["fps"]), List<string>(o["som"]), List<string>(o["privacidade"]),
             o["ultimo_fps"] is JsonValue f && f.TryGetValue<int>(out var lastFps) ? lastFps : 0,
-            o["ultimo_som"] is JsonValue s && s.TryGetValue<string>(out var lastSound) ? lastSound : "");
+            o["ultimo_som"] is JsonValue s && s.TryGetValue<string>(out var lastSound) ? lastSound : "",
+            // Streemu antigo não manda alturas: a lista fica vazia e a interface esconde a resolução. 0 = Original.
+            List<int>(o["alturas"]), o["ultima_altura"] is JsonValue h && h.TryGetValue<int>(out var lastHeight) ? lastHeight : null);
     }
 }
 

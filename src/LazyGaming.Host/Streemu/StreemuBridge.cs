@@ -60,14 +60,15 @@ public sealed class StreemuBridge : IStreemuBridge, ILiveController, IDisposable
     public async Task<StreemuResult> Capacidades(CancellationToken ct = default) =>
         !Pareado ? StreemuResult.Failure("nao-pareado") : await link.CapabilitiesAsync(ct);
 
-    public async Task<StreemuResult> Transmitir(int processo, int fps, string som, string privacidade, CancellationToken ct = default) =>
+    public async Task<StreemuResult> Transmitir(int processo, int fps, string som, string privacidade, int? altura = null, CancellationToken ct = default) =>
         !Pareado ? StreemuResult.Failure("nao-pareado")
-        : await link.RequestAsync(Iniciar(processo, fps, som, privacidade), ct);
+        : await link.RequestAsync(Iniciar(processo, fps, som, privacidade, altura), ct);
 
     // processo 0 = sem jogo identificado: o campo vai fora e o Streemu transmite a tela do launcher.
-    static JsonObject Iniciar(int processo, int fps, string som, string privacidade) {
+    static JsonObject Iniciar(int processo, int fps, string som, string privacidade, int? altura) {
         var msg = new JsonObject { ["cmd"] = "iniciar", ["fps"] = fps, ["som"] = som, ["privacidade"] = privacidade };
         if (processo > 0) msg["processo"] = processo;
+        if (altura is { } escolhida) msg["altura"] = escolhida; // sem escolha, vale a última resolução do Streemu
         return msg;
     }
 

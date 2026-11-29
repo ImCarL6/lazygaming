@@ -411,6 +411,7 @@ var STREEMU_SOUND = { 'pc': 'Som do PC', 'so-app': 'Só o jogo', 'sem-som': 'Sem
 var STREEMU_PRIVACY = { 'aberta': 'Aberta ao grupo', 'privada': 'Privada' };
 function streemuLabel(group, value) {
   if (group === 'fps') return value + ' fps';
+  if (group === 'altura') return value === 0 ? 'Original' : value + 'p';
   var names = group === 'som' ? STREEMU_SOUND : STREEMU_PRIVACY; return names[value] || String(value);
 }
 // Estados da dock: sem ponte ou sem pareamento nada aparece; live do launcher = Encerrar live + selo; live iniciada no Streemu = só o selo.
@@ -460,10 +461,14 @@ function streemuDialog() {
     });
   }
   function build(caps) {
-    var fps = caps.fps || [], sound = caps.som || [], privacy = caps.privacidade || [], lastPrivacy = '';
+    var fps = caps.fps || [], sound = caps.som || [], privacy = caps.privacidade || [], heights = caps.alturas || [], lastPrivacy = '';
     if (!fps.length || !sound.length || !privacy.length) { note('O Streemu não ofereceu opções de transmissão. Atualize o Streemu e tente de novo.'); return; }
     try { lastPrivacy = localStorage.getItem('streemu-privacidade') || ''; } catch (_) { }
     choice.fps = streemuPick(fps, caps.ultimoFps); choice.som = streemuPick(sound, caps.ultimoSom); choice.privacidade = streemuPick(privacy, lastPrivacy);
+    // Streemu antigo não oferece resolução: o grupo some e vale a última escolhida nele.
+    $('streemuResolutionGroup').hidden = !heights.length;
+    if (heights.length) choice.altura = streemuPick(heights, caps.ultimaAltura);
+    fill('streemuResolution', 'altura', heights);
     fill('streemuFps', 'fps', fps); fill('streemuSom', 'som', sound); fill('streemuPrivacy', 'privacidade', privacy);
     $('streemuGroups').hidden = false; note('Escolha como transmitir.'); ready = true; $('streemuConfirm').disabled = false; focusControl($('streemuConfirm'));
   }
@@ -472,7 +477,9 @@ function streemuDialog() {
     if (!ready || sending) return;
     sending = true; $('streemuConfirm').disabled = true; note('Iniciando a live no Streemu…');
     try {
-      var result = await api('/api/streemu/transmitir', { fps: choice.fps, som: choice.som, privacidade: choice.privacidade });
+      var payload = { fps: choice.fps, som: choice.som, privacidade: choice.privacidade };
+      if (choice.altura !== undefined) payload.altura = choice.altura;
+      var result = await api('/api/streemu/transmitir', payload);
       if (!live()) return;
       if (!result.ok) { note(result.error); return; }
       try { localStorage.setItem('streemu-privacidade', choice.privacidade); } catch (_) { }

@@ -26,9 +26,9 @@ static class StreemuCastTests
         public StreemuResult CapsResult = StreemuResult.Success(new System.Text.Json.Nodes.JsonObject());
         public StreemuResult StartResult = StreemuResult.Success();
         public StreemuResult StopResult = StreemuResult.Success();
-        public (int Pid, int Fps, string Sound, string Privacy)? Started; public int Stops;
+        public (int Pid, int Fps, string Sound, string Privacy)? Started; public int? StartedHeight; public int Stops;
         public Task<StreemuResult> Capacidades(CancellationToken ct = default) => Task.FromResult(CapsResult);
-        public Task<StreemuResult> Transmitir(int processo, int fps, string som, string privacidade, CancellationToken ct = default) { Started = (processo, fps, som, privacidade); return Task.FromResult(StartResult); }
+        public Task<StreemuResult> Transmitir(int processo, int fps, string som, string privacidade, int? altura = null, CancellationToken ct = default) { Started = (processo, fps, som, privacidade); StartedHeight = altura; return Task.FromResult(StartResult); }
         public Task<StreemuResult> Encerrar(CancellationToken ct = default) { Stops++; return Task.FromResult(StopResult); }
     }
 
@@ -65,11 +65,14 @@ static class StreemuCastTests
         // O corpo pode até trazer "processo"/"pid": é ignorado, vale o da sessão.
         var ok = await cast.Transmit(Json("{\"fps\":60,\"som\":\"so-app\",\"privacidade\":\"aberta\",\"processo\":1,\"pid\":2}"), default);
         Check(ok.Ok && bridge.Started == (4321, 60, "so-app", "aberta"), "transmitir usa o pid da sessão do launcher, não o da interface");
+        Check(bridge.StartedHeight == null, "sem resolução escolhida: fica a do Streemu");
+        await cast.Transmit(Json("{\"fps\":60,\"som\":\"pc\",\"privacidade\":\"aberta\",\"altura\":0}"), default);
+        Check(bridge.StartedHeight == 0, "Original (0) é uma escolha e vai para o Streemu");
         bridge.Started = null; pid = null;
         var none = await cast.Transmit(Json("{\"fps\":60,\"som\":\"pc\",\"privacidade\":\"aberta\"}"), default);
         Check(none.Ok && bridge.Started == (0, 60, "pc", "aberta"), "sem jogo identificado: pede a tela inteira (processo 0)");
         bridge.Started = null; pid = 5;
-        foreach (var bad in new[] { "{}", "{\"fps\":0,\"som\":\"pc\",\"privacidade\":\"aberta\"}", "{\"fps\":30,\"som\":\"\",\"privacidade\":\"aberta\"}", "{\"fps\":30,\"som\":\"pc\"}", "{\"fps\":\"30\",\"som\":\"pc\",\"privacidade\":\"aberta\"}", "[]" }) {
+        foreach (var bad in new[] { "{}", "{\"fps\":0,\"som\":\"pc\",\"privacidade\":\"aberta\"}", "{\"fps\":30,\"som\":\"\",\"privacidade\":\"aberta\"}", "{\"fps\":30,\"som\":\"pc\"}", "{\"fps\":\"30\",\"som\":\"pc\",\"privacidade\":\"aberta\"}", "{\"fps\":30,\"som\":\"pc\",\"privacidade\":\"aberta\",\"altura\":\"1080\"}", "[]" }) {
             var r = await cast.Transmit(Json(bad), default); Check(!r.Ok && r.Code == "parametro" && bridge.Started == null, "parâmetro inválido recusado: " + bad);
         }
         bridge.OrigemLive = "streemu";
@@ -84,6 +87,10 @@ static class StreemuCastTests
         bridge.CapsResult = StreemuResult.Success(System.Text.Json.Nodes.JsonNode.Parse("{\"fps\":[30,60],\"som\":[\"pc\"],\"privacidade\":[\"aberta\"],\"ultimo_fps\":60,\"ultimo_som\":\"pc\"}")!.AsObject());
         var caps = JsonSerializer.Serialize(StreemuCast.Reply(await cast.Capabilities(default)));
         Check(caps.Contains("\"privacidade\":[\"aberta\"]") && caps.Contains("\"ultimoFps\":60") && !caps.Contains("privada"), "capacidades repassadas como vieram");
+        Check(caps.Contains("\"alturas\":[]"), "Streemu antigo: sem resoluções");
+        bridge.CapsResult = StreemuResult.Success(System.Text.Json.Nodes.JsonNode.Parse("{\"fps\":[60],\"alturas\":[720,0],\"ultima_altura\":0}")!.AsObject());
+        caps = JsonSerializer.Serialize(StreemuCast.Reply(await cast.Capabilities(default)));
+        Check(caps.Contains("\"alturas\":[720,0]") && caps.Contains("\"ultimaAltura\":0"), "resoluções e a última (0 = Original) repassadas");
     }
 
     static async Task Prepare() {

@@ -333,10 +333,11 @@ static class StreemuPonteTests
         await WaitFor(() => bridge.Conectado, "canal");
         var caps = (await bridge.Capacidades()).Capabilities;
         Check(caps != null && caps.Fps.SequenceEqual([30, 60]) && caps.Sound.Contains("so-app") && caps.Privacy.SequenceEqual(["aberta"]) && caps.LastFps == 60 && caps.LastSound == "so-app", "capacidades lidas do Streemu (nada fixo no launcher)");
-        var started = await bridge.Transmitir(4321, 60, "so-app", "aberta");
+        var started = await bridge.Transmitir(4321, 60, "so-app", "aberta", 0);
         Check(started.Ok, "iniciar ok");
         var iniciar = seen.Last(m => m["cmd"]!.GetValue<string>() == "iniciar");
         Check(iniciar["processo"]!.GetValue<int>() == 4321 && iniciar["fps"]!.GetValue<int>() == 60 && iniciar["som"]!.GetValue<string>() == "so-app" && iniciar["privacidade"]!.GetValue<string>() == "aberta", "iniciar leva processo, fps, som e privacidade");
+        Check(iniciar["altura"]!.GetValue<int>() == 0, "iniciar leva a resolução escolhida, inclusive Original (0)");
         var noWindow = await bridge.Transmitir(99, 60, "pc", "aberta");
         Check(!noWindow.Ok && noWindow.Code == "sem-janela" && noWindow.Message!.Contains("janela do jogo"), "erro do Streemu vira texto com motivo e ação: " + noWindow.Message);
         Check((await bridge.Encerrar()).Ok && seen.Any(m => m["cmd"]!.GetValue<string>() == "parar"), "parar");
