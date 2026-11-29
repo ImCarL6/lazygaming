@@ -1,7 +1,9 @@
 namespace StreemuPlay;
 
 [Flags]
-public enum ControllerButtons { None = 0, Left = 1, Right = 2, Up = 4, Down = 8, Confirm = 16, Back = 32, Volume = 64 }
+public enum ControllerButtons { None = 0, Left = 1, Right = 2, Up = 4, Down = 8, Confirm = 16, Back = 32, Volume = 64,
+    // Ações extras da interface (teclado virtual, listas). Nascem dos botões físicos em ControllerProcessor, nunca dos adaptadores.
+    Action1 = 128, ShoulderLeft = 256, ShoulderRight = 512, TriggerLeft = 1024, TriggerRight = 2048, Menu = 4096 }
 
 // null means the report does not supply that capability, never a guessed release.
 public sealed record ControllerState(ControllerButtons Buttons, bool Neutral,

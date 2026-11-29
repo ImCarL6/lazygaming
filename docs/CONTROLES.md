@@ -61,3 +61,53 @@ Botão superior (△ DualSense, Y XInput, X Switch Pro; `PadButtons.North`) gera
 ## PC 0.23.1: arrastar pelo touchpad
 
 Sons durante o segurar do mouse foram removidos em 0.23.2 (só chime na troca). Touchpad pressionado com um dedo emite `left-down`/`left-up` (arrastar), com zona morta de 24 unidades antes do primeiro movimento; o host solta o botão em qualquer reset do processador.
+
+## PC: navegação completa pelo controle e teclado virtual (fase 1 do plano de controle)
+
+Estado: implementado e testado de forma automática; **falta teste com controle físico** (ver `docs/HANDOFF.md`). A TV (Samsung) não usa nada desta seção.
+
+### Teclas novas de interface
+
+`NativeNavigation` entrega à interface, além de 37–40 (direções), 13 (confirmar), 10009 (voltar) e 1001 (volume), os códigos abaixo. Todos passam pela mesma fila e pela mesma proteção de foco e soltura.
+
+| Código | Ação | DualSense | Xbox/XInput | Switch Pro | Repete ao segurar |
+| --- | --- | --- | --- | --- | --- |
+| 1002 | Ação 1 (oeste) | □ | X | Y | sim |
+| 1003 | Ombro esquerdo | L1 | LB | L | sim |
+| 1004 | Ombro direito | R1 | RB | R | sim |
+| 1005 | Gatilho esquerdo | L2 | LT | ZL | não |
+| 1006 | Gatilho direito | R2 | RT | ZR | não |
+| 1007 | Menu | Options | Menu | + | não |
+
+- Só direções, ação 1 e L1/R1 repetem (300 ms e depois 140 ms). Confirmar, voltar, volume, gatilhos e menu nunca repetem.
+- **Botão reservado por atalho não gera tecla.** `reservados = botões do atalho do launcher + botões do atalho do mouse` (e clique esquerdo/direito com o mouse ligado). Como o atalho padrão do launcher é Select+Start, o **Start/Menu (1007) fica reservado por padrão**; o teclado tem a tecla **Concluir** na tela para isso. O mesmo vale para o botão superior (volume).
+- Confirmar e voltar já chegam com a troca aplicada (`SwapConfirmBack`); o rodapé das telas usa os símbolos do controle em uso e respeita a troca.
+- A fila `ControllerKeys` (32 entradas, `Launcher.cs`) nunca perde confirmar/voltar por causa de repetição: ao encher, descarta a repetição mais antiga; repetição nova é descartada se só houver teclas de ação na fila; tecla de ação nova remove a mais antiga. `Status` informa `dropped`. O long-poll devolve `key=0` ao ser cancelado.
+
+### Pilha de telas e componentes (`tv/ui-stack.js`, `tv/ui-controls.js`)
+
+Carregados sob demanda, **só na janela do PC**, depois que a sessão é aceita (`loadPcUi` em `tv/app.js`). `index.html` não referencia esses arquivos e as listas de pacote da TV (`Empacotar-TV.ps1`, `TvInstaller.cs`, `Verificar-Pacote.py`) não mudam. O PC leva a pasta `tv/` inteira. `tests/ui-package.mjs` garante isso.
+
+- `SPUi` mantém a pilha: a camada de cima recebe a tecla primeiro e **engole tudo** (foco exclusivo); fechar devolve o foco ao item de origem; voltar nunca repete; só o botão superior (1001) passa para o volume, salvo camada que o use (o teclado usa como espaço).
+- Componentes: lista (posição por id, para nas bordas, pula desativados, L1/R1 página, L2/R2 início/fim), liga/desliga, ajuste numérico (passo decimal sem erro de ponto flutuante, trava nos limites), confirmação (foco inicial em cancelar), rodapé de botões (todo atalho também é botão clicável).
+- Telas antigas continuam como estavam; `handleRemoteNavigation` só consulta a pilha antes de `handleVolumeKey`.
+
+### Teclado virtual (`tv/keyboard.js`, `tv/keyboard.css`)
+
+Aberto por **confirmar com o controle** nos campos marcados com `data-keyboard`: nome do jogo (`#gameName`, modo texto, até 120) e busca da ficha (`#metadataQuery`, modo busca, 2 a 120 caracteres). Mouse e teclado físico continuam editando o campo normalmente. **Não existe modo senha** e nenhum campo de senha usa o teclado.
+
+- Modos: texto, busca, número (3 colunas, mínimo/máximo), várias linhas (tecla Nova linha). Camadas: letras, símbolos (`#+=`, persistente) e acentos (`áãé`, um caractere por vez e volta às letras). Maiúsc.: ciclo desligado, uma letra, travado.
+- Botões do controle: confirmar = tecla; voltar (○/B) = sai; **quadrado/X = apagar**; L1/R1 = cursor; L2 = maiúsculas; R2 = símbolos; botão superior = espaço (tratado **antes** do volume); Menu = concluir (se não estiver reservado). Tudo tem tecla na tela, e a edição funciona só com direções, confirmar e voltar (teclas ◀ e ▶ no grid movem o cursor).
+- Cursor e limite contam grafemas (`Intl.Segmenter`, com alternativa manual para emoji e letras acentuadas) e o limite é em UTF-16, igual ao servidor. Passar do limite avisa e não insere.
+- Voltar com texto alterado pede confirmação de descarte (foco em cancelar); sem alteração, só fecha. Cancelar mantém o valor anterior e o foco volta ao item de origem.
+- Teclado físico: caracteres imprimíveis (AltGr incluído), Backspace, Delete, Home/End, Ctrl/Alt+setas movem o cursor, Enter conclui (em várias linhas insere linha; Ctrl+Enter conclui), Esc volta, colar funciona. Teclas mortas e IME são ignoradas pelo teclado virtual.
+- Sugestões: o nome do jogo oferece nomes conhecidos; a busca consulta a ficha após 450 ms parado (mínimo 2 caracteres), com bilhete por busca para que **resposta atrasada nunca substitua a última busca**. Escolher um resultado da lista chama `assignMetadata`.
+- Nome do jogo: Concluir salva direto (`saveGameName`). Busca: Concluir executa a busca, a menos que um resultado tenha sido escolhido.
+
+### Avisos da Central
+
+Os botões **Central** (`#openPcHub` na biblioteca e `#advCentral` nas opções avançadas) têm uma nota abaixo (`aria-describedby`) e a mensagem ao abrir diz: "Ela exige mouse e teclado." A Central interna pelo controle fica para uma fase posterior.
+
+### Testes
+
+`tests/ui-stack.mjs`, `ui-controls.mjs`, `keyboard.mjs`, `ui-package.mjs` (novos, com `tests/helpers/fake-dom.mjs`); `navigation.mjs`, `panel-navigation.mjs`, `controller-focus.mjs`, `volume-ui.mjs` (ampliados); `Core.Tests/NavigationActionTests.cs` e a fila cheia em `Host.Tests`. Eles não substituem o teste com controle físico, a renderização no WebView real nem o teste na TV.

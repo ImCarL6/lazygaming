@@ -113,4 +113,14 @@ for (const isDesktop of [true, false]) {
   ctx.focusControl(elements.heroPlay); key(38); assert.equal(ctx.controllerFocus, tiles[0], 'Cima em Jogar volta ao carrossel acima');
 }
 assert.equal(requests.length,1,'opções do jogo não iniciam jogo, ocultam launcher ou trocam telas');
+// Rolagem em listas próprias: o foco rola o contêiner [data-scroll] mais próximo, e não o painel inteiro.
+{
+  const list = { scrollTop: 0, getBoundingClientRect: () => ({ top: 100, bottom: 300 }) }; const panelBox = { scrollTop: 0, getBoundingClientRect: () => ({ top: 0, bottom: 900 }) };
+  let asked = '';
+  const item = { id: 'ficha', tagName: 'BUTTON', isConnected: true, offsetParent: {}, disabled: false, focus() {}, classList: { add() {}, remove() {} }, dataset: {},
+    closest(selector) { asked = selector; return /\[data-scroll\]/.test(selector) ? list : panelBox; }, getBoundingClientRect: () => ({ top: 320 - list.scrollTop, bottom: 380 - list.scrollTop }) };
+  ctx.focusControl(item);
+  assert.ok(/\[data-scroll\]/.test(asked), 'o foco procura também o contêiner [data-scroll]');
+  assert.equal(list.scrollTop, 380 - 300 + 18, 'a lista rola até o item aparecer inteiro'); assert.equal(panelBox.scrollTop, 0, 'o painel de fora não rola');
+}
 console.log('PASS: metadados em dois toques Cima, cancelamento/direções/OK, IME e bolinha em PC/TV.');

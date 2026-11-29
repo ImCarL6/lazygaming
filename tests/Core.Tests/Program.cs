@@ -13,6 +13,7 @@ IControllerAdapter adapter = new DualSenseAdapter();
 MultiControllerTests.Run();
 NoticePolicyTests.Run();
 ShortcutCaptureTests.Run();
+NavigationActionTests.Run();
 foreach (bool bt in new[] { false, true }) {
     var bytes = Report(bt);
     var state = adapter.Decode(bytes)!;

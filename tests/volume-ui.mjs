@@ -67,3 +67,18 @@ console.log('PASS: volume rápido abre pelo botão superior, ajusta de 5 em 5 po
   k(38); await flush(); await flush(); assert.equal(srv.level, 60, 'sem jogo, ▲ volta a ajustar o geral');
   console.log('PASS: volume do jogo/emulador separado do geral, escolha por ▲▼ e ajuste por ◀▶.');
 }
+
+// Pilha de telas: o botão superior vai ao teclado (espaço) e ao volume nas demais camadas; volume aberto não perde as setas.
+{
+  const wiring = source.slice(source.indexOf('function configurePcUi()'), source.indexOf('function loadPcUi()'));
+  let options = null; const c3 = { ...ctx, SPUi: { configure: o => { options = o; } }, controllerFocus: null, focusControl() {}, renderPadGlyphs() {}, lastPadController: null, document: {} };
+  vm.createContext(c3); vm.runInContext(code, c3); vm.runInContext(wiring, c3); c3.configurePcUi();
+  const plain = { volumeKey: false }, typing = { volumeKey: true };
+  assert.equal(options.yields({ keyCode: 1001 }, plain), true, 'camada comum: o botão superior segue para o volume');
+  assert.equal(options.yields({ keyCode: 1001 }, typing), false, 'teclado: o botão superior é espaço, antes do volume');
+  assert.equal(options.yields({ keyCode: 13 }, plain), false, 'volume fechado: confirmar fica com a camada');
+  elements.volumeHud.hidden = false;
+  assert.equal(options.yields({ keyCode: 39 }, plain), true, 'volume aberto sob uma camada comum: as setas ajustam o volume');
+  assert.equal(options.yields({ keyCode: 39 }, typing), false, 'o teclado nunca cede as setas ao volume');
+  console.log('PASS: pilha de telas cede o botão superior ao volume, exceto no teclado.');
+}

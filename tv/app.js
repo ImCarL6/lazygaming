@@ -54,7 +54,7 @@ function focusControl(element) {
   if (!element) return;
   markControlFocus(element);
   element.focus({ preventScroll: true });
-  var panel = element.closest && element.closest('.panel,.dialog');
+  var panel = element.closest && element.closest('.panel,.dialog,[data-scroll]');
   if (panel && element.getBoundingClientRect && panel.getBoundingClientRect) {
     var itemBounds = element.getBoundingClientRect(), panelBounds = panel.getBoundingClientRect(), margin = 18;
     if (itemBounds.bottom > panelBounds.bottom - margin) panel.scrollTop += itemBounds.bottom - panelBounds.bottom + margin;
@@ -557,12 +557,14 @@ function renderGames(games) {
   if (selectedGameId) selectGame(selectedGameId, false);
   else { $('gameTitle').textContent = 'Nenhum jogo encontrado'; $('heroPlay').disabled = true; if ($('gameYear')) $('gameYear').textContent = ''; }
 }
-var gameOptionsId = '', metadataSearchTicket = 0;
+var gameOptionsId = '', metadataSearchTicket = 0, gameNameSuggestions = [];
 async function loadGameOptions(id) {
   var details = await api('/api/games/' + id + '/settings');
   if (gameOptionsId !== id || $('gameOptions').hidden) return;
   $('gameOptionsTitle').textContent = details.name;
   $('gameName').value = details.customName || details.name;
+  // Sugestões do teclado: nome do arquivo/pasta (nome original) e título da ficha, sem histórico nem serviço externo.
+  gameNameSuggestions = [details.originalName, details.metadata && details.metadata.title].filter(function (n, i, all) { return n && all.indexOf(n) === i; });
   $('metadataQuery').value = details.metadata ? details.metadata.title : details.originalName;
   var metadata = details.metadata;
   $('gameMetadataSummary').textContent = metadata ? [metadata.title, metadata.year, (metadata.developers || []).join(', '), (metadata.genres || []).join(' · '), metadata.language, metadata.source === 'local' ? 'PC' : 'Steam'].filter(Boolean).join(' · ') : 'Sem correspondência no catálogo.';
@@ -601,18 +603,62 @@ if ($('closeGameOptions')) {
         if (ticket !== metadataSearchTicket || gameOptionsId !== id) return;
         $('metadataSearchState').textContent = matches.length ? 'Escolha o jogo para atribuir os metadados.' : 'Nenhum resultado. Tente outro nome ou o link Steam.';
         matches.forEach(function (match) {
-          var result = button(match.name, async function () {
-            if (gameOptionsId !== id) return;
-            await api('/api/games/' + id + '/settings', { storeId: match.id });
-            if (gameOptionsId !== id) return;
-            metadataSearchTicket++; $('metadataResults').textContent = ''; $('metadataSearchState').textContent = 'Metadados atribuídos.'; await refresh(); await loadGameOptions(id);
-            focusControl($('searchMetadata')); message('Metadados atribuídos. As imagens serão atualizadas.');
-          }); $('metadataResults').appendChild(result);
+          var result = button(match.name, function () { return assignMetadata(id, match); }); $('metadataResults').appendChild(result);
         });
         if (matches.length) focusControl($('metadataResults').querySelector('button'));
       } catch (error) { if (ticket === metadataSearchTicket) $('metadataSearchState').textContent = error.message; throw error; }
     });
   };
+}
+// Atribui a ficha escolhida (na lista da tela ou no teclado). Ignora se as opções já foram fechadas ou trocaram de jogo.
+async function assignMetadata(id, match) {
+  if (gameOptionsId !== id) return;
+  await api('/api/games/' + id + '/settings', { storeId: match.id });
+  if (gameOptionsId !== id) return;
+  metadataSearchTicket++; $('metadataResults').textContent = ''; $('metadataSearchState').textContent = 'Metadados atribuídos.'; await refresh(); await loadGameOptions(id);
+  focusControl($('searchMetadata')); message('Metadados atribuídos. As imagens serão atualizadas.');
+}
+// Interface do controle no PC (pilha de telas, componentes e teclado virtual): carregada sob demanda só no launcher do PC.
+// A TV não carrega estes arquivos (e o pacote dela não os leva), então o index.html não tem referência estática a eles.
+var pcUiReady = null;
+function configurePcUi() {
+  SPUi.configure({
+    focus: focusControl, current: function () { return controllerFocus; },
+    // O botão superior e o volume aberto seguem para o volume, exceto no teclado (volumeKey), onde o botão superior é espaço.
+    yields: function (event, layer) { return !layer.volumeKey && (event.keyCode === VOLUME_KEY || volumeOpen()); },
+    glyphs: function () { renderPadGlyphs(lastPadController, true); }, sound: playMenuSound, host: function () { return document.body; }
+  });
+}
+function loadPcUi() {
+  if (pcUiReady) return pcUiReady;
+  if (typeof document === 'undefined' || !document.head || !document.createElement) return Promise.resolve(false);
+  pcUiReady = new Promise(function (resolve) {
+    var link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'keyboard.css'; document.head.appendChild(link);
+    var files = ['ui-stack.js', 'ui-controls.js', 'keyboard.js'], position = 0;
+    (function next() {
+      if (position >= files.length) { try { configurePcUi(); resolve(true); } catch (_) { resolve(false); } return; }
+      var script = document.createElement('script'); script.src = files[position++]; script.onload = next;
+      script.onerror = function () { if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('pc-ui-load-failed', Error(script.src)); resolve(false); };
+      document.body.appendChild(script);
+    }());
+  });
+  return pcUiReady;
+}
+// Abre o teclado virtual para um campo com data-keyboard (nome do jogo, busca da ficha). Cancelar mantém o texto como estava.
+async function openKeyboardFor(input) {
+  var search = input.getAttribute('data-keyboard') === 'search', id = gameOptionsId, picked = false;
+  var options = { title: input.getAttribute('data-keyboard-title') || '', value: input.value, mode: search ? 'search' : 'text', maxLength: input.maxLength > 0 ? input.maxLength : 120, origin: input };
+  if (input.id === 'gameName') options.suggestions = gameNameSuggestions.slice();
+  if (search) {
+    // Resultados no próprio teclado, depois de ~450 ms sem digitar; o teclado descarta resposta de busca antiga.
+    options.search = function (query) { return api('/api/library/search?query=' + encodeURIComponent(query)); };
+    options.onPick = function (match, text) { picked = true; input.value = text; run(function () { return assignMetadata(id, match); }); };
+  }
+  var text = await SPKeyboard.open(options);
+  if (text === null || text === undefined || picked) return;
+  input.value = text;
+  if (input.id === 'gameName') { if ($('saveGameName') && $('saveGameName').onclick) $('saveGameName').onclick(); }
+  else if (search && $('searchMetadata') && $('searchMetadata').onclick) $('searchMetadata').onclick();
 }
 async function refreshAudio() {
   await refreshDisplays();
@@ -757,7 +803,7 @@ $('recoverConnection').onclick = function () { run(recoverConnection); };
 updateRecovery();
 $('refresh').onclick = function () { run(async function () { await refresh(); await refreshAudio(); }); };
 $('rescan').onclick = function () { run(async function () { message('Buscando jogos instalados…'); var result = await api('/api/library/refresh', {}); await refresh(); message(result.count + ' jogos na biblioteca.'); }); };
-if ($('openPcHub')) $('openPcHub').onclick = function () { run(async function () { await api('/api/hub/launch', {}); message('Central aberta no navegador do PC.'); }); };
+if ($('openPcHub')) $('openPcHub').onclick = function () { run(async function () { await api('/api/hub/launch', {}); message('Central aberta no navegador do PC. Ela exige mouse e teclado.'); }); };
 $('settings').onclick = function () { if (!connected) { $('setup').hidden = false; focusControl($('find')); } else { $('options').hidden = false; focusControl(typeof window !== 'undefined' && window.SPStream && window.SPStream.active ? $('streamAuto') : $('closeOptions')); run(refreshAudio); } };
 $('streamShortcut').onclick = function () { $('options').classList.add('stream-only'); $('options').hidden = false; focusControl($('streamAuto')); };
 var openAllSettings = $('settings').onclick;
@@ -813,9 +859,13 @@ $('find').onclick = function () { run(async function () {
   base = found; $('address').value = base;
   if (session) await connect(); else { message('PC encontrado. Digite o código mostrado nele.'); focusControl($('code')); }
 }); };
+// Verdadeiro quando uma camada da pilha (teclado, confirmação...) tratou o botão: os sons e o restante ficam com ela.
+var layerHandled = false;
 function handleRemoteKey(event) {
   var before = controllerFocus, editing = before && before.tagName === 'INPUT';
+  layerHandled = false;
   handleRemoteNavigation(event);
+  if (layerHandled) return;
   if (editing) return;
   if (event.keyCode === VOLUME_KEY) return;
   // Ocultar o launcher toca o som de fechar no host; sem som de voltar duplicado.
@@ -825,10 +875,18 @@ function handleRemoteKey(event) {
   else if (before !== controllerFocus && [37,38,39,40].indexOf(event.keyCode) !== -1) playMenuSound('move');
 }
 function handleRemoteNavigation(event) {
+  // A camada do topo da pilha recebe o botão primeiro (o teclado trata o botão superior como espaço antes do volume).
+  if (typeof SPUi !== 'undefined' && SPUi.depth() && SPUi.handleKey(event)) { layerHandled = true; return; }
   if (handleVolumeKey(event)) return;
   var domFocus = document.activeElement;
   var active = (event.controller || !domFocus || domFocus.tagName === 'BODY') && controllerFocus && controllerFocus.isConnected ? controllerFocus : domFocus;
   var scope = $('firstRun') && !$('firstRun').hidden ? $('firstRun') : $('streemuDialog') && !$('streemuDialog').hidden ? $('streemuDialog') : $('transport') && !$('transport').hidden ? $('transport') : !$('modal').hidden ? $('modal') : !$('setup').hidden ? $('setup') : $('gameOptions') && !$('gameOptions').hidden ? $('gameOptions') : $('advanced') && !$('advanced').hidden ? $('advanced') : !$('options').hidden ? $('options') : document;
+  // Campo de texto no PC: confirmar com o controle abre o teclado virtual (a TV segue com o teclado da Samsung).
+  if (event.keyCode === 13 && event.controller && desktop && active && active.tagName === 'INPUT' && active.getAttribute && active.getAttribute('data-keyboard') && typeof SPKeyboard !== 'undefined' && typeof openKeyboardFor === 'function') {
+    event.preventDefault(); layerHandled = true;
+    if (!event.repeat) { playMenuSound('confirm'); openKeyboardFor(active); }
+    return;
+  }
   if ([13, 37, 38, 39, 40].indexOf(event.keyCode) !== -1 && scope !== document && scope.contains && (!active || !scope.contains(active))) {
     event.preventDefault();
     var first = Array.from(scope.querySelectorAll('button:not(:disabled),input')).filter(function (e) { return e.offsetParent !== null; })[0];
@@ -969,12 +1027,15 @@ var VOLUME_KEY = 1001, volumeLevel = null, volumeMuted = false, volumeChecked = 
 var gameVolume = null, volumeTarget = 'system', gameVolumeSending = false, gameVolumePending = false;
 function volumeOpen() { var hud = $('volumeHud'); return !!hud && !hud.hidden; }
 // Glifos no padrão dos botões do controle: face clara, símbolo escuro, pela posição física.
-var PAD_FACES = { dualsense: { south: 'cross', east: 'circle', north: 'triangle' }, xinput: { south: 'A', east: 'B', north: 'Y' }, 'switch-pro': { south: 'B', east: 'A', north: 'X' } };
+var PAD_FACES = { dualsense: { south: 'cross', east: 'circle', north: 'triangle', west: 'square' }, xinput: { south: 'A', east: 'B', north: 'Y', west: 'X' }, 'switch-pro': { south: 'B', east: 'A', north: 'X', west: 'Y' } };
+// Ombros, gatilhos e menu: texto no controle em uso (nomes da Nintendo no Switch Pro).
+var PAD_LABELS = { dualsense: { l1: 'L1', r1: 'R1', l2: 'L2', r2: 'R2', menu: 'Options' }, xinput: { l1: 'LB', r1: 'RB', l2: 'LT', r2: 'RT', menu: 'Menu' }, 'switch-pro': { l1: 'L', r1: 'R', l2: 'ZL', r2: 'ZR', menu: '+' } };
+var lastPadController = null;
 var padSignature = '', padGradient = 0;
 // Cada SVG tem seu gradiente: referência a defs em elemento oculto (display:none) não pinta.
 function padDefs() { var id = 'padFace' + (++padGradient); return { id: id, defs: '<defs><linearGradient id="' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f5f8"/><stop offset="1" stop-color="#c7cbd3"/></linearGradient></defs>' }; }
 function padFaceSvg(symbol) {
-  var marks = { cross: '<path d="M8.2 8.2l7.6 7.6M15.8 8.2l-7.6 7.6"/>', circle: '<circle cx="12" cy="12" r="4.6"/>', triangle: '<path d="M12 7.1l5 8.6H7z"/>' }[symbol];
+  var marks = { cross: '<path d="M8.2 8.2l7.6 7.6M15.8 8.2l-7.6 7.6"/>', circle: '<circle cx="12" cy="12" r="4.6"/>', triangle: '<path d="M12 7.1l5 8.6H7z"/>', square: '<rect x="7.6" y="7.6" width="8.8" height="8.8" rx=".6"/>' }[symbol];
   var inner = marks ? '<g fill="none" stroke="#3a3f4a" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">' + marks + '</g>'
     : '<text x="12" y="16.3" text-anchor="middle" font-size="12.5" font-weight="700" font-family="Segoe UI,Arial,sans-serif" fill="#3a3f4a">' + symbol + '</text>';
   var face = padDefs();
@@ -986,18 +1047,20 @@ function padDpadSvg(horizontal) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true">' + face.defs + '<path d="M9 2.5h6a1 1 0 0 1 1 1V8h4.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H16v4.5a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V16H3.5a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1H8V3.5a1 1 0 0 1 1-1z" fill="url(#' + face.id + ')" stroke="#8d94a1" stroke-width=".8"/>' +
     '<g fill="#3a3f4a">' + arrows + '</g></svg>';
 }
-function renderPadGlyphs(controller) {
+function renderPadGlyphs(controller, force) {
   if (!desktop || typeof document === 'undefined' || !document.querySelectorAll) return;
+  lastPadController = controller || null;
   var adapter = controller && PAD_FACES[controller.adapterId] ? controller.adapterId : 'dualsense', swap = !!(controller && controller.swapConfirmBack);
   var faces = PAD_FACES[adapter], signature = adapter + ':' + swap;
-  if (signature === padSignature) return; padSignature = signature;
-  var names = { cross: '✕', circle: '○', triangle: '△' };
-  var map = { confirm: faces[swap ? 'east' : 'south'], back: faces[swap ? 'south' : 'east'], top: faces.north };
+  if (signature === padSignature && !force) return; padSignature = signature;
+  var names = { cross: '✕', circle: '○', triangle: '△', square: '□' };
+  var map = { confirm: faces[swap ? 'east' : 'south'], back: faces[swap ? 'south' : 'east'], top: faces.north, action1: faces.west }, labels = PAD_LABELS[adapter];
   Array.prototype.forEach.call(document.querySelectorAll('[data-pad]'), function (node) {
     var kind = node.getAttribute('data-pad');
     node.classList.add('pad-glyph');
     if (kind === 'dpad-h' || kind === 'dpad') { node.innerHTML = padDpadSvg(kind === 'dpad-h'); node.setAttribute('aria-label', 'Direcional'); return; }
-    var symbol = map[kind]; node.innerHTML = padFaceSvg(symbol); node.setAttribute('aria-label', names[symbol] || symbol);
+    if (labels[kind]) { node.classList.add('pad-pill'); node.textContent = labels[kind]; node.setAttribute('aria-label', labels[kind]); return; }
+    var symbol = map[kind]; if (!symbol) return; node.innerHTML = padFaceSvg(symbol); node.setAttribute('aria-label', names[symbol] || symbol);
   });
 }
 function deviceLabel(name) { return !name ? 'Volume' : name.indexOf('SAMSUNG') === 0 ? 'TV Samsung' : name.replace(/\s*\([^)]*\)\s*$/, ''); }
@@ -1165,7 +1228,7 @@ async function initialize() {
       try { localStorage.setItem('desktop-client', 'true'); } catch (__) { }
       if ($('pcHubSection')) $('pcHubSection').hidden = false;
       $('streamShortcut').hidden = true; $('streamSettings').hidden = true; if ($('advancedEntry')) $('advancedEntry').hidden = false;
-      document.documentElement.classList.add('controller-navigation', 'desktop-launcher'); prepareLauncherSounds(); renderPadGlyphs(null);
+      document.documentElement.classList.add('controller-navigation', 'desktop-launcher'); prepareLauncherSounds(); renderPadGlyphs(null); loadPcUi();
       history.replaceState(null, '', location.pathname); document.title = SPBrand.name + ' — PC';
       var back = button('Ocultar launcher', function () { return api('/api/launcher/hide', {}); }); back.id = 'returnGame'; $('dockActions').appendChild(back);
     } catch (error) { if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('desktop-setup-failed', error); }

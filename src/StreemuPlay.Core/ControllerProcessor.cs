@@ -63,6 +63,14 @@ public sealed class ControllerProcessor
             if ((reserved & PadButtons.East) != 0) buttons &= ~(options.SwapConfirmBack ? ControllerButtons.Confirm : ControllerButtons.Back);
             // Volume rápido só quando o botão superior não pertence a um atalho configurado.
             if ((state.RawButtons.Value & PadButtons.North) != 0 && (reserved & PadButtons.North) == 0) buttons |= ControllerButtons.Volume;
+            // Ações extras seguem a mesma regra do volume: botão que pertence a um atalho (ou ao clique do mouse) não vira ação da interface.
+            // A tela sempre tem um botão equivalente, então reservar um botão nunca impede de concluir uma tarefa.
+            var pad = state.RawButtons.Value;
+            void Extra(PadButtons physical, ControllerButtons action) { if ((pad & physical) != 0 && (reserved & physical) == 0) buttons |= action; }
+            Extra(PadButtons.West, ControllerButtons.Action1);
+            Extra(PadButtons.LeftShoulder, ControllerButtons.ShoulderLeft); Extra(PadButtons.RightShoulder, ControllerButtons.ShoulderRight);
+            Extra(PadButtons.LeftTrigger, ControllerButtons.TriggerLeft); Extra(PadButtons.RightTrigger, ControllerButtons.TriggerRight);
+            Extra(PadButtons.Start, ControllerButtons.Menu);
         }
         var keys = navigation.Update(state with { Buttons = buttons }, now, active).Select(k => new NavigationInput(k, navigation.Repeated.Contains(k))).ToArray();
         bool launch = state.RawButtons is PadButtons raw ? configuredLauncher.Update(raw, options.LauncherBinding, now) : launcherHold.Update(state.LauncherChord, now);
