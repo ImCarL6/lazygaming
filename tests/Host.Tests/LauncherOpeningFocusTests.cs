@@ -25,6 +25,11 @@ static class LauncherOpeningFocusTests
         var failed = new LauncherOpeningFocus(0, 10);
         for (int i = 0; i < 5; i++) Check(failed.Update(i * 500, false, 10, true) == LauncherFocusAction.Repair, "tentativa limitada");
         Check(failed.Update(2500, false, 10, true) == LauncherFocusAction.Fail && failed.Repairs == 5, "recusa persistente encerra tentativas");
+        var moved = new LauncherOpeningFocus(0, 10);
+        Check(LauncherOpeningFocus.StaysOpen(moved.Update(0, false, 11, false), true), "mouse mexido na abertura não esconde a primeira configuração");
+        Check(LauncherOpeningFocus.StaysOpen(failed.Update(2600 + 500, false, 10, true), true), "foco recusado não esconde a primeira configuração");
+        foreach (var action in Enum.GetValues<LauncherFocusAction>()) Check(!LauncherOpeningFocus.StaysOpen(action, false), "fora da primeira configuração a proteção do foco não muda");
+        Check(!LauncherOpeningFocus.StaysOpen(LauncherFocusAction.Repair, true) && !LauncherOpeningFocus.StaysOpen(LauncherFocusAction.Wait, true), "primeira configuração ainda tenta o foco");
         var unknown = new LauncherOpeningFocus(0, uint.MaxValue);
         unknown.Update(0, true, uint.MaxValue, true);
         Check(unknown.Update(200, true, uint.MaxValue, true) == LauncherFocusAction.Finish, "sem amostra confiável não observar/disputar foco depois da abertura");

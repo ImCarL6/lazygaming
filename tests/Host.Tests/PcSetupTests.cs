@@ -45,6 +45,23 @@ static class PcSetupTests
             Check(configured.SetupCompleted && configured.Controls.LegacyMicrophone,"configuração habilita recursos automáticos e grava destino");
             var shortcut = new ShortcutBinding(PadButtons.Select,"double-tap");
             Check(PcSetup.Complete(new(),new("one",Launcher:shortcut),[monitor],[]).Controls.Launcher == shortcut,"primeiro uso grava o atalho escolhido");
+            // DualSense com microfone: escolher só o botão do microfone mantém "segurar", que já era o gesto do mouse.
+            var micPad=PcSetup.Controller("dualsense",true,true);
+            var stored=new PcPreferences(Controller:new(Launcher:new(PadButtons.Select|PadButtons.Start)));
+            var offered=PcSetup.Effective(stored,micPad);
+            foreach(var gesture in new[]{"hold","double-tap"}) foreach(var mouseGesture in new[]{"hold","double-tap"}) {
+                var picked=new ShortcutBinding(PadButtons.Microphone,gesture);
+                var done=PcSetup.Complete(stored,new("one",Controller:offered with{Launcher=picked,Mouse=new(PadButtons.Microphone,mouseGesture,1500)}),[monitor],[]);
+                Check(done.SetupCompleted && done.Controls.Launcher==picked && done.Controls.MouseBinding.Buttons==PadButtons.Microphone && done.Controls.MouseBinding.Gesture!=gesture,"primeiro uso conclui com o atalho escolhido e o mouse no outro gesto");
+            }
+            Check(PcSetup.Complete(new(),new("one",Launcher:new(PadButtons.LeftStick|PadButtons.RightStick)),[monitor],[]).Controls.MouseBinding.Gesture=="double-tap","atalho igual ao padrão do mouse sem microfone também conclui");
+            var filled=PcSetup.Effective(new(Controller:new(Launcher:new(PadButtons.Microphone))),micPad);filled.Validate();
+            Check(filled.LauncherBinding is{Buttons:PadButtons.Microphone,Gesture:"hold"} && filled.MouseBinding.Gesture=="double-tap","padrão do mouse nunca repete o launcher salvo");
+            var mouseChosen=new ShortcutBinding(PadButtons.Select|PadButtons.Start);
+            var basic=PcSetup.Effective(new(Controller:new(Launcher:new(PadButtons.Microphone,"double-tap"),Mouse:mouseChosen)),PcSetup.Controller("dualsense"));basic.Validate();
+            Check(basic.Mouse==mouseChosen && basic.LauncherBinding.Gesture=="double-tap","substituto do launcher não muda o atalho de mouse escolhido");
+            bool strict=false;try{new ControllerOptions(Launcher:mouseChosen,Mouse:mouseChosen).Validate();}catch(InvalidOperationException){strict=true;}
+            Check(strict,"ajustes avançados continuam recusando atalhos iguais");
             bool refused=false;try{PcSetup.Complete(new(),new("missing"),[monitor],[]);}catch(InvalidOperationException){refused=true;}
             Check(refused,"primeiro uso recusa destino inválido");
             File.WriteAllText(Path.Combine(root,"pc-settings.json"),"{\"ControllerSource\":\"xinput\"}");

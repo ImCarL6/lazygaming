@@ -13,6 +13,9 @@ public sealed class LauncherOpeningFocus(long started, uint inputStamp)
     public bool Ready { get; private set; }
     public int Repairs => repairs;
     public bool InputChanged { get; private set; }
+    // Na primeira configuração, perder a disputa de foco encerra a conferência sem esconder a janela.
+    public static bool StaysOpen(LauncherFocusAction action, bool keepUnfocused) =>
+        keepUnfocused && action is (LauncherFocusAction.Cancel or LauncherFocusAction.Fail);
     public LauncherFocusAction Update(long now, bool focused, uint currentInput, bool relatedForeground)
     {
         Ready = false;

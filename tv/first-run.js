@@ -32,6 +32,12 @@
     var c = info.controller, f = family();
     renderPadGlyphs({ adapterId: c.connected ? c.kind : f === 'switch' ? 'switch-pro' : f === 'xbox' ? 'xinput' : 'dualsense', swapConfirmBack: !!options().swapConfirmBack });
   }
+  // Mesmo botão e gesto do launcher: o mouse usa o outro gesto (a mesma regra do host ao salvar).
+  function mouseBinding() {
+    var o = options(), m = o.mouse || o.mouseBinding;
+    if (!m || !binding || m.buttons !== binding.buttons || m.gesture !== binding.gesture) return m;
+    return Object.assign({}, m, { gesture: m.gesture === 'hold' ? 'double-tap' : 'hold' });
+  }
   function defaultBinding() { var o = options(); return Object.assign({}, o.launcher || o.launcherBinding || { buttons: 192, gesture: 'hold', holdMs: 1000 }); }
   function option(label, detail, selected, onPick, badge) {
     var b = el('button', 'fr-option'); b.type = 'button'; b.setAttribute('aria-pressed', selected ? 'true' : 'false');
@@ -123,7 +129,7 @@
       b.onclick = function () { choice.source = k[0]; renderController(); }; kinds.append(b);
     });
     Array.prototype.forEach.call(kinds.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.kind === choice.source)); });
-    var o = options(), mouse = o.mouse || o.mouseBinding;
+    var o = options(), mouse = mouseBinding();
     $('frMouse').hidden = !mouse || f === 'generic';
     if (!$('frMouse').hidden) {
       SPControllerArt.render($('frMouseArt'), { family: f, buttons: mouse.buttons, gesture: mouse.gesture, holdMs: mouse.holdMs });
@@ -352,7 +358,13 @@
   // Resolve true quando o primeiro uso terminou aqui (ou false se já estava configurado / indisponível).
   async function start(force) {
     if (!$('firstRun').hidden) return false;
-    try { info = await api('/api/hub/setup'); } catch (_) { return false; }
+    // Uma falha passageira logo na abertura não pode pular a primeira configuração.
+    info = null;
+    for (var attempt = 0; !info && attempt < 3; attempt++) {
+      if (attempt) await new Promise(function (resolve) { setTimeout(resolve, 700); });
+      try { info = await api('/api/hub/setup'); } catch (_) { }
+    }
+    if (!info) { info = {}; return false; }
     if (info && info.preferences && info.preferences.setupCompleted && !force && info.tvSetupResume) return openTv();
     if (!info || !info.preferences || (info.preferences.setupCompleted && !force)) return false;
     edited = false; library = null; step = 0; tvOnly = false; offer = info.samsungOffer || null;

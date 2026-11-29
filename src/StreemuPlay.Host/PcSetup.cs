@@ -11,6 +11,11 @@ public static class PcSetup
     public static ControllerOptions Defaults(ControllerDetection controller, string source = "auto") => controller is { Kind:"dualsense", Microphone:true }
         ? new(Launcher:new(PadButtons.Microphone,"double-tap"),Mouse:new(PadButtons.Microphone,"hold",1500))
         : new(SwapConfirmBack:source == "switch-pro" || source == "auto" && controller.Kind == "switch-pro");
+    // Mesmo botão e mesmo gesto nos dois atalhos: o do launcher fica como está e o do mouse passa para o outro gesto no mesmo botão.
+    public static ControllerOptions SeparateMouse(ControllerOptions options) => Collide(options)
+        ? options with { Mouse = OtherGesture(options.MouseBinding) } : options;
+    static bool Collide(ControllerOptions o) => o.LauncherBinding.Buttons == o.MouseBinding.Buttons && o.LauncherBinding.Gesture == o.MouseBinding.Gesture;
+    static ShortcutBinding OtherGesture(ShortcutBinding b) => b with { Gesture = b.Gesture == "hold" ? "double-tap" : "hold" };
     public static ControllerOptions Effective(PcPreferences preferences,ControllerDetection controller) {
         var defaults=Defaults(controller,preferences.ControllerSource);
         var options=preferences.Controller ?? defaults;
@@ -20,6 +25,9 @@ public static class PcSetup
             if((options.LauncherBinding.Buttons & PadButtons.Microphone)!=0)options=options with{Launcher=defaults.LauncherBinding};
             if((options.MouseBinding.Buttons & PadButtons.Microphone)!=0)options=options with{Mouse=defaults.MouseBinding};
         }
+        // Um padrão preenchido acima pode repetir o atalho salvo: quem muda é o padrão, nunca o que a pessoa escolheu.
+        if(Collide(options)) options = preferences.Controller?.Mouse is { } chosen && chosen == options.Mouse
+            ? options with{Launcher=OtherGesture(options.LauncherBinding)} : SeparateMouse(options);
         return options with{SwapConfirmBack=preferences.ConfirmBackOverride ?? defaults.SwapConfirmBack};
     }
     public static ControllerDetection Controller(string? adapter, bool touch = false, bool mic = false, string? brand = null) => adapter switch {
@@ -50,7 +58,8 @@ public static class PcSetup
             throw new InvalidOperationException("Escolha uma saída de áudio disponível.");
         var next = current with { DisplayPath=setup.DisplayPath, ControllerSource=setup.ControllerSource, AudioDeviceId=setup.AudioDeviceId, SetupCompleted=true,
             ConfirmBackOverride=setup.ControllerSource==current.ControllerSource?current.ConfirmBackOverride:null,
-            Controller = setup.Controller ?? current.Controls with { Launcher = setup.Launcher ?? current.Controls.Launcher } };
+            // O primeiro uso só escolhe o atalho do launcher (o do mouse é mostrado, não editado): repetir o do mouse não pode impedir de concluir.
+            Controller = SeparateMouse(setup.Controller ?? current.Controls with { Launcher = setup.Launcher ?? current.Controls.Launcher }) };
         next.Validate(); return next;
     }
 }

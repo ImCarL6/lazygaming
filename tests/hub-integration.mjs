@@ -80,6 +80,11 @@ try{
  assert.equal((await hub('/api/hub/setup',{displayPath:'test-display',controllerSource:'auto',audioDeviceId:'keep',onlyGameDisplay:true,launcher:{buttons:64,gesture:'double-tap',holdMs:1000}})).response.status,200);
  assert.equal((await hub('/api/hub/setup')).value.preferences.setupCompleted,true);
  assert.equal((await hub('/api/hub/setup')).value.preferences.controller.launcher.gesture,'double-tap');
+ const same={buttons:4096,gesture:'hold',holdMs:1500};
+ assert.equal((await hub('/api/hub/setup',{displayPath:'test-display',controllerSource:'auto',audioDeviceId:'keep',onlyGameDisplay:true,controller:{launcher:same,mouse:same}})).response.status,200);
+ const separated=(await hub('/api/hub/setup')).value.preferences.controller;
+ assert.deepEqual(separated.launcher,same); assert.equal(separated.mouse.buttons,4096); assert.equal(separated.mouse.gesture,'double-tap');
+ assert.equal((await hub('/api/hub/setup',{displayPath:'test-display',controllerSource:'auto',audioDeviceId:'keep',onlyGameDisplay:true,launcher:{buttons:64,gesture:'double-tap',holdMs:1000}})).response.status,200);
  assert.equal((await hub('/api/hub/samsung-hint/dismiss',{})).response.status,200);
  const setup=(await hub('/api/hub/pc-settings')).value;
  assert.equal((await hub('/api/hub/pc-settings',{...setup.preferences,controllerSource:'invalid'})).response.status,409);

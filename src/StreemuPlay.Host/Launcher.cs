@@ -110,10 +110,12 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
             } while (await RecoverSession(from));
         } catch (Exception e) when (e is InvalidOperationException or TimeoutException or OperationCanceledException) { }
     }
-    public async Task Toggle()
+    // keepUnfocused: na primeira configuração a janela continua aberta mesmo sem foco (mouse mexido ou Windows recusando o foco
+    // logo depois da instalação); um clique nela basta. Fora disso, sem foco ela se esconde para não cobrir o jogo.
+    public async Task Toggle(bool keepUnfocused = false)
     {
         if (!await toggleGate.WaitAsync(0)) return;
-        try { await ToggleCore(); } finally { toggleGate.Release(); }
+        try { await ToggleCore(keepUnfocused); } finally { toggleGate.Release(); }
     }
     bool OwnsProcess(int pid)
     {
@@ -157,7 +159,7 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
 
         return candidates.Where(c => ownedPids.Contains(c.Pid)).Select(c => c.Handle).ToList();
     }
-    async Task ToggleCore()
+    async Task ToggleCore(bool keepUnfocused)
     {
 
         if (Visible) { await HideCore(); return; }
@@ -165,7 +167,7 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
         if (window != 0 && IsWindow(window)) {
             // Janela que ficou sem sessão (ex.: reaberta com a página sem token): tenta de novo ao mostrar.
             if (native != null && !SessionEstablished) { lock (gate) recoveries.Clear(); Watch(native); }
-            await Present(); return;
+            await Present(keepUnfocused); return;
         }
         // Limpa somente janelas antigas do perfil próprio; nenhuma janela do navegador pessoal.
         foreach (var stale in OwnedWindows()) PostMessage(stale, 0x10, 0, 0);
@@ -175,7 +177,7 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
             native?.Dispose();
             var opened = native = new NativeDesktop(directory, new Uri($"http://127.0.0.1:{port}"), gameWindow ?? (() => 0));
             opened.SessionLost = () => { _ = Task.Run(() => RecoverSession(opened, true)); };
-            try { window = await opened.Open($"http://127.0.0.1:{port}/#desktop={token}"); Watch(opened); await Present(); return; }
+            try { window = await opened.Open($"http://127.0.0.1:{port}/#desktop={token}"); Watch(opened); await Present(keepUnfocused); return; }
             catch { opened.Dispose(); native = null; window = 0; throw; }
         }
         var edge = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft", "Edge", "Application", "msedge.exe");
@@ -193,12 +195,12 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
         {
             await Task.Delay(100);
             window = OwnedWindows().FirstOrDefault(IsWindowVisible);
-            if (window != 0 && IsWindow(window)) { await Present(); return; }
+            if (window != 0 && IsWindow(window)) { await Present(keepUnfocused); return; }
 
         }
         throw new InvalidOperationException("A janela do launcher ainda não ficou disponível.");
     }
-    async Task Present()
+    async Task Present(bool keepUnfocused)
     {
         openingWatch?.Cancel();
         var watch = openingWatch = new CancellationTokenSource();
@@ -231,10 +233,14 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
             var guard = new LauncherOpeningFocus(Environment.TickCount64, WindowFocus.InputStamp());
             while (true) {
                 var action = await CheckOpeningFocus(guard, previousPid, watch.Token);
+                if (LauncherOpeningFocus.StaysOpen(action, keepUnfocused)) {
+                    if (!Focused) RuntimeDiagnostics.Report("launcher", "setup-open-unfocused", detail: new { phase = action.ToString(), inputChanged = guard.InputChanged });
+                    return;
+                }
                 if (action == LauncherFocusAction.Cancel) { if (!Focused) await HideUnfocused(); return; }
                 if (action == LauncherFocusAction.Fail) break;
                 if (guard.Ready || action == LauncherFocusAction.Finish) {
-                    _ = WatchOpeningFocus(guard, previousPid, watch.Token);
+                    if (!keepUnfocused) _ = WatchOpeningFocus(guard, previousPid, watch.Token);
                     return;
                 }
                 await Task.Delay(50);

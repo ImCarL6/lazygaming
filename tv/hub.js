@@ -239,7 +239,10 @@ function updateShortcut(prefix) {
 }
 // Cartão somente leitura do mouse no primeiro uso (padrão do controle detectado).
 function renderSetupMouse() {
-  const options = setupMouseOptions, binding = options && (options.mouse || options.mouseBinding), family = artFamily();
+  const options = setupMouseOptions, family = artFamily(), chosen = bindings.has('setupLauncherShortcut') && shortcutValue('setupLauncherShortcut');
+  let binding = options && (options.mouse || options.mouseBinding);
+  // Mesmo botão e gesto do launcher: o mouse usa o outro gesto (a mesma regra do host ao salvar).
+  if (binding && chosen && binding.buttons === chosen.buttons && binding.gesture === chosen.gesture) binding = { ...binding, gesture: binding.gesture === 'hold' ? 'double-tap' : 'hold' };
   $('setupMouseCard').hidden = !binding || family === 'generic';
   if ($('setupMouseCard').hidden) return;
   sentenceInto($('setupMouseSentence'), binding, 'mouse');

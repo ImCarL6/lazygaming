@@ -533,7 +533,7 @@ async Task OpenConfiguredLauncher() {
         }
         return;
     }
-    await desktop.Toggle();
+    await desktop.Toggle(keepUnfocused: !pcPreferences.Current.SetupCompleted && !environment.Active);
 }
 using var tray = test ? null : new PcTray(() => pcPreferences.Current.Enabled, SetActivity,
     async () => { RequireActivity(); await OpenConfiguredLauncher(); }, OpenHub, QuitHelper);
@@ -978,7 +978,7 @@ if (!test && !args.Contains("--skip-tv-auto-install")) _ = Task.Run(async () => 
     }
 });
 if (!test && args.Contains("--hub")) app.Lifetime.ApplicationStarted.Register(OpenHub);
-else if (!test && !pcPreferences.Current.SetupCompleted) app.Lifetime.ApplicationStarted.Register(() => { _ = Task.Run(async () => { try { await OpenConfiguredLauncher(); } catch { OpenHub(); } }); });
+else if (!test && !pcPreferences.Current.SetupCompleted) app.Lifetime.ApplicationStarted.Register(() => { _ = Task.Run(async () => { try { await OpenConfiguredLauncher(); } catch (Exception e) { RuntimeDiagnostics.Report("launcher", "first-run-open-failed", e); OpenHub(); } }); });
 else if (args.Contains("--launcher")) app.Lifetime.ApplicationStarted.Register(() => { _ = Task.Run(async () => { try { await OpenConfiguredLauncher(); } catch { feedback?.NotifyMessage("Não foi possível abrir o launcher. Abra a Central pelo ícone do " + Brand.Name + "."); } }); });
 app.Lifetime.ApplicationStopping.Register(desktop.Close);
 app.Lifetime.ApplicationStopped.Register(() => (platform as IDisposable)?.Dispose());
