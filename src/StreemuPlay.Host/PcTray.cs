@@ -45,9 +45,15 @@ public sealed class PcTray : IDisposable
                 icon.Text = running ? Brand.Name + " · Ativo" : Brand.Name + " · Pausado";
             }
             using var timer = new System.Windows.Forms.Timer { Interval = 1000 };
+            // Uma falha passageira (ícone ocupado, Explorer reiniciando) não pode congelar o estado da bandeja: tenta de novo a cada segundo.
+            // Só desiste depois de falhas seguidas (janela já destruída), registrando a primeira.
+            int failures = 0;
             timer.Tick += (_,_) => {
-                try { Refresh(); }
-                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or System.Runtime.InteropServices.ExternalException) { timer.Stop(); }
+                try { Refresh(); failures = 0; }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or System.Runtime.InteropServices.ExternalException) {
+                    if (++failures == 1) RuntimeDiagnostics.Report("tray", "refresh-failed", e);
+                    if (failures >= 30) timer.Stop();
+                }
             }; timer.Start(); Refresh();
             icon.Visible = !disposed;
             try { if (!disposed) System.Windows.Forms.Application.Run(context); }

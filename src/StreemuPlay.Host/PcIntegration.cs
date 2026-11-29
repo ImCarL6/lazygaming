@@ -74,14 +74,18 @@ public sealed class SteamGuideGuard(Func<string> steamPath)
     void ApplySteamSetting() {
         if (Process.GetProcessesByName("steam").Length > 0) { ConfigNote ??= "Será aplicado ao Steam quando ele estiver fechado; até lá, o Big Picture é fechado automaticamente."; return; }
         var userdata = Path.Combine(steamPath(), "userdata"); if (!Directory.Exists(userdata)) { ConfigNote = null; return; }
-        int changed = 0;
+        int changed = 0, skipped = 0;
         foreach (var file in Directory.EnumerateDirectories(userdata).Select(d => Path.Combine(d, "config", "localconfig.vdf")).Where(File.Exists)) {
-            var text = File.ReadAllText(file);
-            var next = DisableGuide(text);
-            if (next == text) continue;
-            var backup = file + ".streemuplay.bak"; if (!File.Exists(backup) && !File.Exists(file + LegacyNames.SteamBackupSuffix)) File.Copy(file, backup);
-            File.WriteAllText(file, next, new UTF8Encoding(false)); changed++;
+            // Arquivo da conta é do Steam: troca inteira e de uma vez (nunca pela metade), e uma conta em uso não impede as outras.
+            try {
+                var text = File.ReadAllText(file);
+                var next = DisableGuide(text);
+                if (next == text) continue;
+                var backup = file + ".streemuplay.bak"; if (!File.Exists(backup) && !File.Exists(file + LegacyNames.SteamBackupSuffix)) File.Copy(file, backup);
+                DurableJson.ReplaceText(file, next, new UTF8Encoding(false)); changed++;
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { skipped++; RuntimeDiagnostics.Report("steam", "guide-config-failed", e); }
         }
+        if (skipped > 0) { ConfigNote = "Configuração do Steam indisponível no momento."; return; }
         ConfigNote = "Opção do Steam aplicada" + (changed > 0 ? " agora." : ".");
     }
     public static string DisableGuide(string vdf) {

@@ -7,15 +7,26 @@ public sealed class DisplayPreferenceStore(string directory)
 {
     readonly string file = Path.Combine(directory, "display-profile.json");
     public bool Load() => Read(file) ?? Read(file + ".bak") ?? true;
+    // Nulo = sem valor aproveitável. Ausente, em uso (insiste um pouco) e corrompido são tratados à parte:
+    // só o corrompido é guardado de lado, para a escolha antiga não se perder quando Save trocar o arquivo.
     static bool? Read(string path)
     {
-        try {
-            using var json = JsonDocument.Parse(File.ReadAllText(path));
-            return json.RootElement.ValueKind == JsonValueKind.Object &&
-                json.RootElement.TryGetProperty("MonitorsEnabled", out var enabled) &&
-                enabled.ValueKind is JsonValueKind.True or JsonValueKind.False ? enabled.GetBoolean() : null;
+        string text;
+        try { text = DurableJson.ReadText(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            if (!DurableJson.Missing(e)) RuntimeDiagnostics.Report("display-preference", "read-blocked", e);
+            return null;
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
+        try {
+            using var json = JsonDocument.Parse(text);
+            if (json.RootElement.ValueKind == JsonValueKind.Object &&
+                json.RootElement.TryGetProperty("MonitorsEnabled", out var enabled) &&
+                enabled.ValueKind is JsonValueKind.True or JsonValueKind.False) return enabled.GetBoolean();
+        }
+        catch (JsonException) { }
+        try { DurableJson.SetAside(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("display-preference", "copy-failed", e); }
+        return null;
     }
     public void Save(bool enabled)
     {
@@ -27,7 +38,7 @@ public sealed class DisplayPreferenceStore(string directory)
     }
 }
 
-internal static class DurableJson
+public static class DurableJson
 {
     public static void Write<T>(string file, T value, JsonSerializerOptions? options = null)
     {
@@ -58,6 +69,16 @@ internal static class DurableJson
             else File.Move(temporary, file);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+    // Como WriteText, mas em pasta que não aceita arquivo novo (permissão) grava o próprio arquivo, que o usuário já podia alterar.
+    // Arquivo em uso por outro programa continua sendo erro: nada é gravado pela metade.
+    public static void ReplaceText(string file, string text, System.Text.Encoding encoding)
+    {
+        try { WriteText(file, text, encoding); }
+        catch (UnauthorizedAccessException) when (File.Exists(file)) {
+            using var stream = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough);
+            stream.Write(encoding.GetPreamble()); stream.Write(encoding.GetBytes(text)); stream.Flush(flushToDisk: true);
+        }
     }
     // Arquivo sumiu (nunca existiu, pasta apagada) não é o mesmo que arquivo em uso ou sem permissão.
     public static bool Missing(Exception e) => e is FileNotFoundException or DirectoryNotFoundException;

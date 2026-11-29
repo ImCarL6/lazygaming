@@ -66,7 +66,9 @@ public sealed class NativeDesktop(string directory, Uri origin, Func<nint> gameW
                     if (!active) surface.Clear(); else dimensions = surface.Dimensions;
                     if (live == active) return;
                     live = active;
-                    web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "background", active }));
+                    // O navegador pode estar fechando ou ter caído: avisar a página nunca derruba a thread da interface.
+                    try { web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "background", active })); }
+                    catch (Exception e) when (e is InvalidOperationException or COMException or ObjectDisposedException) { RuntimeDiagnostics.Report("launcher", "background-notify-failed", e); }
                 }
                 // Escala independente do display: área lógica de ~1080 de altura (limitada pela largura)
                 // em 1080p, 1440p, 4K e ultrawide, qualquer DPI do Windows; recalcula ao mover/redimensionar.
@@ -103,6 +105,25 @@ public sealed class NativeDesktop(string directory, Uri origin, Func<nint> gameW
                         core.Settings.AreHostObjectsAllowed = false;
                         core.Settings.IsStatusBarEnabled = false;
                         core.Settings.IsZoomControlEnabled = false;
+                        // Página que caiu: a superfície do jogo é solta e a sessão é reaberta pelo host (token novo).
+                        // Navegador que caiu não aceita mais navegar, e página que cai sem parar não pode recarregar para sempre:
+                        // nesses casos a janela fecha e o próximo atalho cria outra do zero.
+                        // Sem resposta por um tempo não é queda: o navegador costuma se recuperar sozinho; só fica registrado.
+                        var crashes = new Queue<long>();
+                        core.ProcessFailed += (_, e) => {
+                            RuntimeDiagnostics.Report("launcher", "webview-process-failed", detail: new { kind = e.ProcessFailedKind.ToString(), reason = e.Reason.ToString(), exit = e.ExitCode });
+                            if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)) return;
+                            live = false; try { surface.Clear(); } catch (Exception clear) { RuntimeDiagnostics.Report("launcher", "background-failed", clear); }
+                            long now = Environment.TickCount64; crashes.Enqueue(now);
+                            while (now - crashes.Peek() > 120_000) crashes.Dequeue();
+                            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited || crashes.Count > DesktopLauncher.MaxSessionRecoveries) {
+                                ready.TrySetException(new InvalidOperationException("O painel do PC parou. Abra de novo."));
+                                // Fora do evento: o controle não pode ser descartado enquanto avisa a queda.
+                                try { window.BeginInvoke(window.Close); } catch (InvalidOperationException) { }
+                                return;
+                            }
+                            try { SessionLost?.Invoke(); } catch (Exception lost) when (lost is InvalidOperationException or ObjectDisposedException) { }
+                        };
                         core.NewWindowRequested += (_, e) => e.Handled = true;
                         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
                         core.NavigationStarting += (_, e) => { if (!SameOrigin(e.Uri, origin)) e.Cancel = true; };

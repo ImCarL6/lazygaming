@@ -18,9 +18,29 @@ public sealed class TouchpadMouse(Func<bool> sessionActive, Action<bool>? feedba
     public object Status => new { enabled = Enabled, connected, touchAvailable, adapterId, swapConfirmBack = preferences != null && SafeSwap(), released = Released, navigationArmed = processor.NavigationArmed, panelEligible = navigationActive?.Invoke() == true, reportBytes, reportId,
         reportAgeMs = lastReport == 0 ? (long?)null : Environment.TickCount64 - Interlocked.Read(ref lastReport), issue };
     // Nunca deixar o botão esquerdo preso: soltar antes de descartar o estado do controle.
-    void ResetProcessor(long now) { if (processor.Dragging) try { mouseOutput.Send(new("left-up")); } catch { } processor.Reset(now); }
+    // Se o "soltar" falhar, o pedido fica guardado e é refeito a cada novo relatório ou reinício, em vez de se perder junto com o estado.
+    volatile bool releasePending;
+    void ReleaseButton() {
+        try { mouseOutput.Send(new("left-up")); releasePending = false; }
+        catch (Exception e) { releasePending = true; try { diagnostic?.Invoke("mouse-release-failed", e); } catch { } }
+    }
+    void ResetProcessor(long now) { if (processor.Dragging || releasePending) ReleaseButton(); processor.Reset(now); }
+    void Send(MouseAction action) {
+        try { mouseOutput.Send(action); if (action.Kind == "left-up") releasePending = false; }
+        catch (Exception e) {
+            // Falha do emissor de mouse não é falha do controle: o resto do relatório e a leitura continuam.
+            if (action.Kind == "left-up") releasePending = true;
+            try { diagnostic?.Invoke("mouse-output-failed", e); } catch { }
+        }
+    }
     bool SafeSwap() { try { return PcSetup.Effective(preferences!(), Detection).SwapConfirmBack; } catch { return false; } }
+    // Ao encerrar (cancelamento, desligar, sair do loop) o botão nunca fica preso.
     public async Task Run(CancellationToken cancellation)
+    {
+        try { await RunLoop(cancellation); }
+        finally { connected = false; touchAvailable = false; ResetProcessor(Environment.TickCount64); }
+    }
+    async Task RunLoop(CancellationToken cancellation)
     {
         while (!cancellation.IsCancellationRequested)
         {
@@ -71,7 +91,8 @@ public sealed class TouchpadMouse(Func<bool> sessionActive, Action<bool>? feedba
                         var result = processor.Process(state, now, sessionActive(), navigationActive?.Invoke() == true,
                             preferences is null ? null : PcSetup.Effective(preferences(),Detection));
                         foreach (var key in result.Navigation) navigationKey?.Invoke(key.Key, key.Repeat);
-                        foreach (var action in result.Mouse) mouseOutput.Send(action);
+                        if (releasePending && !processor.Dragging) ReleaseButton();
+                        foreach (var action in result.Mouse) Send(action);
                         if (result.ToggleLauncher) { try { launcher?.Invoke(); } catch { } }
                         if (result.MouseModeChanged is bool enabled) { try { feedback?.Invoke(enabled); } catch { } }
                     }

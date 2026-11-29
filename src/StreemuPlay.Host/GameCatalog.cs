@@ -31,7 +31,9 @@ public sealed class GameCatalog
     string PathFor(string id, string suffix) => Path.Combine(root, id + suffix);
     static string? Str(JsonElement e, string key) => e.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
     static JsonElement[] Array(JsonElement e, string key) => e.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.Array ? p.EnumerateArray().ToArray() : [];
-    static bool Failure(Exception e) => e is HttpRequestException or IOException or JsonException or OperationCanceledException or ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException;
+    static bool Failure(Exception e) => e is HttpRequestException or IOException or UnauthorizedAccessException or JsonException or OperationCanceledException or ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException;
+    // Cache é descartável: arquivo em uso ou sem permissão nunca derruba a busca nem a ficha.
+    static void Remove(string path) { try { File.Delete(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
     static string Clean(string? text, int max = 2000) => WebUtility.HtmlDecode(Regex.Replace(text ?? "", "<[^>]+>", " ")).Trim() is var s ? s[..Math.Min(s.Length, max)] : "";
     // Only remove catalog disambiguation suffixes. Keep meaningful edition names such as "3D", "HD" and "Remastered".
     public static string BaseTitle(string title) => Regex.Replace(title, @"\s*\((?:(?:19|20)\d{2})(?:\s+(?:video game|jogo eletr[oô]nico|remake))?\)\s*$", "", RegexOptions.IgnoreCase);
@@ -56,13 +58,14 @@ public sealed class GameCatalog
     {
         if (!ValidId(id)) throw new InvalidOperationException("Escolha um jogo na lista de resultados.");
         try { return JsonSerializer.Deserialize<Saved>(File.ReadAllText(PathFor(id, ".json")), JsonOptions); }
-        catch (Exception e) when (e is IOException or JsonException) { return null; }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
     void Save(Saved item) {
         var previous = Read(item.Entry.Id);
         if (previous != null) foreach (var kind in new[] { "cover", "backdrop" })
-            if ((kind == "cover" ? previous.CoverUrl != item.CoverUrl : previous.BackdropUrl != item.BackdropUrl)) File.Delete(PathFor(item.Entry.Id, "-" + kind + ".jpg"));
-        Write(PathFor(item.Entry.Id, ".json"), item);
+            if ((kind == "cover" ? previous.CoverUrl != item.CoverUrl : previous.BackdropUrl != item.BackdropUrl)) Remove(PathFor(item.Entry.Id, "-" + kind + ".jpg"));
+        try { Write(PathFor(item.Entry.Id, ".json"), item); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("catalog", "cache-write-failed", e); }
     }
     public async Task<CatalogResults> Search(string query, CancellationToken cancellation = default)
     {
@@ -71,7 +74,7 @@ public sealed class GameCatalog
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation); deadline.CancelAfter(TimeSpan.FromSeconds(23)); var ct = deadline.Token;
         var key = "search-v2-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(query.ToUpperInvariant())));
         SearchCache? cached = null;
-        try { cached = JsonSerializer.Deserialize<SearchCache>(File.ReadAllText(PathFor(key, ".json")), JsonOptions); } catch (Exception e) when (e is IOException or JsonException) { }
+        try { cached = JsonSerializer.Deserialize<SearchCache>(File.ReadAllText(PathFor(key, ".json")), JsonOptions); } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
         cancellation.ThrowIfCancellationRequested();
         if (cached != null && DateTime.UtcNow - cached.At < TimeSpan.FromHours(6) && cached.Results.Matches.All(m => Read(m.Id) != null))
             return cached.Results with { Cached = true, Matches = cached.Results.Matches.Select(m => Read(m.Id)!.Entry).ToArray() };
@@ -98,18 +101,24 @@ public sealed class GameCatalog
             if (warnings.Length > 0 && cached != null) matches = matches.Concat(cached.Results.Matches).DistinctBy(e => e.Id).Take(18).ToArray();
             var results = new CatalogResults(matches, warnings, warnings.Length > 0 && cached != null);
             // Do not cache outages or empty misses; a retry can recover immediately.
-            if (warnings.Length == 0 && matches.Length > 0) { Write(PathFor(key, ".json"), new SearchCache(DateTime.UtcNow, results)); TrimCache(); }
+            if (warnings.Length == 0 && matches.Length > 0) {
+                try { Write(PathFor(key, ".json"), new SearchCache(DateTime.UtcNow, results)); TrimCache(); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("catalog", "cache-write-failed", e); }
+            }
             return results;
         } finally { gate.Release(); }
     }
     void TrimCache()
     {
         // Flat, private cache only; never touch registrations, library artwork or game files.
-        foreach (var file in new DirectoryInfo(root).EnumerateFiles("search-*.json*").OrderByDescending(f => f.LastWriteTimeUtc).Skip(160)) file.Delete();
-        foreach (var file in new DirectoryInfo(root).EnumerateFiles("*.json").Where(f => ValidId(Path.GetFileNameWithoutExtension(f.Name))).OrderByDescending(f => f.LastWriteTimeUtc).Skip(300)) {
-            var id = Path.GetFileNameWithoutExtension(file.Name);
-            foreach (var suffix in new[] { ".json", ".json.bak", "-cover.jpg", "-backdrop.jpg" }) File.Delete(PathFor(id, suffix));
-        }
+        // Um arquivo em uso por outro programa fica para a próxima limpeza; o resto segue.
+        try {
+            foreach (var file in new DirectoryInfo(root).EnumerateFiles("search-*.json*").OrderByDescending(f => f.LastWriteTimeUtc).Skip(160)) Remove(file.FullName);
+            foreach (var file in new DirectoryInfo(root).EnumerateFiles("*.json").Where(f => ValidId(Path.GetFileNameWithoutExtension(f.Name))).OrderByDescending(f => f.LastWriteTimeUtc).Skip(300)) {
+                var id = Path.GetFileNameWithoutExtension(file.Name);
+                foreach (var suffix in new[] { ".json", ".json.bak", "-cover.jpg", "-backdrop.jpg" }) Remove(PathFor(id, suffix));
+            }
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
     async Task<Saved[]> SteamSearch(string query, CancellationToken ct)
     {

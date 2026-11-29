@@ -20,12 +20,16 @@ public sealed class WallpaperOverrides(string directory)
 {
     readonly object gate = new();
     string FilePath => Path.Combine(directory, "library", "wallpapers", "choices.json");
-    static Dictionary<string, WallpaperSelection> Load(string path) {
-        try { return LibraryJson.Read(path, () => new Dictionary<string, WallpaperSelection>()); }
-        catch (Exception e) when (e is IOException or JsonException) { return []; }
+    // Arquivo em uso ou sem permissão não vira "sem escolhas" para sempre: a leitura é refeita até funcionar.
+    // Corrompido também vale vazio na tela, mas o arquivo só é trocado depois de uma cópia de lado (WriteProtected).
+    bool loaded;
+    Dictionary<string, WallpaperSelection> entries = [];
+    void Load() {
+        try { entries = LibraryJson.Read(FilePath, () => new Dictionary<string, WallpaperSelection>()); loaded = true; }
+        catch (JsonException) { entries = []; loaded = true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("wallpapers", "choices-unreadable", e); }
     }
-    Dictionary<string, WallpaperSelection> entries = Load(Path.Combine(directory, "library", "wallpapers", "choices.json"));
-    public WallpaperSelection? For(string gameId) { lock (gate) return entries.GetValueOrDefault(gameId); }
+    public WallpaperSelection? For(string gameId) { lock (gate) { if (!loaded) Load(); return entries.GetValueOrDefault(gameId); } }
     public string? Image(string gameId) {
         var item = For(gameId);
         if (item == null) return null;
@@ -36,9 +40,12 @@ public sealed class WallpaperOverrides(string directory)
         if (!Regex.IsMatch(gameId, "^[a-zA-Z0-9-]{1,80}$")) throw new InvalidOperationException("Jogo inválido.");
         lock (gate) {
             using var held = new LibraryFileLock(FilePath);
-            var next = LibraryJson.Read(FilePath, () => new Dictionary<string, WallpaperSelection>());
+            // Bloqueado sobe como erro (nada é sobrescrito); corrompido começa vazio e Write guarda uma cópia do arquivo ruim.
+            Dictionary<string, WallpaperSelection> next;
+            try { next = LibraryJson.Read(FilePath, () => new Dictionary<string, WallpaperSelection>()); }
+            catch (JsonException) { next = []; }
             if (selection == null) next.Remove(gameId); else next[gameId] = selection;
-            LibraryJson.Write(FilePath, next); entries = next;
+            LibraryJson.WriteProtected(FilePath, next); entries = next; loaded = true;
         }
     }
 }
@@ -61,7 +68,7 @@ public sealed class WallpaperCatalog
     static int Num(JsonElement e, string key) => e.TryGetProperty(key, out var p) && p.TryGetInt32(out var n) ? n : 0;
     static JsonElement[] Items(JsonElement e, string key) => e.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.Array ? p.EnumerateArray().ToArray() : [];
     static string Clean(string? text) { var s = WebUtility.HtmlDecode(Regex.Replace(text ?? "", "<[^>]+>", " ")).Trim(); return s[..Math.Min(s.Length, 300)]; }
-    static bool Failure(Exception e) => e is HttpRequestException or IOException or JsonException or ArgumentException or InvalidOperationException or KeyNotFoundException or OperationCanceledException or System.Runtime.InteropServices.ExternalException;
+    static bool Failure(Exception e) => e is HttpRequestException or IOException or JsonException or ArgumentException or InvalidOperationException or KeyNotFoundException or OperationCanceledException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException;
     public static bool AllowedImage(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" && u.Port == 443 && u.UserInfo == "" &&
         (u.Host is "w.wallhaven.cc" or "th.wallhaven.cc" or "upload.wikimedia.org" || u.Host == "steamstatic.com" || u.Host.EndsWith(".steamstatic.com", StringComparison.Ordinal));
     public static bool Landscape(int width, int height) => width >= 1920 && height >= 1080 && width >= height * 1.3 && width <= height * 3.6 && (long)width * height <= 50_000_000;
@@ -73,7 +80,7 @@ public sealed class WallpaperCatalog
         try {
             var saved = LibraryJson.Read<Saved?>(Cache(id, ".json"), () => null);
             return saved?.Image != null && saved.Image.Id == id && AllowedImage(saved.FullUrl) && AllowedImage(saved.ThumbnailUrl) ? saved : null;
-        } catch (Exception e) when (e is IOException or JsonException) { return null; }
+        } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
     Saved Entry(string title, string source, int width, int height, string full, string thumb, string page, string? artist = null, string? license = null) =>
         new(new("wp-" + Key(full), Clean(title), source, width, height, page, artist, license), full, thumb);
@@ -98,7 +105,7 @@ public sealed class WallpaperCatalog
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation); deadline.CancelAfter(TimeSpan.FromSeconds(24)); var ct = deadline.Token;
         var cache = Cache("search-" + Key(query.ToUpperInvariant() + "|" + steamId + "|" + page), ".json");
         Cached? cached = null;
-        try { cached = LibraryJson.Read<Cached?>(cache, () => null); } catch (Exception e) when (e is IOException or JsonException) { }
+        try { cached = LibraryJson.Read<Cached?>(cache, () => null); } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
         cancellation.ThrowIfCancellationRequested();
         if (cached != null && DateTime.UtcNow - cached.At < TimeSpan.FromHours(6) && cached.Results.Images.All(i => Read(i.Id) != null)) return cached.Results with { Cached = true };
         async Task<(Saved[] Entries, bool More, string? Warning)> Provider(Func<Task<(Saved[], bool)>> load, string name) {

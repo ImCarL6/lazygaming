@@ -22,10 +22,24 @@ public static class LibraryJson
     public static T Read<T>(string path, Func<T> empty) {
         if (!File.Exists(path) && !File.Exists(path + ".bak")) return empty();
         try { return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options) ?? throw new JsonException(); }
-        catch (Exception e) when (e is IOException or JsonException) {
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) {
             if (!File.Exists(path + ".bak")) throw;
             return JsonSerializer.Deserialize<T>(File.ReadAllText(path + ".bak"), Options) ?? throw new JsonException();
         }
+    }
+    // Para arquivos do usuário (escolhas, cadastro). O que existe e não serve como T (JSON quebrado ou formato errado) ganha uma cópia
+    // de lado antes da troca. Em uso, ou se a cópia falhar, o erro sobe e nada é gravado. Caches e estados internos usam Write.
+    public static void WriteProtected<T>(string path, T value, JsonSerializerOptions? options = null) {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string? text = null;
+        try { text = DurableJson.ReadText(path); } catch (Exception e) when (DurableJson.Missing(e)) { }
+        if (text != null) {
+            bool usable;
+            try { usable = JsonSerializer.Deserialize<T>(text, options ?? Options) != null; }
+            catch (Exception e) when (e is JsonException or NotSupportedException) { usable = false; }
+            if (!usable) DurableJson.SetAside(path);
+        }
+        Write(path, value, options);
     }
     public static void Write<T>(string path, T value, JsonSerializerOptions? options = null) {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -48,8 +62,24 @@ public record LibraryPreferences(LibraryFolder[] Folders, bool Steam = true, boo
 public sealed class LibrarySettings(string directory)
 {
     string FilePath => Path.Combine(directory, "library", "settings.json");
-    public LibraryPreferences Read() => LibraryJson.Read(FilePath, () => new LibraryPreferences(
-        Directory.Exists(@"C:\Joguetes") ? [new(@"C:\Joguetes")] : []));
+    LibraryPreferences? lastGood;
+    // A tela pode ter recebido o padrão no lugar das pastas reais: salvar aquilo apagaria a escolha de verdade.
+    volatile bool servedDefaults;
+    static LibraryPreferences Defaults() => new(Directory.Exists(@"C:\Joguetes") ? [new(@"C:\Joguetes")] : []);
+    // Arquivo ilegível ou em uso não derruba a tela nem a busca: vale o último valor lido (ou o padrão) até voltar ao normal.
+    public LibraryPreferences Read() {
+        try {
+            var value = LibraryJson.Read(FilePath, Defaults);
+            return lastGood = value.Folders == null ? value with { Folders = [] } : value;
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) {
+            RuntimeDiagnostics.Report("library", "settings-unreadable", e);
+            if (lastGood is { } known) return known;
+            // Corrompido sem reserva não tem escolha a esperar: Save guarda a cópia e grava. Em uso, a escolha real ainda está lá.
+            if (e is not JsonException) servedDefaults = true;
+            return Defaults();
+        }
+    }
     public void Save(LibraryPreferences preferences) {
         if (preferences.Folders == null || preferences.Folders.Length > 32 || preferences.IntervalMinutes is not (1 or 5 or 15 or 30)
             || (preferences.Excluded?.Length ?? 0) > 1000) throw new InvalidOperationException("Configuração de busca inválida.");
@@ -61,6 +91,15 @@ public sealed class LibrarySettings(string directory)
             return f with { Path = full };
         }).DistinctBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToArray();
         using var held = new LibraryFileLock(FilePath);
-        LibraryJson.Write(FilePath, preferences with { Folders = folders, Excluded = preferences.Excluded?.Distinct().ToArray() ?? [] });
+        if (servedDefaults) {
+            try { lastGood = LibraryJson.Read(FilePath, Defaults); }
+            catch (JsonException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                throw new InvalidOperationException("A configuração de busca está em uso por outro programa. Nada foi alterado. Tente novamente em instantes.");
+            }
+            servedDefaults = false;
+            throw new InvalidOperationException("A configuração de busca não tinha sido lida ao abrir esta tela. Nada foi alterado. Reabra a tela, confira as pastas e salve de novo.");
+        }
+        LibraryJson.WriteProtected(FilePath, preferences with { Folders = folders, Excluded = preferences.Excluded?.Distinct().ToArray() ?? [] });
     }
 }

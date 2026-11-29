@@ -15,7 +15,24 @@ public sealed class LocalGameStore(string directory)
 {
     static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, WriteIndented = true };
     string FilePath => Path.Combine(directory, "library", "local-games.json");
-    static string Identity(LocalGameRegistration item) => item.Id ?? GameLibrary.LocalId(item.WorkingDirectory);
+    // Entrada quebrada (nula, sem pasta, caminho inválido) não derruba a leitura nem a importação: fica sem identidade e é preservada no arquivo.
+    static string Identity(LocalGameRegistration? item) {
+        if (item == null) return "";
+        if (item.Id != null) return item.Id;
+        try { return GameLibrary.LocalId(item.WorkingDirectory); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return ""; }
+    }
+    static string? Full(string? path, bool trim = false) {
+        try {
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            var full = Path.GetFullPath(path); return trim ? full.TrimEnd(Path.DirectorySeparatorChar) : full;
+        } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+    }
+    static bool SameInstallation(LocalGameRegistration? entry, LocalGameRegistration item) => entry != null
+        && (string.Equals(Full(entry.WorkingDirectory, true), item.WorkingDirectory, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Full(entry.Executable), item.Executable, StringComparison.OrdinalIgnoreCase));
+    static string Label(LocalGameRegistration? entry) => entry?.Metadata?.Title is { Length: > 0 } title ? title
+        : Path.GetFileName(entry?.Executable ?? "") is { Length: > 0 } file ? file : "entrada sem título";
     public static bool ValidRuntimeContent(string path)
     {
         if (!Path.IsPathFullyQualified(path) || path.Any(char.IsControl) || !File.Exists(path)) return false;
@@ -68,7 +85,7 @@ public sealed class LocalGameStore(string directory)
     public object[] Inspect() => Load().Select(entry => {
         string? reason = null;
         try { Validate(entry); } catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or NullReferenceException) { reason = e.Message; }
-        return (object)new { id = Identity(entry), name = entry.Metadata.Title, executable = entry.Executable, folder = entry.WorkingDirectory, contentPath = entry.ContentPath, available = reason == null, reason };
+        return (object)new { id = Identity(entry), name = Label(entry), executable = entry?.Executable, folder = entry?.WorkingDirectory, contentPath = entry?.ContentPath, available = reason == null, reason };
     }).ToArray();
     public IEnumerable<Game> Read(List<string> notes)
     {
@@ -80,7 +97,7 @@ public sealed class LocalGameStore(string directory)
                     games.Add(new(Identity(item), item.Metadata.Title, item.Executable, item.Executable,
                         Folder: item.WorkingDirectory, ProcessArgument: item.ContentPath, LaunchDirectory: item.WorkingDirectory, LocalMetadata: item.Metadata,
                         LaunchArguments: item.ContentPath == null ? null : ["-f", "-g", item.ContentPath], Choices: item.Choices, ChoiceLabel: item.ChoiceLabel));
-                } catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or NullReferenceException) { notes.Add(entry.Metadata.Title + ": instalação local cadastrada indisponível."); }
+                } catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or NullReferenceException) { notes.Add(Label(entry) + ": instalação local cadastrada indisponível."); }
             }
         } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { notes.Add("Cadastro local temporariamente indisponível; biblioteca existente preservada."); }
         return games;
@@ -91,13 +108,12 @@ public sealed class LocalGameStore(string directory)
         var item = Validate(JsonSerializer.Deserialize<LocalGameRegistration>(File.ReadAllText(manifest), Json) ?? throw new InvalidDataException("Ficha local vazia."), true);
         if (item.Id != null) throw new InvalidDataException("A identidade é mantida pelo cadastro; use a substituição explícita para atualizar uma instalação.");
         var entries = Load(); // Erro de leitura não autoriza sobrescrever um cadastro existente.
-        var sameInstallation = entries.Where(e => string.Equals(Path.GetFullPath(e.WorkingDirectory).TrimEnd(Path.DirectorySeparatorChar), item.WorkingDirectory, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(Path.GetFullPath(e.Executable), item.Executable, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var sameInstallation = entries.Where(e => SameInstallation(e, item)).ToArray();
         if (sameInstallation.Length > 1) throw new InvalidDataException("A instalação corresponde a mais de um cadastro local.");
         var id = sameInstallation.SingleOrDefault() is { } current ? Identity(current) : GameLibrary.LocalId(item.WorkingDirectory);
         if (replaceId != null) {
             var previous = entries.Where(e => Identity(e) == replaceId).ToArray();
-            if (previous.Length != 1 || !string.Equals(previous[0].Metadata.Title, item.Metadata.Title, StringComparison.OrdinalIgnoreCase)
+            if (previous.Length != 1 || !string.Equals(previous[0].Metadata?.Title, item.Metadata.Title, StringComparison.OrdinalIgnoreCase)
                 || sameInstallation.Any(e => Identity(e) != replaceId))
                 throw new InvalidDataException("A substituição precisa identificar exatamente o mesmo jogo local, sem conflitar com outra instalação.");
             id = replaceId;
@@ -119,11 +135,10 @@ public sealed class LocalGameStore(string directory)
             ArtworkStore.OptimizeLocal(input, Path.Combine(output, kind + ".jpg"), kind);
         }
         item = item with { Metadata = item.Metadata with { Artwork = art with { Cover = string.IsNullOrWhiteSpace(art.Cover) ? "" : Path.Combine(relative, "cover.jpg"), Backdrop = string.IsNullOrWhiteSpace(art.Backdrop) ? "" : Path.Combine(relative, "backdrop.jpg") } } };
-        entries.RemoveAll(e => Identity(e) == id || string.Equals(Path.GetFullPath(e.WorkingDirectory).TrimEnd(Path.DirectorySeparatorChar), item.WorkingDirectory, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(Path.GetFullPath(e.Executable), item.Executable, StringComparison.OrdinalIgnoreCase));
+        entries.RemoveAll(e => Identity(e) == id || SameInstallation(e, item));
         entries.Add(item);
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        LibraryJson.Write(FilePath, entries);
+        LibraryJson.WriteProtected(FilePath, entries);
         return id;
     }
 }

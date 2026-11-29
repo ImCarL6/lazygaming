@@ -55,7 +55,7 @@ public static class WindowedOptionsProfile
             backups.Add(new(game.ProcessPath, Keys.ToDictionary(k => k, k => values[k])));
             DurableJson.Write(journal, backups);
         }
-        File.WriteAllText(path, configured, new UTF8Encoding(false));
+        DurableJson.ReplaceText(path, configured, new UTF8Encoding(false));
     }
     // Nulo: sem registro, ou registro do próprio app ilegível (posto de lado, não apagado). Erro de leitura de verdade sobe.
     static List<Backup>? ReadJournal(string journal) {
@@ -78,7 +78,7 @@ public static class WindowedOptionsProfile
             return Outcome.Pending;
         }
         if (!HasSdl(backup.GamePath)) { RuntimeDiagnostics.Report("game-settings", "windowed-format-unrecognized"); return Outcome.Dropped; }
-        File.WriteAllText(path, Set(File.ReadAllText(path), backup.Values), new UTF8Encoding(false));
+        DurableJson.ReplaceText(path, Set(File.ReadAllText(path), backup.Values), new UTF8Encoding(false));
         return Outcome.Done;
     }
     // Devolve quantos jogos continuam pendentes (ficam no registro). Jogo sumido ou entrada inválida é descartado com diagnóstico.

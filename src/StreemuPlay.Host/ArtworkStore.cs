@@ -141,9 +141,14 @@ public sealed class ArtworkStore(GameLibrary library, HttpClient? client = null)
         }
         var sourceKey = "hq3|" + AssetPath("cover") + "|" + AssetPath("backdrop") + "|" + string.Join("|", publicAssets.Values.SelectMany(v => v));
         var stamp = Path.Combine(output, "art-source.txt");
-        bool changed = !File.Exists(stamp) || File.ReadAllText(stamp) != sourceKey;
+        bool changed;
+        try { changed = !File.Exists(stamp) || File.ReadAllText(stamp) != sourceKey; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { changed = true; }
+        // Arte em cache corrompida (GDI+ falha com OutOfMemory/Argument) ou sem conteúdo é descartada e refeita; em uso, fica para depois.
         foreach (var file in new[] { cover, backdrop })
-            if (File.Exists(file)) { using var existing = Image.FromFile(file); if (!Useful(existing)) { existing.Dispose(); File.Delete(file); } }
+            if (File.Exists(file) && !UsableFile(file)) {
+                try { File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("artwork", "cache-delete-failed", e); }
+            }
         if (File.Exists(cover) && File.Exists(backdrop) && !changed) return;
         var cache = Path.Combine(library.SteamPath, "appcache", "librarycache");
         string? Local(string kind)
@@ -196,7 +201,9 @@ public sealed class ArtworkStore(GameLibrary library, HttpClient? client = null)
                 catch { }
             }
         }
-        if (File.Exists(cover) && File.Exists(backdrop)) File.WriteAllText(stamp, sourceKey);
+        if (File.Exists(cover) && File.Exists(backdrop)) {
+            try { File.WriteAllText(stamp, sourceKey); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
     public static void OptimizeLocal(Stream input, string output, string kind) => Optimize(input, output, kind, true);
     public static void OptimizeWallpaper(Stream input, string output, bool thumbnail = false) => Optimize(input, output, thumbnail ? "wallpaper-thumbnail" : "wallpaper", true);
@@ -212,6 +219,16 @@ public sealed class ArtworkStore(GameLibrary library, HttpClient? client = null)
         var encoder = ImageCodecInfo.GetImageEncoders().Single(c => c.MimeType == "image/jpeg");
         using var quality = new EncoderParameters(1); quality.Param[0] = new(System.Drawing.Imaging.Encoder.Quality, kind == "backdrop" ? 90L : 92L);
         var temp = output + ".tmp"; bitmap.Save(temp, encoder, quality); File.Move(temp, output, true);
+    }
+    // Em uso por outro programa (leitura recusada) conta como utilizável: não se apaga o que não deu para examinar.
+    public static bool UsableFile(string path)
+    {
+        try {
+            var bytes = File.ReadAllBytes(path); using var input = new MemoryStream(bytes); using var image = Image.FromStream(input);
+            return Useful(image);
+        }
+        catch (Exception e) when (e is OutOfMemoryException or ArgumentException or System.Runtime.InteropServices.ExternalException or InvalidDataException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
     }
     static bool Useful(Image image)
     {

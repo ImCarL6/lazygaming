@@ -20,6 +20,8 @@ public sealed class DualSenseHid(FileStream stream, int reportLength, IControlle
             await Stream.FlushAsync(timeout.Token);return true;
         }catch(Exception e)when(e is IOException or UnauthorizedAccessException or OperationCanceledException){return false;}
     }
+    // Cabeçalho (4 bytes) mais ao menos um caractere; o teto evita alocar lixo se o driver devolver tamanho absurdo.
+    public static bool UsableDetailSize(uint size) => size is >= 6 and <= 4096;
     static List<string> HidPaths()
     {
         HidD_GetHidGuid(out var guid);
@@ -33,6 +35,8 @@ public sealed class DualSenseHid(FileStream stream, int reportLength, IControlle
                 var info = new InterfaceData { Size = Marshal.SizeOf<InterfaceData>() };
                 if (!SetupDiEnumDeviceInterfaces(set, 0, ref guid, i, ref info)) break;
                 _ = SetupDiGetDeviceInterfaceDetail(set, ref info, 0, 0, out uint size, 0);
+                // Falha da primeira chamada deixa size 0: gravar o cabeçalho num bloco vazio corromperia a memória.
+                if (!UsableDetailSize(size)) continue;
                 nint detail = Marshal.AllocHGlobal((int)size);
                 try
                 {

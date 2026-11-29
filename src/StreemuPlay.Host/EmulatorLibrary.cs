@@ -14,7 +14,7 @@ public static class EmulatorLibrary
         var contents = new List<string>();
         try {
             contents = Directory.EnumerateFiles(searchRoot, "*.nup", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.System })
-                .Where(p => { try { return valid(p); } catch (IOException) { return false; } }).OrderBy(p => p, StringComparer.OrdinalIgnoreCase).Take(64).ToList();
+                .Where(p => { try { return valid(p); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } }).OrderBy(p => p, StringComparer.OrdinalIgnoreCase).Take(64).ToList();
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var groups = new List<List<string>>();
         foreach (var file in contents) {
@@ -56,7 +56,7 @@ public static class EmulatorLibrary
                     var name = Path.GetFileNameWithoutExtension(image);
                     var m = Regex.Match(name, @"^(?<game>.*?)[\s._-]*(?<kind>" + string.Join("|", kinds) + @")$", RegexOptions.IgnoreCase);
                     if (!m.Success) continue;
-                    var game = Regex.Replace(m.Groups["game"].Value.ToLowerInvariant(), "[^a-z0-9]", "");
+                    var game = Compact(m.Groups["game"].Value);
                     if (game.Length == 0 ? alone : game.Contains(key) || key.Contains(game)) return image;
                 }
             }
@@ -75,7 +75,16 @@ public static class EmulatorLibrary
         t = Regex.Replace(t, @"\s+", " ").Trim(' ', '-', '_', '+');
         return t.Length > 0 ? t : Path.GetFileNameWithoutExtension(file);
     }
-    static string Key(string file) => Regex.Replace(Title(file).ToLowerInvariant(), "[^a-z0-9]", "");
+    // Chave de comparação: ASCII como sempre (ids existentes não mudam). Título sem nenhum ASCII (japonês, russo...) usa as letras
+    // do próprio idioma, em vez de virar chave vazia que "contém" qualquer outra e juntaria jogos diferentes num só.
+    static string Compact(string text) {
+        var lower = text.ToLowerInvariant(); var ascii = Regex.Replace(lower, "[^a-z0-9]", "");
+        return ascii.Length > 0 ? ascii : Regex.Replace(lower, @"[^\p{L}\p{Nd}]", "");
+    }
+    static string Key(string file) {
+        var key = Compact(Title(file));
+        return key.Length > 0 ? key : Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
+    }
     public static (string Id, string Name, int Order) Language(string file) {
         var name = Path.GetFileNameWithoutExtension(file);
         if (Regex.IsMatch(name, @"\bPT-?BR\b|PTBR|Portugu[eê]s", RegexOptions.IgnoreCase)) return ("pt-br", "Português (Brasil)", 0);

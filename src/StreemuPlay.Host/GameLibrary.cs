@@ -73,10 +73,11 @@ public sealed class GameLibrary
     {
         var name = Path.GetFileNameWithoutExtension(executable);
         var unity = Path.Combine(Path.GetDirectoryName(executable)!, name + "_Data", "app.info");
-        if (File.Exists(unity))
-        {
-            var lines = File.ReadAllLines(unity); if (lines.Length > 1 && !string.IsNullOrWhiteSpace(lines[1])) return lines[1].Trim();
-        }
+        try {
+            if (File.Exists(unity)) {
+                var lines = File.ReadAllLines(unity); if (lines.Length > 1 && !string.IsNullOrWhiteSpace(lines[1])) return lines[1].Trim();
+            }
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         try
         {
             var product = FileVersionInfo.GetVersionInfo(executable).ProductName?.Trim();
@@ -117,14 +118,23 @@ public sealed class GameLibrary
         var notes = new List<string>(); var installed = new List<(uint Id, string Name, string Folder)>();
         var libraries = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { SteamPath };
         var folders = Path.Combine(SteamPath, "steamapps", "libraryfolders.vdf");
-        if (File.Exists(folders)) foreach (var entry in VdfNode.TextFile(File.ReadAllText(folders)).Child("libraryfolders").Values.OfType<VdfNode>())
-            if (!string.IsNullOrEmpty(entry.Text("path"))) libraries.Add(Path.GetFullPath(entry.Text("path")));
+        // Arquivo da Steam em uso, sem permissão ou com caminho inválido vira aviso: a busca segue com o que for legível.
+        try {
+            if (File.Exists(folders)) foreach (var entry in VdfNode.TextFile(File.ReadAllText(folders)).Child("libraryfolders").Values.OfType<VdfNode>())
+                if (!string.IsNullOrEmpty(entry.Text("path"))) {
+                    try { libraries.Add(Path.GetFullPath(entry.Text("path"))); }
+                    catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { notes.Add("libraryfolders.vdf: caminho inválido ignorado"); }
+                }
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { notes.Add("libraryfolders.vdf: leitura indisponível"); }
         if (discoverSteam) foreach (var root in CommonSteamRoots()) if (SteamLibraryOf(root) is string found) libraries.Add(found);
         foreach (var folder in preferences.Folders.Where(f => f.Enabled)) if (SteamLibraryOf(folder.Path) is string chosen) libraries.Add(chosen);
         foreach (var library in libraries)
         {
             var apps = Path.Combine(library, "steamapps"); if (!System.IO.Directory.Exists(apps)) continue;
-            foreach (var manifest in System.IO.Directory.EnumerateFiles(apps, "appmanifest_*.acf"))
+            string[] manifests;
+            try { manifests = System.IO.Directory.EnumerateFiles(apps, "appmanifest_*.acf").ToArray(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { notes.Add("Biblioteca Steam sem leitura: " + library); continue; }
+            foreach (var manifest in manifests)
             {
                 try
                 {
@@ -135,12 +145,12 @@ public sealed class GameLibrary
                     if (!uint.TryParse(app.Text("StateFlags"), out uint state) || (state & 4) == 0) { notes.Add(app.Text("name") + ": instalação incompleta"); continue; }
                     installed.Add((id, app.Text("name"), folder));
                 }
-                catch (Exception e) when (e is IOException or InvalidDataException) { notes.Add(Path.GetFileName(manifest) + ": leitura indisponível"); }
+                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { notes.Add(Path.GetFileName(manifest) + ": leitura indisponível"); }
             }
         }
         Dictionary<uint, VdfNode> info;
         try { info = SteamData.Read(Path.Combine(SteamPath, "appcache", "appinfo.vdf"), installed.Select(g => g.Id).ToHashSet()); }
-        catch (Exception e) when (e is IOException or ArgumentException or IndexOutOfRangeException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or IndexOutOfRangeException)
         { info = []; notes.Add("Cache Steam temporariamente indisponível; identificação pelos arquivos locais."); }
         MetadataCount = info.Values.Count(n => n.Child("common").Count > 0);
         ArtworkMetadata = info.ToDictionary(pair => pair.Key.ToString(), pair => pair.Value.Child("common").Child("library_assets_full"));
@@ -186,16 +196,22 @@ public sealed class GameLibrary
                 try { children = scanChildren ? System.IO.Directory.EnumerateDirectories(root).Where(p => (File.GetAttributes(p) & FileAttributes.ReparsePoint) == 0).ToArray() : [root]; }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { notes.Add("Não foi possível ler a pasta de busca: " + root); continue; }
                 // Include the chosen folder itself when it is an installation.
-                if (scanChildren && System.IO.Directory.EnumerateFiles(root, "*.exe").Any(p => !IsHelper(Path.GetFileName(p)))) yield return root;
+                bool installation = false;
+                try { installation = scanChildren && System.IO.Directory.EnumerateFiles(root, "*.exe").Any(p => !IsHelper(Path.GetFileName(p))); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { notes.Add("Não foi possível ler a pasta de busca: " + root); }
+                if (installation) yield return root;
                 foreach (var child in children) yield return child;
             }
         }
+        // Pasta que sumiu ou negou acesso entre a listagem e a leitura é pulada, não derruba a busca.
+        static bool Plain(string path) { try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } }
         var roots = Folders();
-        foreach (var folder in roots.Where(root => (File.GetAttributes(root) & FileAttributes.ReparsePoint) == 0))
+        foreach (var folder in roots.Where(Plain))
         {
             if (Regex.IsMatch(Path.GetFileName(folder), "setup|installer|redist|prodkeys", RegexOptions.IgnoreCase)) continue;
             if (games.Any(g => string.Equals(g.Folder, Path.TrimEndingDirectorySeparator(folder), StringComparison.OrdinalIgnoreCase)
                 || g.Folder != null && folder.StartsWith(g.Folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))) continue;
+            try {
             var candidates = Exes(folder);
             // Emulador: uma capa por jogo encontrado na mesma pasta de busca (o emulador sozinho não é um jogo).
             var emulator = candidates.FirstOrDefault(EmulatorLibrary.IsEmulator);
@@ -220,6 +236,7 @@ public sealed class GameLibrary
             var launch = File.Exists(rootLauncher) ? rootLauncher : rootExes.Length == 1 ? rootExes[0] : process;
             games.Add(new(id, title, launch, process, false, mycopunk ? "3247750" : null, folder,
                 LaunchDirectory: mycopunk ? null : Path.GetDirectoryName(launch)));
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { notes.Add(Path.GetFileName(folder) + ": leitura indisponível"); }
         }
         Discovered = games.GroupBy(g => g.Id).Select(g => g.First()).OrderBy(g => g.Id == "wilds" ? 0 : g.Id == "mycopunk" ? 1 : 2).ThenBy(g => g.Name).ToList();
         Games = Discovered.Where(g => !(preferences.Excluded ?? []).Contains(g.Id)).ToList();

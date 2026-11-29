@@ -288,7 +288,9 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
                 if (WindowFocus.MatchesBounds(window, bounds)) return;
                 Thread.Sleep(100);
             }
-            File.WriteAllText(Path.Combine(directory, "launcher-placement.json"), System.Text.Json.JsonSerializer.Serialize(new { expected = bounds, actual = WindowFocus.Inspect(window), composition = native.Status }));
+            // A evidência é só diagnóstico: se não der para gravar, o motivo real (posição não confirmada) ainda é o que sobe.
+            try { File.WriteAllText(Path.Combine(directory, "launcher-placement.json"), System.Text.Json.JsonSerializer.Serialize(new { expected = bounds, actual = WindowFocus.Inspect(window), composition = native.Status })); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("launcher", "placement-evidence-failed", e); }
             throw new InvalidOperationException("O launcher não confirmou sua posição na TV; a troca foi recusada.");
         }
         var style = GetWindowLongPtr(window, -16).ToInt64();

@@ -152,6 +152,11 @@ public static partial class Displays
             new SourceMode { Width = preferred.Width, Height = preferred.Height, PixelFormat = 4 },
             new ModeInfo { Type = 2, Target = preferred.Mode });
     }
+    // Evidência de diagnóstico: disco cheio ou arquivo em uso nunca decide se a troca de telas acontece ou é desfeita.
+    static void Evidence(Snapshot snapshot, string name) {
+        try { Save(snapshot, Path.Combine(AppPaths.DataFolder, name)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("displays", "evidence-write-failed", e, new { name }); }
+    }
     static void ApplyLayout(Snapshot before, Snapshot planned, Action? alignWindows)
     {
         if (SameLayout(before, planned)) { alignWindows?.Invoke(); return; }
@@ -159,13 +164,12 @@ public static partial class Displays
         // Fixar perfil da sessão no banco do Windows para não recair no perfil PC ao reconectar DP.
         // Sem ALLOW_CHANGES ou NO_OPTIMIZATION: não autorizar reajuste do sinal da TV.
         Check(SetDisplayConfig((uint)planned.Paths.Length, planned.Paths, (uint)planned.Modes.Length, planned.Modes, Supplied | 0x40));
-        var evidence = AppPaths.DataFolder;
-        Save(planned, Path.Combine(evidence, "display-planned.json"));
+        Evidence(planned, "display-planned.json");
         try {
             Check(SetDisplayConfig((uint)planned.Paths.Length, planned.Paths, (uint)planned.Modes.Length, planned.Modes, Supplied | Apply | Persist));
             if (!WaitForStableLayout(() => {
                 var actual = Capture(); bool same = SameLayout(actual, planned);
-                if (!same) Save(actual, Path.Combine(evidence, "display-mismatch.json"));
+                if (!same) Evidence(actual, "display-mismatch.json");
                 return same;
             }, () => Thread.Sleep(250)))
                 throw new InvalidOperationException("A TV não permaneceu estável durante a troca; os monitores não foram confirmados.");

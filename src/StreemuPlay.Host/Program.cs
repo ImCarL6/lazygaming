@@ -323,9 +323,11 @@ app.Use(async (ctx, next) =>
             signed.Time, signed.Nonce, signed.Signature))
         { ctx.Response.StatusCode = 401; await ctx.Response.WriteAsJsonAsync(new { error = "Pareamento necessário ou comando expirado." }); return; }
     }
+    bool hubRoute = ctx.Request.Path.StartsWithSegments("/api/hub"), apiRoute = ctx.Request.Path.StartsWithSegments("/api");
     try { await next(); }
-    catch (Exception e) when (e is InvalidOperationException or ArgumentException or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException || ctx.Request.Path.StartsWithSegments("/api/hub") && e is InvalidDataException or IOException or UnauthorizedAccessException or JsonException)
+    catch (Exception e) when (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested && RequestErrors.Map(e, hubRoute, apiRoute) != null)
     {
+        var mapped = RequestErrors.Map(e, hubRoute, apiRoute)!.Value;
         RuntimeDiagnostics.Report("operation", "request-exception", e, new { method = ctx.Request.Method, route = ctx.Request.Path.Value });
         if (ctx.Request.Path.StartsWithSegments("/api/games") || ctx.Request.Path == "/api/status") {
             try { File.WriteAllText(Path.Combine(data, "last-game-operation-error.json"), JsonSerializer.Serialize(new {
@@ -333,7 +335,7 @@ app.Use(async (ctx, next) =>
                 errorType = e.GetType().Name, nativeError = (e as System.ComponentModel.Win32Exception)?.NativeErrorCode
             })); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
-        ctx.Response.StatusCode = 409; await ctx.Response.WriteAsJsonAsync(new { error = e is InvalidOperationException or InvalidDataException ? e.Message : "Não foi possível concluir a operação. Confira os arquivos e tente novamente." });
+        ctx.Response.StatusCode = mapped.Status; await ctx.Response.WriteAsJsonAsync(new { error = mapped.Message });
     }
 });
 app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.Combine(AppContext.BaseDirectory, "wwwroot")) });
@@ -993,6 +995,28 @@ app.Lifetime.ApplicationStopping.Register(() => updater?.Dispose());
 await app.RunAsync(); diagnostics.Complete();
 } catch (Exception e) { RuntimeDiagnostics.Report("process", "host-failed", e); throw; }
 record PairRequest(string? Code, string? Invite = null);
+// Exceção de pedido da API -> (status, mensagem em JSON {error}). Nulo = não é um erro do pedido (cancelamento, corpo recusado pelo
+// servidor, rota fora de /api): sobe como antes. As regras de negócio continuam 409; corpo inválido (inclusive erro do leitor de JSON, antes 409) é 400; o resto da /api vira 500 com texto.
+public static class RequestErrors {
+    const string Generic = "Não foi possível concluir a operação. Confira os arquivos e tente novamente.";
+    const string Malformed = "O PC não entendeu o pedido. Atualize o aplicativo e tente de novo.";
+    const string Unexpected = "O PC encontrou um erro inesperado. Tente de novo; se repetir, reconecte ao PC.";
+    static bool FromJson(Exception e) => e.TargetSite?.DeclaringType?.Namespace?.StartsWith("System.Text.Json", StringComparison.Ordinal) == true;
+    public static (int Status, string Message)? Map(Exception e, bool hub, bool api) {
+        if (e is OperationCanceledException or Microsoft.AspNetCore.Http.BadHttpRequestException) return null;
+        if (e is InvalidOperationException && FromJson(e)) return api ? (400, Malformed) : null;
+        if (e is InvalidOperationException) return (409, e.Message);
+        if (e is ArgumentException or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException) return (409, Generic);
+        if (!api) return null;
+        if (hub) {
+            if (e is InvalidDataException) return (409, e.Message);
+            if (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) return (409, Generic);
+        }
+        if (e is IOException or UnauthorizedAccessException or InvalidDataException) return (409, Generic);
+        if (e is System.Text.Json.JsonException or FormatException or KeyNotFoundException) return (400, Malformed);
+        return (500, Unexpected);
+    }
+}
 static class HostConsole {
     public static void AttachToParentTerminal() {
         if (Console.IsOutputRedirected) return;

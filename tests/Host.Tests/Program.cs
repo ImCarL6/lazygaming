@@ -86,6 +86,7 @@ await StreemuCastTests.Run();
 await TvInstallerTests.Run();
 await SamsungCertificateTests.Run();
 EmulatorLibraryTests.Run();
+await ReliabilityTests.Run();
 {
     // Sessões de áudio reais (somente leitura): valida as interfaces do mixer do Windows sem alterar volume.
     var seen = new List<int>();
