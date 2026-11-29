@@ -218,7 +218,7 @@ static class MigrationTests
                 && Lnk(Path.Combine(env.ProgramsDirectory, Brand.Name, PcIntegration.HubLinkName)).Equals(env.Executable, StringComparison.OrdinalIgnoreCase), "menu Iniciar migrado e pasta antiga removida");
             Check(Cmd(LegacyNames.ProtocolScheme) == DesktopReopen.Command(env.Executable) && Cmd(DesktopReopen.Scheme) == DesktopReopen.Command(env.Executable), "protocolo novo e alias antigo apontam para o executável novo");
             using (var apps = Registry.CurrentUser.OpenSubKey(env.UninstallRoot + @"\" + LegacyNames.UninstallKey)) Check(apps != null, "entrada antiga de Aplicativos fica enquanto a nova não existe");
-            using (var apps = Registry.CurrentUser.CreateSubKey(env.UninstallRoot + @"\" + PcIntegration.Name)) apps.SetValue("InstallLocation", Path.GetDirectoryName(env.Executable));
+            using (var apps = Registry.CurrentUser.CreateSubKey(env.UninstallRoot + @"\" + PcIntegration.Name)) apps.SetValue("InstallLocation", Path.GetDirectoryName(env.Executable)!);
             LegacyIntegration.Migrate(env);
             using (var apps = Registry.CurrentUser.OpenSubKey(env.UninstallRoot + @"\" + LegacyNames.UninstallKey)) Check(apps == null, "com a entrada nova presente, a antiga sai (nunca duas)");
             var again = LegacyIntegration.Migrate(env);

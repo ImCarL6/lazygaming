@@ -619,7 +619,7 @@ static class UpdateTests
                     try {
                         while (true) {
                             using var client = await drop.AcceptTcpClientAsync(); var stream = client.GetStream();
-                            await stream.ReadAsync(new byte[4096]);
+                            await stream.ReadAtLeastAsync(new byte[4096], 1);
                             await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {package.Zip.Length}\r\nConnection: close\r\n\r\n"));
                             await stream.WriteAsync(package.Zip.AsMemory(0, package.Zip.Length / 2));
                         }

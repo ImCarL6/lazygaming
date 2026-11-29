@@ -170,7 +170,7 @@ public static class Audio
                     try {
                         if (control is not IAudioSessionControl2 control2 || control2.GetProcessId(out var pid) != 0 || pid == 0 || !match((int)pid)) continue;
                         var unknown = Marshal.GetIUnknownForObject(control); var simpleId = typeof(ISimpleAudioVolume).GUID;
-                        var hr = Marshal.QueryInterface(unknown, ref simpleId, out var simplePointer); Marshal.Release(unknown);
+                        var hr = Marshal.QueryInterface(unknown, in simpleId, out var simplePointer); Marshal.Release(unknown);
                         if (hr != 0) continue;
                         var volume = (ISimpleAudioVolume)Marshal.GetObjectForIUnknown(simplePointer); Marshal.Release(simplePointer);
                         try {

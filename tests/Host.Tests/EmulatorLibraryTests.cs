@@ -14,7 +14,7 @@ static class EmulatorLibraryTests
             var poko = found.Single(g => g.Name == "Pokémon Pokopia");
             Assert(found.Count == 2 && found.Any(g => g.Name == "Mario Kart World" && g.Choices == null), "dois jogos, sem o arquivo inválido");
             Assert(poko.ChoiceLabel == "Idioma" && poko.Choices!.Length == 2 && poko.Choices[0].Id == "pt-br" && poko.Choices[1].Name == "Original", "Pokopia com Português primeiro e Original");
-            Assert(poko.ProcessPath == emu && poko.LaunchArguments!.SequenceEqual(new[] { "-f", "-g", poko.Choices[0].ContentPath }), "abre pelo Eglantine com o conteúdo escolhido");
+            Assert(poko.ProcessPath == emu && poko.LaunchArguments!.SequenceEqual(new[] { "-f", "-g", poko.Choices![0].ContentPath! }), "abre pelo Eglantine com o conteúdo escolhido");
             Assert(EmulatorLibrary.Index(emu, root, f => !f.EndsWith("invalido.nup")).First(g => g.Name == poko.Name).Id == poko.Id, "id estável entre buscas");
             Assert(poko.LocalMetadata == null, "sem imagem ao lado, sem ficha local");
             File.WriteAllText(Path.Combine(root, "NUP", "Pokopia - capa.jpg"), "x"); File.WriteAllText(Path.Combine(root, "NUP", "Pokopia - fundo.png"), "x");
