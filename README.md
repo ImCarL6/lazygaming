@@ -2,7 +2,7 @@
 
 *Antes chamado LazyGaming.*
 
-**0.28.5 — versão de teste para amigos (Windows x64).** Inclui a galeria de fundos em alta resolução da Central. Instalação por usuário, configuração inicial pelo controle e relatórios automáticos de falhas/estabilidade. Os relatórios ficam em `%LOCALAPPDATA%\StreemuPlay\diagnostics`, com ZIPs em `reports`; **Configurações avançadas → Relatórios de problemas** abre a pasta. A coleta é local; compartilhar o ZIP é uma ação do usuário. [Instalação, diagnóstico e limites dos testes](docs/PC-PARA-AMIGOS.md).
+**0.29.0 — versão de teste para amigos (Windows x64).** Inclui teclado virtual, navegador de pastas e biblioteca e cadastro de jogos pelo controle. Instalação por usuário, configuração inicial pelo controle e relatórios automáticos de falhas/estabilidade. Os relatórios ficam em `%LOCALAPPDATA%\StreemuPlay\diagnostics`, com ZIPs em `reports`; **Configurações avançadas → Relatórios de problemas** abre a pasta. A coleta é local; compartilhar o ZIP é uma ação do usuário. [Instalação, diagnóstico e limites dos testes](docs/PC-PARA-AMIGOS.md).
 
 O Streemu Play é um launcher para escolher, abrir, continuar e encerrar jogos do PC pela TV Samsung ou por uma janela executável no Windows. Biblioteca e interface compartilhadas; DualSense conectado ao PC. HDMI é o caminho principal, com streaming Moonlight integrado como alternativa.
 
@@ -10,9 +10,9 @@ O Streemu Play é um launcher para escolher, abrir, continuar e encerrar jogos d
 
 Streemu Play é o nome do produto (antes LazyGaming). O nome visível é "Streemu Play"; o técnico é `StreemuPlay` (solução, executável `StreemuPlay.Host.exe`, pastas, protocolo `streemuplay-pc`). Quem vem da 0.28.x não perde dados nem fica com dois aplicativos: o instalador e o próprio aplicativo migram dados e integrações do Windows. Na TV, o id do app mudou: é preciso instalar o app novo, parear de novo e remover o antigo. Tabela de nomes, exceções e limites em [docs/MIGRACAO-STREEMUPLAY.md](docs/MIGRACAO-STREEMUPLAY.md).
 
-| Referência | Situação em 28/11/2026 |
+| Referência | Situação em 29/11/2026 |
 | --- | --- |
-| Fontes | 0.28.5; última pré-release publicada: [v0.28.4](https://github.com/Streemu/StreemuPlay/releases/tag/v0.28.4). |
+| Fontes | PC 0.29.0; app da TV 0.28.5. Versões publicadas: [releases](https://github.com/Streemu/StreemuPlay/releases). |
 | Integração | `main` é a linha principal; mudanças entram por branches curtas e pull requests com CI aprovado. |
 | Validação | CI prepara e verifica pacotes; assinatura, instalação e aceite físico são etapas separadas. |
 
