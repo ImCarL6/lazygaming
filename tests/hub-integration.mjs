@@ -6,7 +6,7 @@ import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHmac,createHash,randomBytes} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
-const port=47978,base=`http://127.0.0.1:${port}`,data=join(tmpdir(),'lazygaming-test-'+port),rootPath=join(tmpdir(),'lg-hub-http-'+randomBytes(8).toString('hex'));
+const port=47978,base=`http://127.0.0.1:${port}`,data=join(tmpdir(),'streemuplay-test-'+port),rootPath=join(tmpdir(),'sp-hub-http-'+randomBytes(8).toString('hex'));
 mkdirSync(join(data,'library'),{recursive:true});mkdirSync(rootPath,{recursive:true});
 const root=realpathSync.native(rootPath);
 writeFileSync(join(data,'library','settings.json'),JSON.stringify({Folders:[],Steam:false,Automatic:false,IntervalMinutes:5}));
@@ -28,10 +28,10 @@ writeFileSync(join(wallpaperRoot,wallpaperId+'-full.jpg'),picture);
 writeFileSync(join(wallpaperRoot,'search-'+createHash('sha256').update('OCARINA||1').digest('hex').slice(0,32)+'.json'),JSON.stringify({At:new Date().toISOString(),Results:{Images:[wallpaper],Warnings:[],HasMore:false}}));
 const exe=join(root,'Example.exe');writeFileSync(exe,'test fixture never executed');
 let key,cookie;
-const child=spawn('dotnet',[resolve('src/LazyGaming.Host/bin/Debug/net10.0-windows/LazyGaming.Host.dll'),'--preview-library'],{env:{...process.env,LAZYGAMING_PORT:String(port)},windowsHide:true,stdio:['ignore','pipe','pipe']});
+const child=spawn('dotnet',[resolve('src/StreemuPlay.Host/bin/Debug/net10.0-windows/StreemuPlay.Host.dll'),'--preview-library'],{env:{...process.env,STREEMUPLAY_PORT:String(port)},windowsHide:true,stdio:['ignore','pipe','pipe']});
 let logs='';child.stdout.on('data',b=>logs+=b);child.stderr.on('data',b=>logs+=b);
 async function call(route,body,headers={}){const response=await fetch(base+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body)});let value;try{value=await response.json();}catch{}return {response,value};}
-async function signed(route,body){const time=String(Date.now()),nonce=randomBytes(16).toString('hex'),text=body===undefined?'':JSON.stringify(body),method=body===undefined?'GET':'POST';return call(route,body,{'X-LG-Time':time,'X-LG-Nonce':nonce,'X-LG-Signature':createHmac('sha256',Buffer.from(key,'hex')).update(`${method}\n${route}\n${time}\n${nonce}\n${text}`).digest('hex')});}
+async function signed(route,body){const time=String(Date.now()),nonce=randomBytes(16).toString('hex'),text=body===undefined?'':JSON.stringify(body),method=body===undefined?'GET':'POST';return call(route,body,{'X-SP-Time':time,'X-SP-Nonce':nonce,'X-SP-Signature':createHmac('sha256',Buffer.from(key,'hex')).update(`${method}\n${route}\n${time}\n${nonce}\n${text}`).digest('hex')});}
 async function hub(route,body,origin=base){const result=await call(route,body,{Cookie:cookie,Origin:origin});return result;}
 try{
  for(let i=0;i<100;i++){try{if((await fetch(base+'/api/discover')).ok)break;}catch{}if(child.exitCode!==null)throw Error(logs);await new Promise(r=>setTimeout(r,100));}
@@ -64,7 +64,7 @@ try{
  const route='/api/launcher/sync?after='+revision,stamp=String(Date.now()),nonce=randomBytes(16).toString('hex');
  const abort=new AbortController(),abortTimer=setTimeout(()=>abort.abort(),150);
  let aborted=false;
- try{await fetch(base+route,{signal:abort.signal,headers:{'X-LG-Time':stamp,'X-LG-Nonce':nonce,'X-LG-Signature':createHmac('sha256',Buffer.from(key,'hex')).update(`GET\n${route}\n${stamp}\n${nonce}\n`).digest('hex')}});}catch(error){assert.equal(error.name,'AbortError');aborted=true;}finally{clearTimeout(abortTimer);}
+ try{await fetch(base+route,{signal:abort.signal,headers:{'X-SP-Time':stamp,'X-SP-Nonce':nonce,'X-SP-Signature':createHmac('sha256',Buffer.from(key,'hex')).update(`GET\n${route}\n${stamp}\n${nonce}\n`).digest('hex')}});}catch(error){assert.equal(error.name,'AbortError');aborted=true;}finally{clearTimeout(abortTimer);}
  assert.ok(aborted,'long polling foi efetivamente interrompido');
  await new Promise(r=>setTimeout(r,150));
  assert.ok(!diagnosticLog().some(x=>x.code==='unhandled-request'&&x.detail?.route==='/api/launcher/sync'),'cancelar long polling normal não gera falso crash');
@@ -80,6 +80,11 @@ try{
  assert.equal((await hub('/api/hub/setup',{displayPath:'test-display',controllerSource:'auto',audioDeviceId:'keep',onlyGameDisplay:true,launcher:{buttons:64,gesture:'double-tap',holdMs:1000}})).response.status,200);
  assert.equal((await hub('/api/hub/setup')).value.preferences.setupCompleted,true);
  assert.equal((await hub('/api/hub/setup')).value.preferences.controller.launcher.gesture,'double-tap');
+ const same={buttons:4096,gesture:'hold',holdMs:1500};
+ assert.equal((await hub('/api/hub/setup',{displayPath:'test-display',controllerSource:'auto',audioDeviceId:'keep',onlyGameDisplay:true,controller:{launcher:same,mouse:same}})).response.status,200);
+ const separated=(await hub('/api/hub/setup')).value.preferences.controller;
+ assert.deepEqual(separated.launcher,same); assert.equal(separated.mouse.buttons,4096); assert.equal(separated.mouse.gesture,'double-tap');
+ assert.equal((await hub('/api/hub/setup',{displayPath:'test-display',controllerSource:'auto',audioDeviceId:'keep',onlyGameDisplay:true,launcher:{buttons:64,gesture:'double-tap',holdMs:1000}})).response.status,200);
  assert.equal((await hub('/api/hub/samsung-hint/dismiss',{})).response.status,200);
  const setup=(await hub('/api/hub/pc-settings')).value;
  assert.equal((await hub('/api/hub/pc-settings',{...setup.preferences,controllerSource:'invalid'})).response.status,409);

@@ -34,7 +34,7 @@ const ctx = {
     querySelector:()=>new Element(),querySelectorAll:query=>query === '[data-view]' ? views : query === '[data-pick]' ? picks : query === '.view' ? sections : []},
   window:{addEventListener:(name,fn)=>listeners[name]=fn},
   location:{hash:'',pathname:'/hub.html'},history:{replaceState(){}},sessionStorage:{getItem(){return null;},setItem(){}},
-  LGControllerArt:{family:()=> 'generic',render(){}},LGNotices:{show:(node,text)=>{node.textContent=text;node.hidden=!text;}},
+  SPControllerArt:{family:()=> 'generic',render(){}},SPNotices:{show:(node,text)=>{node.textContent=text;node.hidden=!text;}},
   setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;},clearTimeout:id=>timers.delete(id),setInterval(){},
   fetch:async(path,options)=>{
     const body = options.body && JSON.parse(options.body); requests.push({path,body});
@@ -45,7 +45,7 @@ const ctx = {
     return response(snapshot);
   }
 };
-vm.createContext(ctx); vm.runInContext(readFileSync(join(uiRoot,'hub.js'),'utf8'), ctx);
+vm.createContext(ctx); vm.runInContext(readFileSync(join(uiRoot,'brand.js'),'utf8'), ctx); vm.runInContext(readFileSync(join(uiRoot,'hub.js'),'utf8'), ctx);
 const flush = ()=>new Promise(resolve=>setImmediate(resolve));
 await flush();
 assert.equal($('connection').textContent,'Pronto','complete script initialized: ' + $('notice').textContent);

@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Text.Json;
 
 // Files and fake adapters only. Never call native display/audio/driver APIs.
@@ -12,7 +12,7 @@ static class PcCompatibilityTests
         [new() {Type=1,Adapter=new(){Low=adapter,High=7},Id=0,Source=new(){Width=width,Height=height,PixelFormat=4,Position=new(){X=x}}},
          new() {Type=2,Adapter=new(){Low=adapter,High=7},Id=target,Target=new(){Signal=new(){ActiveSize=new(){Width=width,Height=height},VSync=new(){Numerator=rate,Denominator=denominator}}}}]);
     public static async Task Run() {
-        var root=Path.Combine(Path.GetTempPath(),"lg-compatibility-"+Guid.NewGuid().ToString("N"));
+        var root=Path.Combine(Path.GetTempPath(),"sp-compatibility-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var originalPreferences=Displays.Preferences;
         try {
@@ -75,10 +75,10 @@ static class PcCompatibilityTests
             Check(refused && !failedSession.Active && failedOutput.Restored==before,"preparation failure rolls back instead of launching with an unconfirmed display");
 
             // OneDrive-like name only: no access to real cloud/user Desktop folders.
-            var profile=Path.Combine(root,"OneDrive - Equipe João & Filhos","Área de Trabalho","LazyGaming 'amigos' [1]");
+            var profile=Path.Combine(root,"OneDrive - Equipe João & Filhos","Área de Trabalho","StreemuPlay 'amigos' [1]");
             var installed=Path.Combine(profile,"Jogos","Aventura ação (64 bits)");Directory.CreateDirectory(installed);
             var exe=Path.Combine(installed,"Aventura.exe");File.WriteAllText(exe,"fixture; never executed");
-            var data=Path.Combine(root,"LocalAppData","LazyGaming");Directory.CreateDirectory(data);
+            var data=Path.Combine(root,"LocalAppData","StreemuPlay");Directory.CreateDirectory(data);
             var settings=new LibrarySettings(data);settings.Save(new([new(Path.Combine(profile,"Jogos"))],Steam:false,Automatic:false));
             var metadata=new GameMetadata(null,"Aventura",2026,[],[],"",DateTime.UtcNow,Source:"local",Artwork:new("","","",""));
             var manifest=Path.Combine(root,"ficha ação.json");File.WriteAllText(manifest,JsonSerializer.Serialize(new LocalGameRegistration(exe,installed,metadata)));

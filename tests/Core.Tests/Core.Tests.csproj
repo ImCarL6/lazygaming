@@ -3,5 +3,5 @@
     <TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../src/LazyGaming.Core/LazyGaming.Core.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../../src/StreemuPlay.Core/StreemuPlay.Core.csproj" /></ItemGroup>
 </Project>

@@ -13,10 +13,10 @@ from cryptography.hazmat.primitives.asymmetric import padding
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--package', type=Path, default=root / 'outputs' / 'LazyGaming.wgt')
+parser.add_argument('--package', type=Path, default=root / 'outputs' / 'StreemuPlay.wgt')
 package = parser.parse_args().package
 namespace = {'ds': 'http://www.w3.org/2000/09/xmldsig#'}
-expected = {'app.js', 'platform.js', 'presentation.js', 'config.xml', 'crypto.js', 'index.html', 'style.css', 'stream.js', 'stream-policy.js', 'author-signature.xml', 'signature1.xml', 'LICENSE', 'THIRD_PARTY.md'}
+expected = {'pairing.js', 'controller-art.css', 'notices.js', 'diagnostics.js', 'controller-art.js', 'first-run.js', 'advanced.js', 'brand.js', 'storage-migration.js', 'icon.png', 'marca.png', 'app.js', 'platform.js', 'presentation.js', 'config.xml', 'crypto.js', 'index.html', 'style.css', 'stream.js', 'stream-policy.js', 'author-signature.xml', 'signature1.xml', 'LICENSE', 'THIRD_PARTY.md'}
 expected.update(p.relative_to(root / 'tv').as_posix() for p in (root / 'tv' / 'assets').rglob('*') if p.is_file())
 expected.update(p.relative_to(root / 'tv').as_posix() for p in (root / 'tv' / 'stream-engine').rglob('*') if p.is_file())
 with zipfile.ZipFile(package) as z:

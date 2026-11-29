@@ -3,8 +3,8 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
 const port = 47989, base = `http://127.0.0.1:${port}`;
-const child = spawn('dotnet', [resolve(process.argv[2] || 'outputs/pc-package', 'LazyGaming.Host.dll'), '--test'], {
-  env: { ...process.env, LAZYGAMING_PORT: String(port) }, stdio: ['ignore', 'ignore', 'pipe']
+const child = spawn('dotnet', [resolve(process.argv[2] || 'outputs/pc-package', 'StreemuPlay.Host.dll'), '--test'], {
+  env: { ...process.env, STREEMUPLAY_PORT: String(port) }, stdio: ['ignore', 'ignore', 'pipe']
 });
 let error = ''; child.stderr.on('data', chunk => error += chunk);
 try {
@@ -18,7 +18,7 @@ try {
   const index = await fetch(base); assert.ok(index.ok);
   assert.match(await index.text(), /src="platform.js"/);
   const adapter = await fetch(base + '/platform.js'); assert.ok(adapter.ok);
-  assert.match(await adapter.text(), /var LGPlatform/);
+  assert.match(await adapter.text(), /var SPPlatform/);
   const wasm = await fetch(base + '/stream-engine/moonlight-wasm.wasm'); assert.ok(wasm.ok);
   assert.equal(Buffer.from(await wasm.arrayBuffer()).subarray(0, 4).toString('hex'), '0061736d');
   assert.equal((await fetch(base + '/api/status')).status, 401, 'pacote preserva autenticação');

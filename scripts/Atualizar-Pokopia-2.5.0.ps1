@@ -5,9 +5,9 @@ $taskRoot = Split-Path -Parent $PSScriptRoot
 $taskOutput = Join-Path $taskRoot 'outputs\pokopia-2.5.0'
 $taskPackage = Join-Path $taskOutput $(if ($TaskbarFix) { 'pc-taskbar-fix' } elseif ($PresentationFix) { 'pc-presentation-fix' } else { 'pc' })
 $taskExpectedPackageHash = if ($TaskbarFix) { '3BBA55DEA6297B10322FEDEB9CF7F663AF91BA48A9C169D6FAF28FF0F620A6FA' } elseif ($PresentationFix) { 'B24A12F8DF861B03217A92B1FA18887CAF1358B132B30C239011911E8F264D59' } else { 'F0D68D9BEA59EF9AEF574D90EB7872BAAD0D271FFEB3007BA8CA10786FFFB815' }
-$taskTarget = Join-Path $taskRoot 'dist\LazyGaming'
-$taskExe = Join-Path $taskTarget 'LazyGaming.Host.exe'
-$taskData = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'LazyGaming'
+$taskTarget = Join-Path $taskRoot 'dist\StreemuPlay'
+$taskExe = Join-Path $taskTarget 'StreemuPlay.Host.exe'
+$taskData = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'StreemuPlay'
 $taskLibraryPath = Join-Path $taskData 'library'
 $taskManifestPath = Join-Path $taskOutput 'pokopia-local.json'
 $taskManifest = Get-Content -LiteralPath $taskManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -34,15 +34,15 @@ if ($taskShortcut.TargetPath -ne $taskManifest.Executable -or $taskShortcut.Work
     $taskShortcut.Arguments -notin $taskExpectedArguments) {
     throw 'O atalho mudou desde a preparação; confira o destino antes de atualizar.'
 }
-if ((Get-FileHash -LiteralPath (Join-Path $taskPackage 'LazyGaming.Host.dll') -ErrorAction Stop).Hash -ne $taskExpectedPackageHash) { throw 'Pacote preparado diferente do testado.' }
+if ((Get-FileHash -LiteralPath (Join-Path $taskPackage 'StreemuPlay.Host.dll') -ErrorAction Stop).Hash -ne $taskExpectedPackageHash) { throw 'Pacote preparado diferente do testado.' }
 $taskAllowedInstalledHashes = @('35E7341EAE5ABADED326A4EB2659A7B7935A231159B09691C0F4C76F256B1D47', 'F0D68D9BEA59EF9AEF574D90EB7872BAAD0D271FFEB3007BA8CA10786FFFB815', $taskExpectedPackageHash)
 if ($TaskbarFix) { $taskAllowedInstalledHashes += 'B24A12F8DF861B03217A92B1FA18887CAF1358B132B30C239011911E8F264D59' }
-if ((Get-FileHash -LiteralPath (Join-Path $taskTarget 'LazyGaming.Host.dll') -ErrorAction Stop).Hash -notin $taskAllowedInstalledHashes) { throw 'A instalação mudou; não substituir automaticamente.' }
+if ((Get-FileHash -LiteralPath (Join-Path $taskTarget 'StreemuPlay.Host.dll') -ErrorAction Stop).Hash -notin $taskAllowedInstalledHashes) { throw 'A instalação mudou; não substituir automaticamente.' }
 $taskStatus = Get-PokopiaUpdateIdle
 if (@($taskStatus.state.games | Where-Object id -eq $taskIdentity).Count -ne 1) { throw 'A entrada anterior do Pokopia não é única.' }
 $taskFreshLibrary = & $taskExe --inspect-library | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or @($taskFreshLibrary.games | Where-Object Id -eq $taskIdentity).Count -ne 1) { throw 'A descoberta atual não confirmou a entrada anterior.' }
-$taskProcess = Get-LazyGamingVerifiedHelper $taskExe
+$taskProcess = Get-StreemuPlayVerifiedHelper $taskExe
 $taskStart = $taskProcess.StartTime
 if (!$Apply) {
     @{diagnosticOnly=$true; installed=$false; games=@($taskStatus.state.games).Count; replacement=$taskIdentity; emulator=$taskManifest.Executable; content=$taskManifest.ContentPath} | ConvertTo-Json
@@ -66,7 +66,7 @@ foreach ($taskName in @('pairing.json','tv-recovery.json')) {
     } elseif ($taskName -eq 'pairing.json') { throw 'Vínculo principal ausente; auxiliar não encerrado.' }
 }
 $null = Get-PokopiaUpdateIdle
-if ($taskProcess.HasExited -or (Get-LazyGamingProcessImage $taskProcess.Id) -ne $taskExe -or
+if ($taskProcess.HasExited -or (Get-StreemuPlayProcessImage $taskProcess.Id) -ne $taskExe -or
     (Get-Process -Id $taskProcess.Id -ErrorAction Stop).StartTime -ne $taskStart) { throw 'O auxiliar mudou durante o backup; atualização cancelada.' }
 foreach ($taskName in $taskLinks.Keys) {
     if ((Get-FileHash -LiteralPath (Join-Path $taskData $taskName) -ErrorAction Stop).Hash -ne $taskLinks[$taskName]) { throw 'Vínculo mudou durante o backup; atualização cancelada.' }
@@ -96,11 +96,11 @@ try {
         (Test-Path -LiteralPath (Join-Path $taskData 'session.json')) -or (Test-Path -LiteralPath (Join-Path $taskData 'transport-session.json'))) { throw 'Há jogo ou sessão após a falha; restauração interrompida sem encerrar jogo.' }
     if ($taskNewProcess -and !$taskNewProcess.HasExited) {
         $null = Get-PokopiaUpdateIdle
-        if ((Get-LazyGamingProcessImage $taskNewProcess.Id) -ne $taskExe) { throw 'Identidade mudou; restauração interrompida.' }
+        if ((Get-StreemuPlayProcessImage $taskNewProcess.Id) -ne $taskExe) { throw 'Identidade mudou; restauração interrompida.' }
         $taskNewProcess.Kill()
         if (!$taskNewProcess.WaitForExit(10000)) { throw 'O auxiliar não terminou; restauração interrompida.' }
     }
-    if (@(Get-CimInstance Win32_Process -Filter "Name='LazyGaming.Host.exe'" -ErrorAction Stop).Count) { throw 'Há auxiliar ativo; restauração interrompida.' }
+    if (@(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe'" -ErrorAction Stop).Count) { throw 'Há auxiliar ativo; restauração interrompida.' }
     foreach ($taskPair in @(@($taskTarget,'host'),@($taskLibraryPath,'library'))) {
         $taskPath = [IO.Path]::GetFullPath($taskPair[0])
         $taskArchive = [IO.Path]::GetFullPath((Join-Path $taskBackup ($taskPair[1] + '-after-failure')))

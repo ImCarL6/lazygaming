@@ -1,11 +1,11 @@
-using LazyGaming;
+using StreemuPlay;
 
 static class LaunchIsolationTests
 {
     static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
     public static async Task Run()
     {
-        var root = Path.Combine(Path.GetTempPath(), "lg-launch-isolation-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "sp-launch-isolation-" + Guid.NewGuid().ToString("N"));
         var library = new GameLibrary(root, true);
         var local = library.Games.First() with { LaunchDirectory = root };
         var info = WindowsGames.LaunchInfo(local);

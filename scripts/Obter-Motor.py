@@ -38,7 +38,7 @@ if __name__ == '__main__':
         source = ROOT / 'outputs' / 'upstream' / 'Moonlight-1.19.0.wgt'
         source.parent.mkdir(parents=True, exist_ok=True)
         if not source.exists():
-            request = urllib.request.Request(URL, headers={'User-Agent': 'LazyGaming-build'})
+            request = urllib.request.Request(URL, headers={'User-Agent': 'StreemuPlay-build'})
             with urllib.request.urlopen(request, timeout=120) as response:
                 source.write_bytes(response.read())
     prepare(source, args.destination)

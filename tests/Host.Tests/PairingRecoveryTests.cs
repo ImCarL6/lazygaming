@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Text.Json;
 using System.Security.Cryptography;
 static class PairingRecoveryTests
@@ -6,7 +6,7 @@ static class PairingRecoveryTests
     static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
     public static void Run() {
-        var directory = Path.Combine(Path.GetTempPath(), "lg-recovery-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
+        var directory = Path.Combine(Path.GetTempPath(), "sp-recovery-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
         try {
             var security = new Security(directory); var initial = Json(security.Pair(security.Code));
             var recovery = new PairingRecovery(directory); var link = Json(recovery.Enroll(null));

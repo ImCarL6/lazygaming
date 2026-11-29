@@ -1,12 +1,13 @@
 ﻿param([switch]$SkipRestore)
 $ErrorActionPreference = 'Stop'
+$env:STREEMUPLAY_TESTE = '1' # instalador e desinstalador recusam rodar sem isolamento
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
     if (!$SkipRestore) {
-        dotnet restore LazyGaming.slnx --packages outputs/nuget
+        dotnet restore StreemuPlay.slnx --packages outputs/nuget
         if ($LASTEXITCODE -ne 0) { throw 'Falha na restauração.' }
     }
-    dotnet build LazyGaming.slnx --no-restore -m:1 -p:UseSharedCompilation=false
+    dotnet build StreemuPlay.slnx --no-restore -m:1 -p:UseSharedCompilation=false
     if ($LASTEXITCODE -ne 0) { throw 'Falha no build.' }
     foreach ($project in @('tests/Core.Tests', 'tests/Host.Tests')) {
         dotnet run --project $project --no-build

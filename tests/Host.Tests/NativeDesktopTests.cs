@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Drawing;
 
 static class NativeDesktopTests {

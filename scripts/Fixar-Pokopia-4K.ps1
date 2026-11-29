@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path -Parent $PSScriptRoot
 $taskScript = Join-Path $PSScriptRoot 'Configurar-Pokopia.py'
-$taskRegistrations = @(Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'LazyGaming\library\local-games.json') -Raw -Encoding UTF8 | ConvertFrom-Json)
+$taskRegistrations = @(Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'StreemuPlay\library\local-games.json') -Raw -Encoding UTF8 | ConvertFrom-Json)
 $taskCandidates = @($taskRegistrations | Where-Object { $_.Id -eq 'local-140985860802' -or $_.Metadata.Title -eq 'Pokémon Pokopia' })
 if ($taskCandidates.Count -ne 1 -or [IO.Path]::GetFileName($taskCandidates[0].Executable) -ne 'eglantine.exe' -or !$taskCandidates[0].ContentPath) { throw 'Não foi possível identificar o cadastro atual do Pokopia.' }
 $taskEmulatorDirectory = Split-Path -Parent $taskCandidates[0].Executable

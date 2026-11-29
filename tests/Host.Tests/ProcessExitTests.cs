@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Diagnostics;
 
 static class ProcessExitTests
@@ -22,6 +22,17 @@ static class ProcessExitTests
         Check(closing.Active().Count == 0 && lifetime.Disposed, "saída confirmada libera troca e descarta referência");
         var reused = new FakeLifetime(); closing.Add(new(42, "different.exe"), reused);
         Check(closing.Active().Single().Path == "different.exe", "PID reutilizado não herda identidade anterior");
+        // Consultas simultâneas (tela, sessão e atualização) com jogos saindo: nenhuma lê um handle já descartado.
+        using (var shared = new ClosingGames()) {
+            var stop = DateTime.UtcNow.AddMilliseconds(400);
+            var workers = Enumerable.Range(0, 4).Select(n => Task.Run(() => {
+                for (int i = 0; DateTime.UtcNow < stop; i++) {
+                    shared.Add(new(i % 8, "g.exe"), new StrictLifetime());
+                    shared.Active();
+                }
+            })).ToArray();
+            await Task.WhenAll(workers);
+        }
 
         var executable = ProcessImage.PathOf(Environment.ProcessId)!;
         using var child = Process.Start(new ProcessStartInfo(executable) { UseShellExecute = false, ArgumentList = { "--process-lifetime-fixture" } })!;
@@ -40,6 +51,12 @@ static class ProcessExitTests
         try { using var invalid = ProcessImage.Track(Environment.ProcessId, "different.exe"); } catch (InvalidOperationException) { mismatchRefused = true; }
         Check(mismatchRefused, "rastreamento não aceita imagem diferente da verificada");
         Console.WriteLine("PASS: saída transitória, processo inacessível, PID reutilizado e handle nativo com exit code259.");
+    }
+    // Como o handle real: consultar depois do descarte é erro.
+    sealed class StrictLifetime : IProcessLifetime {
+        int disposed;
+        public bool Exited { get { Thread.Yield(); ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) == 1, this); return true; } }
+        public void Dispose() => Interlocked.Exchange(ref disposed, 1);
     }
     sealed class FakeLifetime : IProcessLifetime { public bool Exited { get; set; } public bool Disposed; public void Dispose() => Disposed = true; }
 }

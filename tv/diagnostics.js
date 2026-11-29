@@ -1,7 +1,7 @@
 /* Falhas da interface: fila local pequena, envio autenticado ao próprio auxiliar. */
-var LGDiagnostics = (function () {
+var SPDiagnostics = (function () {
   'use strict';
-  var key = 'lazygaming-diagnostic-queue', queue = [], seen = {}, sending = false;
+  var key = 'streemuplay-diagnostic-queue', queue = [], seen = {}, sending = false;
   function clean(text) {
     return String(text || '').slice(0, 4000)
       .replace(/https?:\/\/[^\s)"<>]+/gi, '[endereço]')

@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 
 static void Check(bool value, string message) { if (!value) throw new Exception(message); }
 static byte[] Report(bool bluetooth = false) {

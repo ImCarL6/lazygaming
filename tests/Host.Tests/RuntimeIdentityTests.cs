@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Diagnostics;
 
 static class RuntimeIdentityTests
@@ -7,7 +7,7 @@ static class RuntimeIdentityTests
     public static void Run()
     {
         var executable = ProcessImage.PathOf(Environment.ProcessId)!;
-        var content = Path.Combine(Path.GetTempPath(), "lg-runtime-" + Guid.NewGuid().ToString("N"), "game content", "main");
+        var content = Path.Combine(Path.GetTempPath(), "sp-runtime-" + Guid.NewGuid().ToString("N"), "game content", "main");
         foreach (var server in new[] { false, true }) {
             var launch = new ProcessStartInfo(executable) { UseShellExecute = false };
             launch.ArgumentList.Add("--runtime-identity-fixture");

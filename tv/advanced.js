@@ -5,7 +5,7 @@
   if (typeof document === 'undefined' || !document.getElementById('advanced')) return;
   var library = null, integration = null, pc = null, busy = false;
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
-  function note(text) { LGNotices.show($('advLibraryNote'), text); }
+  function note(text) { SPNotices.show($('advLibraryNote'), text); }
   function render() {
     if (library) {
       var games = library.games.filter(function (g) { return g.enabled; }), steam = games.filter(function (g) { return g.origin === 'Steam'; });
@@ -36,7 +36,7 @@
   }
   async function guarded(task, text) {
     if (busy) return; busy = true; if (text) note(text);
-    try { await task(); playMenuSound('confirm'); } catch (e) { if (typeof LGDiagnostics !== 'undefined') LGDiagnostics.report('advanced-action-failed', e); note(e.message); } finally { busy = false; render(); }
+    try { await task(); playMenuSound('confirm'); } catch (e) { if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('advanced-action-failed', e); note(e.message); } finally { busy = false; render(); }
   }
   function save(change) { return guarded(async function () { library = await api('/api/hub/settings', Object.assign({}, library.preferences, change)); note('Salvo. Biblioteca atualizada.'); }, 'Salvando…'); }
   function saveFolders(folders) { return guarded(async function () { library = await api('/api/hub/settings', Object.assign({}, library.preferences, { folders: folders })); note('Pastas atualizadas. ' + library.games.filter(function (g) { return g.enabled; }).length + ' jogos na biblioteca.'); }, 'Procurando jogos…'); }
@@ -80,15 +80,15 @@
   $('advGuide').onclick = function () { if (integration) setIntegration({ blockSteamGuide: integration.blockSteamGuide === false }); };
   $('advReview').onclick = async function () {
     $('advanced').hidden = true; $('options').hidden = true;
-    if (window.LGFirstRun && await window.LGFirstRun.start(true)) { try { await refresh(); } catch (_) { } focusSelectedGame(); }
+    if (window.SPFirstRun && await window.SPFirstRun.start(true)) { try { await refresh(); } catch (_) { } focusSelectedGame(); }
     else { $('options').hidden = false; focusControl($('advancedSettings')); }
   };
   $('advTv').onclick = async function () {
     $('advanced').hidden = true; $('options').hidden = true;
-    if (window.LGFirstRun && await window.LGFirstRun.openTv()) focusSelectedGame();
+    if (window.SPFirstRun && await window.SPFirstRun.openTv()) focusSelectedGame();
     else { $('options').hidden = false; focusControl($('advancedSettings')); }
   };
   $('advCentral').onclick = function () { guarded(async function () { await api('/api/hub/launch', {}); note('Central aberta no navegador do PC.'); }); };
   $('advDiagnostics').onclick = function () { guarded(async function () { await api('/api/hub/diagnostics/open', {}); note('Relatório preparado. A pasta de relatórios foi aberta no PC.'); }); };
-  window.LGAdvanced = { close: close, get open() { return !$('advanced').hidden; } };
+  window.SPAdvanced = { close: close, get open() { return !$('advanced').hidden; } };
 }());

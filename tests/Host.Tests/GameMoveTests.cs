@@ -1,10 +1,10 @@
-using LazyGaming;
+using StreemuPlay;
 
 static class GameMoveTests
 {
     public static async Task Run(Action<bool, string> assert)
     {
-        var folder = Path.Combine(Path.GetTempPath(), "lazygaming-move-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(Path.GetTempPath(), "streemuplay-move-" + Guid.NewGuid().ToString("N"));
         try {
             var library = new GameLibrary(folder, true);
             var game = library.Games[0];

@@ -10,8 +10,8 @@ Recomendação para a fase atual: uma base de referência e branches de integra�
 
 | Situação encontrada no destino | Organização |
 | --- | --- |
-| Mesmo repositório compartilhado | `origin` aponta para `ImCarL6/lazygaming`; `origin/main` é a referência. Trabalho do Henrique em branch própria e PR para mudanças genéricas. |
-| Repositório próprio do Henrique | `origin` continua sendo o repositório dele; adicionar `upstream` apontando para `https://github.com/ImCarL6/lazygaming.git`. Não sobrescrever um remoto já existente. |
+| Mesmo repositório compartilhado | `origin` aponta para `Streemu/StreemuPlay`; `origin/main` é a referência. Trabalho do Henrique em branch própria e PR para mudanças genéricas. |
+| Repositório próprio do Henrique | `origin` continua sendo o repositório dele; adicionar `upstream` apontando para `https://github.com/Streemu/StreemuPlay.git`. Não sobrescrever um remoto já existente. |
 
 Inspecionar `git remote -v`, estado e histórico antes de escolher. Usar nome de branch compatível com as instruções locais; exemplos abaixo adotam `codex/`. Configurar usuário/email ou autenticação global não faz parte da migração. O acesso ao repositório privado precisa estar aceito na conta do destinatário.
 
@@ -28,7 +28,7 @@ git switch -c codex/integrar-base-0.15
 No mesmo repositório: `git fetch origin` e selecionar o commit alvo de `origin/main`. No repositório próprio, se `upstream` não existir:
 
 ```powershell
-git remote add upstream https://github.com/ImCarL6/lazygaming.git
+git remote add upstream https://github.com/Streemu/StreemuPlay.git
 git fetch upstream
 ```
 
@@ -60,7 +60,7 @@ Manter no repositório derivado um registro **sem segredos**, por exemplo `BASE-
 ```json
 {
   "schema": 1,
-  "upstream": "https://github.com/ImCarL6/lazygaming",
+  "upstream": "https://github.com/Streemu/StreemuPlay",
   "upstreamVersion": "0.15.0",
   "upstreamCommit": "dc1b281722db095d52a22bba3be426440f90ec28",
   "integrationMode": "manual-three-way",

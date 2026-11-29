@@ -61,7 +61,7 @@ await new Promise(resolve => setTimeout(resolve, 120)); assert.equal(fetched.len
 console.log('PASS: fundo PC ao vivo, cookie local, descarte em memória e parada ao ocultar menu.');
 
 const nativeClasses = new Set(), nativeCalls = []; let nativeMessage;
-const nativePc = { window: { LGNativeDesktop: { background: value => nativeCalls.push(value) }, chrome: { webview: { addEventListener: (_, handler) => nativeMessage = handler } } }, fetch: () => { throw Error('fundo nativo não pode buscar JPEG'); } };
+const nativePc = { window: { SPNativeDesktop: { background: value => nativeCalls.push(value) }, chrome: { webview: { addEventListener: (_, handler) => nativeMessage = handler } } }, fetch: () => { throw Error('fundo nativo não pode buscar JPEG'); } };
 vm.createContext(nativePc); vm.runInContext(source, nativePc);
 const nativeImage = { hidden: true };
 const nativeLive = new nativePc.DesktopLiveBackground({ classList: { add: c => nativeClasses.add(c), remove: c => nativeClasses.delete(c) } }, nativeImage, 'native-client');
@@ -88,7 +88,7 @@ await assert.rejects(resume.playSelected(), /TV ausente/); assert.equal(resumeCa
 console.log('PASS: Continuar TV prepara display antes do HDMI; Continuar PC preserva topologia.');
 const streamFlow = { desktop: false, local: false, choosePresentation: async () => 'stream', api: async (path, body) => { streamFlow.calls.push([path, body]); return path === '/api/stream/handoff' ? { applicationId: 'MoonLightS.MoonlightWasm', serverUid: 'host', appId: 12 } : { state: { games: [] } }; }, calls: [],
   message() {}, refresh: async () => {}, showStream: async () => streamFlow.calls.push(['stream']), showHdmi: async () => { throw Error('HDMI não pertence ao Stream'); } };
-streamFlow.window = { LGStream: {
+streamFlow.window = { SPStream: {
   prepare: async () => streamFlow.calls.push(['prepare-stream']),
   start: async () => streamFlow.calls.push(['embedded-stream'])
 } };
@@ -98,7 +98,7 @@ assert.equal(streamFlow.calls.find(c => /start$/.test(c[0]))[1].mode, 'stream');
 assert.equal(streamFlow.calls[0][0], 'prepare-stream', 'validar vídeo e pareamento antes de lançar jogo');
 assert.equal(streamFlow.calls.at(-1)[0], 'embedded-stream');
 streamFlow.calls.length = 0;
-streamFlow.window.LGStream.prepare = async () => { throw Error('pareamento indisponível'); };
+streamFlow.window.SPStream.prepare = async () => { throw Error('pareamento indisponível'); };
 await assert.rejects(streamFlow.play({id:'wilds'}), /pareamento indisponível/);
 assert.equal(streamFlow.calls.length, 0, 'falha de pareamento não inicia nem encerra jogo');
 resume.presentationMode = 'stream'; resume.api = async path => resumeCalls.push([path]); resume.reportStreamClient = async () => {};

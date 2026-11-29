@@ -206,9 +206,9 @@ function shortcutField(prefix, title, purpose) {
 }
 // Família do desenho: controle detectado; senão, a escolha manual; senão, silhueta aguardando.
 function artFamily() {
-  if (controllerKind) return LGControllerArt.family(controllerKind, controllerName);
+  if (controllerKind) return SPControllerArt.family(controllerKind, controllerName);
   const choice = setupPending ? $('setupControllerSource').value : $('controllerSource').value;
-  return choice === 'auto' ? 'generic' : LGControllerArt.family(choice);
+  return choice === 'auto' ? 'generic' : SPControllerArt.family(choice);
 }
 function gestureText(binding) {
   const names = buttonNames(binding.buttons) || 'o botão escolhido', seconds = (binding.holdMs/1000).toLocaleString('pt-BR');
@@ -234,18 +234,21 @@ function updateShortcut(prefix) {
   $(prefix+'Value').textContent = name ? name + ' · ' + buttonNames(binding.buttons) : '';
   const family = artFamily(), card = $(prefix+'Art').closest('fieldset');
   sentenceInto($(prefix+'Sentence'), current, card.dataset.purpose);
-  LGControllerArt.render($(prefix+'Art'), { family, buttons: current.buttons, gesture: current.gesture, holdMs: current.holdMs, waiting: family === 'generic', listening: capturePrefix === prefix });
+  SPControllerArt.render($(prefix+'Art'), { family, buttons: current.buttons, gesture: current.gesture, holdMs: current.holdMs, waiting: family === 'generic', listening: capturePrefix === prefix });
   if (prefix === 'setupLauncherShortcut') renderSetupMouse();
 }
 // Cartão somente leitura do mouse no primeiro uso (padrão do controle detectado).
 function renderSetupMouse() {
-  const options = setupMouseOptions, binding = options && (options.mouse || options.mouseBinding), family = artFamily();
+  const options = setupMouseOptions, family = artFamily(), chosen = bindings.has('setupLauncherShortcut') && shortcutValue('setupLauncherShortcut');
+  let binding = options && (options.mouse || options.mouseBinding);
+  // Mesmo botão e gesto do launcher: o mouse usa o outro gesto (a mesma regra do host ao salvar).
+  if (binding && chosen && binding.buttons === chosen.buttons && binding.gesture === chosen.gesture) binding = { ...binding, gesture: binding.gesture === 'hold' ? 'double-tap' : 'hold' };
   $('setupMouseCard').hidden = !binding || family === 'generic';
   if ($('setupMouseCard').hidden) return;
   sentenceInto($('setupMouseSentence'), binding, 'mouse');
-  LGControllerArt.render($('setupMouseArt'), { family, buttons: binding.buttons, gesture: binding.gesture, holdMs: binding.holdMs });
+  SPControllerArt.render($('setupMouseArt'), { family, buttons: binding.buttons, gesture: binding.gesture, holdMs: binding.holdMs });
   const dualsense = family === 'dualsense';
-  $('setupTouchDemo').hidden = !dualsense; if (dualsense) LGControllerArt.touchpadDemo($('setupTouchDemo'));
+  $('setupTouchDemo').hidden = !dualsense; if (dualsense) SPControllerArt.touchpadDemo($('setupTouchDemo'));
   $('setupMouseMoves').textContent = dualsense ? 'Deslize no touchpad para mover · pressione para clicar · pressione e deslize para arrastar.' : 'O analógico direito move o cursor; ' + buttonNames(options.rightClick ?? 32) + ' clica e ' + buttonNames(options.leftClick ?? 16) + ' faz o clique direito.';
 }
 function showShortcut(prefix, binding) { bindings.set(prefix,{...binding}); $(prefix+'Gesture').value = binding.gesture; $(prefix+'Hold').value = binding.holdMs; updateShortcut(prefix); }
@@ -273,8 +276,8 @@ function endCapture() {
 }
 function pointerLabels() { $('mouseSpeedValue').textContent = $('mouseSpeed').value; $('mouseDeadzoneValue').textContent = $('mouseDeadzone').value + '%'; $('mouseCurveValue').textContent = $('mouseCurve').value; }
 for (const id of ['mouseSpeed','mouseDeadzone','mouseCurve']) $(id).oninput = pointerLabels;
-const titles = { library: ['Biblioteca', 'Confira os jogos e gerencie o que aparece no launcher.'], folders: ['Pastas e busca', 'Defina onde encontrar jogos e quando atualizar a biblioteca.'], add: ['Adicionar jogo', 'Traga uma instalação local para o seu launcher.'], system: ['Configurações', 'Ajuste as opções do LazyGaming neste PC.'] };
-function notice(text, error = false) { LGNotices.show($('notice'), text); $('notice').hidden = !text; $('notice').classList.toggle('error', error); LGNotices.show($('dialogNotice'), $('gameDialog').open ? text : ''); }
+const titles = { library: ['Biblioteca', 'Confira os jogos e gerencie o que aparece no launcher.'], folders: ['Pastas e busca', 'Defina onde encontrar jogos e quando atualizar a biblioteca.'], add: ['Adicionar jogo', 'Traga uma instalação local para o seu launcher.'], system: ['Configurações', 'Ajuste as opções do ' + SPBrand.name + ' neste PC.'] };
+function notice(text, error = false) { SPNotices.show($('notice'), text); $('notice').hidden = !text; $('notice').classList.toggle('error', error); SPNotices.show($('dialogNotice'), $('gameDialog').open ? text : ''); }
 async function api(path, body, options = {}) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -287,16 +290,16 @@ async function api(path, body, options = {}) {
   catch (error) {
     if (controller.signal.aborted) {
       if (options.signal?.aborted) throw error;
-      throw Error('O LazyGaming demorou para responder. Tente novamente.');
+      throw Error('O ' + SPBrand.name + ' demorou para responder. Tente novamente.');
     }
-    showOffline(false); throw Error('Abra o LazyGaming para continuar.');
+    showOffline(false); throw Error('Abra o ' + SPBrand.name + ' para continuar.');
   }
   if(response.status === 401) { showOffline(true); throw Error('Reabra a Central para continuar.'); }
   let result;
   try { result = await response.json(); }
   catch (error) {
     if (options.signal?.aborted) throw error;
-    throw Error(controller.signal.aborted ? 'O LazyGaming demorou para responder. Tente novamente.' : 'O LazyGaming enviou uma resposta incompleta. Tente novamente.');
+    throw Error(controller.signal.aborted ? 'O ' + SPBrand.name + ' demorou para responder. Tente novamente.' : 'O ' + SPBrand.name + ' enviou uma resposta incompleta. Tente novamente.');
   }
   if (!response.ok) throw Object.assign(Error(result.error || 'Não foi possível concluir a operação.'), { status: response.status }); return result;
   } finally { clearTimeout(timeout); options.signal?.removeEventListener('abort', cancel); }
@@ -312,7 +315,7 @@ async function pick(kind) {
   try { return (await api('/api/hub/pick', { kind }, { signal: request.signal })).path; }
   catch (error) {
     if (request.signal.aborted) notice('Seleção cancelada.');
-    else { if (typeof LGDiagnostics !== 'undefined') LGDiagnostics.report('hub-picker-failed', error); if (!offline) notice(error.message, true); }
+    else { if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('hub-picker-failed', error); if (!offline) notice(error.message, true); }
     return null;
   } finally { pickerRequest = null; status.hidden = true; }
 }
@@ -320,10 +323,10 @@ $('cancelPick').onclick = () => pickerRequest?.abort();
 $('cancelDialogPick').onclick = () => pickerRequest?.abort();
 $('gameDialog').addEventListener('close', () => pickerRequest?.abort());
 window.addEventListener('pagehide', () => { pickerRequest?.abort(); cancelCatalog(); cancelWallpaperSearch(); });
-function rememberReopen(available) { if(available)sessionStorage.setItem('lg-reopen','yes'); $('reopenClient').hidden = sessionStorage.getItem('lg-reopen') !== 'yes'; }
+function rememberReopen(available) { if(available)sessionStorage.setItem('sp-reopen','yes'); $('reopenClient').hidden = sessionStorage.getItem('sp-reopen') !== 'yes'; }
 function showOffline(expired) {
   offline=true; endCapture(); $('offlinePanel').hidden=false; $('notice').hidden=true;
-  $('offlineTitle').textContent=expired ? 'Reabra a Central' : 'LazyGaming fechado';
+  $('offlineTitle').textContent=expired ? 'Reabra a Central' : SPBrand.name + ' fechado';
   $('offlineText').textContent=expired ? 'A conexão desta janela expirou.' : 'Abra o aplicativo para continuar.';
   $('connection').textContent='Fechado';document.body.classList.add('offline');
   $('content').inert=true;document.querySelector('nav').inert=true;$('scan').disabled=true;
@@ -358,7 +361,7 @@ async function run(action, message) {
   if (pickerRequest) { notice('Conclua ou cancele a seleção de arquivo antes de continuar.'); pickerCancelButton().focus(); return; }
   working = true; $('scan').disabled = true;
   try { await action(); if (message) notice(message); }
-  catch (error) { if (typeof LGDiagnostics !== 'undefined') LGDiagnostics.report('hub-action-failed', error); if(!offline)notice(error.message, true); }
+  catch (error) { if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('hub-action-failed', error); if(!offline)notice(error.message, true); }
   finally { working = false; $('scan').disabled = offline; }
 }
 function el(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
@@ -420,6 +423,71 @@ async function saveSettings(change) { snapshot = await api('/api/hub/settings', 
 async function addFolder(path) {
   if (!path) return; await saveSettings({ folders: [...snapshot.preferences.folders, { path, enabled: true }] }); $('folderPath').value = ''; notice('Pasta adicionada e biblioteca atualizada.');
 }
+// Seção Streemu (ponte, P3). O estado vem pronto do auxiliar (PcHub.StreemuSnapshot); aqui só texto e botões.
+let streemuInfo = null;
+function streemuRender(info) {
+  streemuInfo = info; const panel = $('streemuPanel'), state = info?.estado;
+  panel.hidden = !info || info.disponivel === false || !['nao-instalado', 'desconectado', 'pareando', 'conectado'].includes(state);
+  if (panel.hidden) return;
+  const texts = {
+    'nao-instalado': ['Streemu não instalado', 'Instale o Streemu neste PC para transmitir seus jogos aos amigos e depois volte aqui para conectar.'],
+    desconectado: ['Não conectado', 'Conecte para transmitir o jogo pelo launcher. O Streemu abre e pede a sua permissão.'],
+    pareando: ['Aguardando a sua permissão no Streemu', 'Confira se o mesmo código aparece no Streemu e toque em Permitir. Se a janela não apareceu, abra o Streemu.'],
+    conectado: [info.aoVivo ? 'Conectado · live no ar' : 'Conectado', info.canal ? 'Pronto para transmitir pelo launcher.' : 'Abra o Streemu para transmitir pelo launcher.']
+  }[state];
+  $('streemuStatus').textContent = texts[0]; $('streemuNote').textContent = texts[1];
+  $('streemuCode').hidden = state !== 'pareando' || !info.codigo; $('streemuCode').textContent = info.codigo ? 'Código ' + info.codigo.replace(/^(\d{3})(\d{3})$/, '$1 $2') : '';
+  $('streemuMessage').hidden = !info.mensagem; $('streemuMessage').textContent = info.mensagem || '';
+  $('streemuConnect').hidden = state !== 'desconectado'; $('streemuCancel').hidden = state !== 'pareando'; $('streemuDisconnect').hidden = state !== 'conectado';
+}
+// Atualizações: o estado vem pronto do PC (/api/hub/update); aqui só se escolhe o texto e quais botões aparecem.
+let updateInfo = null;
+function updateRender(info) {
+  updateInfo = info; if (!info) return;
+  $('updatePanel').hidden = false;
+  const busy = info.working || ['checking', 'downloading', 'installing'].includes(info.state);
+  $('updateVersion').textContent = 'Versão instalada: ' + info.version;
+  $('updateAuto').checked = !!info.enabled;
+  const latest = info.latest;
+  let status, note = '';
+  if (info.state === 'checking') status = 'Procurando atualização…';
+  else if (info.state === 'downloading') status = 'Baixando a versão ' + latest + '…';
+  else if (info.state === 'installing') { status = 'Instalando a versão ' + latest + '…'; note = 'O Streemu Play fecha e abre de novo sozinho em instantes.'; }
+  else if (info.state === 'ready' && info.blockers?.length) { status = 'A versão ' + latest + ' está pronta.'; note = 'Vai instalar quando estes pontos terminarem: ' + info.blockers.join('; ') + '.'; }
+  else if (info.state === 'ready') { status = 'A versão ' + latest + ' está pronta para instalar.'; }
+  else if (info.state === 'failed') { status = latest ? 'Não foi possível atualizar para a versão ' + latest + '.' : 'Não foi possível procurar atualização.'; note = info.reason || ''; }
+  else if (latest && info.portable) { status = 'Há uma versão nova: ' + latest + '.'; note = 'Esta é uma cópia portátil. Baixe a versão nova e substitua os arquivos manualmente.'; }
+  else if (latest) { status = 'Há uma versão nova: ' + latest + '.'; note = info.enabled ? 'Ela será instalada sozinha quando o PC estiver livre.' : 'A atualização automática está desligada. Use Atualizar agora quando quiser.'; }
+  // "Mais recente" só com consulta bem-sucedida (o PC diz em upToDate); sem consulta, sem release ou com erro, texto neutro.
+  else if (info.upToDate) { status = 'Você está na versão mais recente.'; note = info.reason || ''; }
+  else if (!info.lastChecked) { status = 'Ainda não procuramos uma versão nova.'; note = info.reason || 'Use Procurar agora para conferir.'; }
+  else { status = 'Não foi possível confirmar se há versão nova.'; note = info.reason || 'Use Procurar agora para tentar de novo.'; }
+  $('updateStatus').textContent = status; $('updateNote').textContent = note;
+  $('updateCheck').disabled = busy; $('updateApply').hidden = !info.canApply; $('updateApply').disabled = busy;
+  // O aviso é entregue uma vez (o PC apaga depois do ack); a tela o mantém até a página ser recarregada.
+  const shown = info.notice || updateShownNotice; if (info.notice) updateShownNotice = info.notice;
+  $('updateNotice').hidden = !shown;
+  $('updateNotice').textContent = !shown ? '' : shown.kind === 'updated' ? 'Atualizado para a versão ' + shown.version + '.' + (shown.reason ? ' ' + shown.reason : '') : 'A atualização para a versão ' + (shown.version || 'nova') + ' não foi concluída. ' + (shown.reason || '');
+  const notice = info.notice ? JSON.stringify(info.notice) : null;
+  if (!notice) updateNoticeAcked = null;
+  else if (notice !== updateNoticeAcked) { updateNoticeAcked = notice; api('/api/hub/update/ack', {}).catch(() => {}); }
+}
+let updateNoticeAcked = null, updateShownNotice = null;
+async function updateRefresh() { updateRender(await api('/api/hub/update')); }
+async function updateAct(path, body = {}) {
+  try { updateRender(await api(path, body)); }
+  catch (error) { updateRefresh().catch(() => {}); throw error; }   // o pedido pode ter demorado; o PC segue trabalhando e o estado real vem do próximo refresh
+}
+// Acompanha consulta, download e instalação no PC (um pedido por vez, mesmo com outra operação da Central em andamento).
+let updatePolling = false;
+async function updatePoll() {
+  if (updatePolling || offline || view !== 'system' || document.visibilityState !== 'visible') return;
+  if (!(updateInfo?.working || ['checking', 'downloading', 'installing'].includes(updateInfo?.state))) return;
+  updatePolling = true;
+  try { await updateRefresh(); } catch (_) {} finally { updatePolling = false; }
+}
+async function streemuRefresh() { streemuRender(await api('/api/hub/streemu')); }
+async function streemuAct(path) { streemuRender(await api(path, {})); }
 async function system() {
   const [state, pc] = await Promise.all([api('/api/status'), api('/api/hub/pc-settings')]);
   const audio = pc.audio; pcPreferences = pc.preferences;
@@ -447,6 +515,8 @@ async function system() {
   $('displayNote').textContent = state.displays.note || '';
   $('audio').replaceChildren(...audio.map(device => button(device.name + (device.current ? ' · Em uso' : ''), async () => { await api('/api/audio', { id: device.id }); await system(); notice('Saída de áudio atualizada.'); })));
   if (!audio.length) $('audio').append(el('p', 'muted', 'Nenhuma saída disponível nesta sessão.'));
+  try { await streemuRefresh(); } catch (_) { $('streemuPanel').hidden = true; }
+  try { await updateRefresh(); } catch (_) { $('updatePanel').hidden = true; }
   const controller = state.controller || {};
   $('activity').checked = state.enabled;
   paths($('systemStatus'), [['Aplicativo', state.enabled ? 'Ativo neste PC' : 'Pausado'], ['Versão', state.version], ['Biblioteca', state.state.games.length + ' jogos'], ['Controle', controller.connected ? 'Conectado' : 'Confira a conexão USB ou Bluetooth'], ['Busca automática', snapshot.preferences.automatic && state.enabled ? 'Ativada' : 'Pausada']]);
@@ -537,6 +607,17 @@ $('initialSetup').onsubmit = event => {
 };
 $('samsungLearn').onclick = () => { document.querySelector('[data-view="system"]').click(); setTimeout(() => $('tvIntegration').scrollIntoView({behavior:'smooth',block:'center'}),100); };
 $('samsungDismiss').onclick = () => run(async () => { await api('/api/hub/samsung-hint/dismiss',{}); $('samsungHint').hidden = true; });
+$('updateAuto').onchange = async () => {
+  const wanted = $('updateAuto').checked;
+  await run(() => updateAct('/api/hub/update', { autoUpdate: wanted }), wanted ? 'Atualização automática ligada.' : 'Atualização automática desligada. Nenhuma consulta será feita sozinha.');
+  // Recusado ou com falha: volta ao que está salvo no PC.
+  $('updateAuto').checked = updateInfo ? !!updateInfo.enabled : !wanted;
+};
+$('updateCheck').onclick = () => run(() => updateAct('/api/hub/update/check'));
+$('updateApply').onclick = () => run(() => updateAct('/api/hub/update/apply'));
+$('streemuConnect').onclick = () => run(() => streemuAct('/api/hub/streemu/conectar'));
+$('streemuCancel').onclick = () => run(() => streemuAct('/api/hub/streemu/cancelar'));
+$('streemuDisconnect').onclick = () => run(async () => { await streemuAct('/api/hub/streemu/desconectar'); notice('Desconectado do Streemu neste PC. Para conectar de novo, use Conectar ao Streemu.'); });
 $('tvCode').onclick = () => run(async () => {
   const pc = await api('/api/hub/pc-settings');
   if (pc.tvSetup.paired && !confirm('Parear uma nova TV substitui o vínculo atual. Para a mesma TV, prefira Recuperar conexão no app. Gerar código?')) return;
@@ -551,3 +632,6 @@ start();
 setInterval(() => { if (!offline && !working && snapshot && !$('gameDialog').open && document.visibilityState === 'visible') reload().catch(error => { if(!offline)notice(error.message, true); }); }, 15000);
 setInterval(() => { if (!offline && setupPending && !working && !finishing && document.visibilityState === 'visible') refreshSetup().catch(error => { if(!offline)$('setupError').textContent = error.message; }); },2000);
 setInterval(refreshController,750);
+// Enquanto espera a permissão no Streemu, acompanha o pedido (sem janela aberta ou fora da aba, não consulta).
+setInterval(updatePoll, 1500);
+setInterval(() => { if (!offline && !working && view === 'system' && streemuInfo?.estado === 'pareando' && document.visibilityState === 'visible') streemuRefresh().catch(() => {}); }, 1000);

@@ -1,11 +1,21 @@
 import { execFileSync } from 'node:child_process';
-import { X509Certificate } from 'node:crypto';
+import { createHash, X509Certificate } from 'node:crypto';
 
 // Somente estas duas CAs públicas, identificadas pelo certificado DER. Chaves e
 // certificados pessoais continuam proibidos, inclusive dentro de SamsungCA.
 const publicCa = new Map([
-  ['src/LazyGaming.Host/SamsungCA/vd_tizen_dev_author_ca.cer','5079196a1c32872a8bce74523fc12ad3557e2d87c56fafba7c6d09dced13b710'],
-  ['src/LazyGaming.Host/SamsungCA/vd_tizen_dev_public2.crt','bf18859eb024cc1d63f008dcddd643077b0de53e958f35993ff0088d1a1d31ae']
+  ['src/StreemuPlay.Host/SamsungCA/vd_tizen_dev_author_ca.cer','5079196a1c32872a8bce74523fc12ad3557e2d87c56fafba7c6d09dced13b710'],
+  ['src/StreemuPlay.Host/SamsungCA/vd_tizen_dev_public2.crt','bf18859eb024cc1d63f008dcddd643077b0de53e958f35993ff0088d1a1d31ae']
+]);
+
+// Imagens da marca, uma a uma e presas ao conteúdo exato: trocar a imagem exige revisar e atualizar o SHA-256.
+const brandImages = new Map([
+  ['assets/marca/icone-fundo.png','98d9c918402500d85fac8620ac7c8f1524866be34751d113529f6dd25515131e'],
+  ['assets/marca/icone.png','dbbce9d1ec822d2d1fca8c945c89332b983accd0d211dbad4e952db228e6cc1b'],
+  ['assets/marca/logo.png','08e5944e91efad83bf742b159d031be041d07453c034fcced95b2f3b21bc856c'],
+  ['src/StreemuPlay.Host/app.ico','593a55f6e6411a24d6136a9335c9c2c1c7265b3574897af789fdcbea88cd3b09'],
+  ['tv/icon.png','54c4fe98a78d75a2a155ff0a90a59001c51683864f07ea5c1dd2d954ccb02a38'],
+  ['tv/marca.png','d57ecb56b133d3071e3f32c26a5b494c51f2a8c126124cf1d6902368391c8ace']
 ]);
 
 // Inspect the actual Git index, not untracked private data or a different working copy.
@@ -24,7 +34,8 @@ for (const file of files) {
   const privateDoc = file.startsWith('docs/') && ![
     'docs/ARQUITETURA.md', 'docs/CONTROLES.md', 'docs/DESENVOLVIMENTO.md',
     'docs/MIGRACAO-0.15.md', 'docs/INTEGRACAO-TV.md', 'docs/ATUALIZACOES-COMPARTILHADAS.md',
-    'docs/PROMPT-HENRIQUE-0.15.md', 'docs/ESTADO-DERIVADO-MODELO.md', 'docs/VERSOES-DE-JOGO.md', 'docs/PC-PARA-AMIGOS.md'
+    'docs/PROMPT-HENRIQUE-0.15.md', 'docs/ESTADO-DERIVADO-MODELO.md', 'docs/VERSOES-DE-JOGO.md', 'docs/PC-PARA-AMIGOS.md',
+    'docs/PLANO-PONTE-STREEMU.md', 'docs/MIGRACAO-STREEMUPLAY.md'
   ].includes(file);
   if ((forbidden.test(file) && !publicCa.has(file)) || privateDoc) { console.error('Arquivo privado/produto de build no índice:', file); failures++; continue; }
   const bytes = execFileSync('git', ['show', `:${file}`], { maxBuffer: 16 * 1024 * 1024 });
@@ -33,6 +44,10 @@ for (const file of files) {
       if (!/^\s*-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\s*$/.test(bytes.toString('utf8')) ||
           new X509Certificate(bytes).fingerprint256.replaceAll(':','').toLowerCase() !== publicCa.get(file)) throw Error();
     } catch { console.error('CA pública diferente da origem fixada:', file); failures++; }
+    continue;
+  }
+  if (brandImages.has(file)) {
+    if (createHash('sha256').update(bytes).digest('hex') !== brandImages.get(file)) { console.error('Imagem da marca diferente da revisada:', file); failures++; }
     continue;
   }
   if (file.endsWith('.wav')) {

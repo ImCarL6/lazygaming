@@ -40,5 +40,5 @@
     return hex(sha(key.map(function (n) { return n ^ 92; }).concat(sha(key.map(function (n) { return n ^ 54; }).concat(utf8(message))))));
   }
   function nonce() { var bytes = new Uint8Array(16); crypto.getRandomValues(bytes); return hex(Array.from(bytes)); }
-  root.LGCrypto = { hmac: hmac, nonce: nonce, sha: function (text) { return hex(sha(utf8(text))); } };
+  root.SPCrypto = { hmac: hmac, nonce: nonce, sha: function (text) { return hex(sha(utf8(text))); } };
 })(typeof window !== 'undefined' ? window : globalThis);

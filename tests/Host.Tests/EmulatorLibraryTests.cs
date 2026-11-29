@@ -1,11 +1,11 @@
-using LazyGaming;
+using StreemuPlay;
 
 // Emulador: uma capa por jogo, arquivos do mesmo jogo viram escolha de idioma; o emulador sozinho não vira jogo.
 static class EmulatorLibraryTests
 {
     static void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
     public static void Run() {
-        var root = Path.Combine(Path.GetTempPath(), "lg-emu-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "sp-emu-" + Guid.NewGuid().ToString("N"));
         try {
             var emu = Path.Combine(root, "PokeDinner-Eglantine-2.5.0", "eglantine.exe"); Directory.CreateDirectory(Path.GetDirectoryName(emu)!); File.WriteAllText(emu, "");
             Directory.CreateDirectory(Path.Combine(root, "NUP"));
@@ -14,7 +14,7 @@ static class EmulatorLibraryTests
             var poko = found.Single(g => g.Name == "Pokémon Pokopia");
             Assert(found.Count == 2 && found.Any(g => g.Name == "Mario Kart World" && g.Choices == null), "dois jogos, sem o arquivo inválido");
             Assert(poko.ChoiceLabel == "Idioma" && poko.Choices!.Length == 2 && poko.Choices[0].Id == "pt-br" && poko.Choices[1].Name == "Original", "Pokopia com Português primeiro e Original");
-            Assert(poko.ProcessPath == emu && poko.LaunchArguments!.SequenceEqual(new[] { "-f", "-g", poko.Choices[0].ContentPath }), "abre pelo Eglantine com o conteúdo escolhido");
+            Assert(poko.ProcessPath == emu && poko.LaunchArguments!.SequenceEqual(new[] { "-f", "-g", poko.Choices![0].ContentPath! }), "abre pelo Eglantine com o conteúdo escolhido");
             Assert(EmulatorLibrary.Index(emu, root, f => !f.EndsWith("invalido.nup")).First(g => g.Name == poko.Name).Id == poko.Id, "id estável entre buscas");
             Assert(poko.LocalMetadata == null, "sem imagem ao lado, sem ficha local");
             File.WriteAllText(Path.Combine(root, "NUP", "Pokopia - capa.jpg"), "x"); File.WriteAllText(Path.Combine(root, "NUP", "Pokopia - fundo.png"), "x");
@@ -52,7 +52,7 @@ static class EmulatorLibraryTests
     sealed class EncyclopediaHandler : HttpMessageHandler {
         public int ImageRequests;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-            if (!request.Headers.UserAgent.ToString().StartsWith("LazyGaming/", StringComparison.Ordinal))
+            if (!request.Headers.UserAgent.ToString().StartsWith("StreemuPlay/", StringComparison.Ordinal))
                 return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden));
             if (request.RequestUri!.Host == "en.wikipedia.org")
                 return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("""{"query":{"pages":{"1":{"title":"Pokémon Pokopia","index":1,"original":{"source":"https://upload.wikimedia.org/test-cover.png"}}}}}""") });

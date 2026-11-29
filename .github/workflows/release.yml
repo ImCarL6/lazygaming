@@ -1,0 +1,101 @@
+name: Release
+# Gera o instalador e o pacote do Streemu Play. Tag v* gera também um RASCUNHO de release (nunca publica);
+# execução manual só gera os arquivos como artifact. Quem publica é uma pessoa, depois de conferir o rascunho.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Configurar .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Conferir a tag com a versão do projeto
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node scripts/Verificar-Versao.mjs --tag "$env:RELEASE_TAG"
+      - name: Conferir que o commit da tag está na main
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'O commit desta tag não está na main. Faça a tag a partir da main.' }
+      - name: Instalar dependências de desenvolvimento
+        run: python -m pip install -r requirements-dev.txt
+      - name: Auditar arquivos preparados no Git
+        run: node scripts/Auditar-Git.mjs
+      - name: Obter e verificar o motor Moonlight
+        run: python scripts/Obter-Motor.py
+      - name: Executar a suíte de validação
+        run: ./scripts/Testar.ps1
+        shell: pwsh
+      - name: Gerar o pacote, o instalador e o versao.json
+        run: ./scripts/Montar-Release.ps1 -OutputDirectory release-files
+        shell: pwsh
+      - name: Guardar os arquivos da release
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: release-files/*
+          if-no-files-found: error
+          retention-days: 30
+  rascunho:
+    # Só em tag. Não executa código do repositório: baixa o artifact e cria o rascunho com o GITHUB_TOKEN.
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: release-draft-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: Baixar os arquivos gerados
+        uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: release-files
+      - name: Criar o rascunho da release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # Nunca sobrescreve uma release que já existe (rascunho ou publicada).
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Já existe uma release para $RELEASE_TAG; nada foi alterado." >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" --draft --verify-tag --title "Streemu Play $RELEASE_TAG" \
+            --notes "Rascunho gerado automaticamente. Confira os arquivos e os .sha256, escreva as notas e publique manualmente. Os executáveis não são assinados." \
+            release-files/*

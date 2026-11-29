@@ -10,7 +10,7 @@
 *.pri
 *.csr
 *.crt
-!src/LazyGaming.Host/SamsungCA/vd_tizen_dev_public2.crt
+!src/StreemuPlay.Host/SamsungCA/vd_tizen_dev_public2.crt
 /private/
 /certificates/
 /logs/
@@ -38,11 +38,13 @@ __pycache__/
 !/docs/CONTROLES.md
 !/docs/DESENVOLVIMENTO.md
 !/docs/MIGRACAO-0.15.md
+!/docs/MIGRACAO-STREEMUPLAY.md
 !/docs/INTEGRACAO-TV.md
 !/docs/ATUALIZACOES-COMPARTILHADAS.md
 !/docs/PROMPT-HENRIQUE-0.15.md
 !/docs/ESTADO-DERIVADO-MODELO.md
 !/docs/VERSOES-DE-JOGO.md
+!/docs/PLANO-PONTE-STREEMU.md
 !/docs/PC-PARA-AMIGOS.md
 pairing.json
 tv-recovery.json

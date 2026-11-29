@@ -1,13 +1,13 @@
 using System.Text.Json;
 using System.Drawing;
 using System.Windows.Forms;
-using LazyGaming;
+using StreemuPlay;
 
 static class LauncherScaleFixture
 {
     public static async Task Run(bool legacyDpi)
     {
-        var data = Path.Combine(Path.GetTempPath(), "lg-scale-fixture-" + Guid.NewGuid().ToString("N"));
+        var data = Path.Combine(Path.GetTempPath(), "sp-scale-fixture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(data);
         // O auxiliar cria primeiro a janela oculta de feedback em outra thread.
         // Reproduzir a ordem, pois ela inicializa o modo DPI do WinForms.

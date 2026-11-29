@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Os binários saem sem o caminho da máquina onde foram compilados (o pacote é público). -->
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+  </PropertyGroup>
+</Project>

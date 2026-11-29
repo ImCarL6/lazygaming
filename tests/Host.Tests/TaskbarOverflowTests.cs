@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 
 static class TaskbarOverflowTests
 {

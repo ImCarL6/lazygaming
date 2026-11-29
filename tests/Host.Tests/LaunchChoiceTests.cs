@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Text.Json;
 
 static class LaunchChoiceTests
@@ -7,7 +7,7 @@ static class LaunchChoiceTests
     static async Task Refused(Func<Task> action) { try { await action(); } catch (InvalidOperationException) { return; } throw new Exception("Unsafe launch accepted"); }
     public static async Task Run()
     {
-        var root = Path.Combine(Path.GetTempPath(), "lg-choices-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "sp-choices-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try {
             var library = new GameLibrary(root, true);

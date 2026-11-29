@@ -1,11 +1,11 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Drawing;
 
 static class GameResolutionTests
 {
     static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     public static void Run() {
-        var root = Path.Combine(Path.GetTempPath(), "lg-video-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
+        var root = Path.Combine(Path.GetTempPath(), "sp-video-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
         try {
             var path = Path.Combine(root, "settings.jkr");
             var original = "return {[\"WINDOW\"]={[\"screenmode\"]=\"Borderless\",[\"selected_display\"]=2,[\"vsync\"]=1,[\"DISPLAYS\"]={[1]={[\"w\"]=4096,},},},[\"QUEUED_CHANGE\"]={},[\"SOUND\"]={[\"volume\"]=50,},[\"language\"]=\"pt_BR\",[\"note\"]=\"brace } and \\\"quotes\\\"\",}";
@@ -18,6 +18,10 @@ static class GameResolutionTests
             BalatroDisplayProfile.Prepare(game, root, () => new(2, new(-2560, 0, 2560, 1440)), path);
             configured = BalatroDisplayProfile.Decode(File.ReadAllBytes(path));
             Check(configured.Contains("[\"w\"]=2560,[\"h\"]=1440"), "outro PC/tela usa sua resolução, sem forçar 4K");
+            // Registro em uso (ex.: antivírus): o jogo abre sem o ajuste e nada muda.
+            using (new FileStream(Path.Combine(root, BalatroDisplayProfile.Journal), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                BalatroDisplayProfile.Prepare(game, root, () => new(1, new(0, 0, 1920, 1080)), path);
+            Check(BalatroDisplayProfile.Decode(File.ReadAllBytes(path)) == configured, "registro em uso não impede abrir nem muda o jogo");
             File.WriteAllBytes(path, BalatroDisplayProfile.Encode(configured.Replace("[\"volume\"]=50", "[\"volume\"]=35").Replace("pt_BR", "en-us")));
             BalatroDisplayProfile.Restore(root);
             var restored = BalatroDisplayProfile.Decode(File.ReadAllBytes(path));

@@ -1,4 +1,4 @@
-/* global $, api, focusControl, playMenuSound, playLauncherOpen, renderPadGlyphs, LGControllerArt */
+/* global $, api, focusControl, playMenuSound, playLauncherOpen, renderPadGlyphs, SPControllerArt */
 /* Primeiro uso dentro do launcher do PC: mesma identidade, sons e navegação por controle. */
 (function () {
   'use strict';
@@ -15,8 +15,8 @@
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   function family() {
     var c = info && info.controller;
-    if (c && c.connected) return LGControllerArt.family(c.kind, c.name);
-    return choice.source === 'auto' ? 'generic' : LGControllerArt.family(choice.source);
+    if (c && c.connected) return SPControllerArt.family(c.kind, c.name);
+    return choice.source === 'auto' ? 'generic' : SPControllerArt.family(choice.source);
   }
   function names(mask) { var f = family(), map = NAMES[f === 'generic' ? 'xbox' : f]; return ORDER.filter(function (v) { return v & mask; }).map(function (v) { return map[v] || 'Gatilho'; }).join(' e '); }
   function sentence(node, b, purpose) {
@@ -31,6 +31,12 @@
     if (typeof renderPadGlyphs !== 'function') return;
     var c = info.controller, f = family();
     renderPadGlyphs({ adapterId: c.connected ? c.kind : f === 'switch' ? 'switch-pro' : f === 'xbox' ? 'xinput' : 'dualsense', swapConfirmBack: !!options().swapConfirmBack });
+  }
+  // Mesmo botão e gesto do launcher: o mouse usa o outro gesto (a mesma regra do host ao salvar).
+  function mouseBinding() {
+    var o = options(), m = o.mouse || o.mouseBinding;
+    if (!m || !binding || m.buttons !== binding.buttons || m.gesture !== binding.gesture) return m;
+    return Object.assign({}, m, { gesture: m.gesture === 'hold' ? 'double-tap' : 'hold' });
   }
   function defaultBinding() { var o = options(); return Object.assign({}, o.launcher || o.launcherBinding || { buttons: 192, gesture: 'hold', holdMs: 1000 }); }
   function option(label, detail, selected, onPick, badge) {
@@ -106,7 +112,7 @@
       if (arrived) { $('frChip').classList.remove('arrived'); void $('frChip').offsetWidth; $('frChip').classList.add('arrived'); playMenuSound('confirm'); }
     }
     if (!edited) binding = defaultBinding();
-    LGControllerArt.render($('frArt'), { family: f, buttons: binding.buttons, gesture: binding.gesture, holdMs: binding.holdMs, waiting: f === 'generic', listening: capturing });
+    SPControllerArt.render($('frArt'), { family: f, buttons: binding.buttons, gesture: binding.gesture, holdMs: binding.holdMs, waiting: f === 'generic', listening: capturing });
     sentence($('frSentence'), binding, 'launcher');
     $('frDouble').setAttribute('aria-pressed', String(binding.gesture === 'double-tap'));
     $('frHold').setAttribute('aria-pressed', String(binding.gesture !== 'double-tap'));
@@ -123,12 +129,12 @@
       b.onclick = function () { choice.source = k[0]; renderController(); }; kinds.append(b);
     });
     Array.prototype.forEach.call(kinds.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.kind === choice.source)); });
-    var o = options(), mouse = o.mouse || o.mouseBinding;
+    var o = options(), mouse = mouseBinding();
     $('frMouse').hidden = !mouse || f === 'generic';
     if (!$('frMouse').hidden) {
-      LGControllerArt.render($('frMouseArt'), { family: f, buttons: mouse.buttons, gesture: mouse.gesture, holdMs: mouse.holdMs });
+      SPControllerArt.render($('frMouseArt'), { family: f, buttons: mouse.buttons, gesture: mouse.gesture, holdMs: mouse.holdMs });
       sentence($('frMouseSentence'), mouse, 'mouse');
-      var dualsense = f === 'dualsense'; $('frTouch').hidden = !dualsense; if (dualsense) LGControllerArt.touchpadDemo($('frTouch'));
+      var dualsense = f === 'dualsense'; $('frTouch').hidden = !dualsense; if (dualsense) SPControllerArt.touchpadDemo($('frTouch'));
       $('frMouseMoves').textContent = dualsense ? 'Deslize no touchpad para mover · pressione para clicar · pressione e deslize para arrastar.'
         : 'O analógico direito move o cursor; ' + names(o.leftClick || 32) + ' clica e ' + names(o.rightClick || 16) + ' faz o clique direito.';
     }
@@ -156,7 +162,7 @@
     var t = tv, status = t && t.status, steps = status && status.steps || [];
     if (!t) list.append(tvItem({ state: 'running', text: 'Procurando a TV na rede…' }));
     steps.forEach(function (step) { list.append(tvItem(step)); });
-    if (t && status && status.busy) list.append(tvItem({ state: 'running', text: status.phase === 'installing' ? 'Instalando o LazyGaming na TV…' : 'Verificando…' }));
+    if (t && status && status.busy) list.append(tvItem({ state: 'running', text: status.phase === 'installing' ? 'Instalando o ' + SPBrand.name + ' na TV…' : 'Verificando…' }));
     var toolsMissing = status && status.phase === 'tools-missing', certMissing = status && status.phase === 'profile-missing', dl = t && t.download || { phase: 'idle' };
     if (toolsMissing && t.searchingTools) list.append(tvItem({ state: 'running', text: 'Procurando o Tizen Studio neste PC…' }));
     var DL = { downloading: 'Baixando o instalador oficial da Samsung… ' + Math.floor(100 * (dl.received || 0) / (dl.total || 1)) + '%', verifying: 'Conferindo a assinatura digital…',
@@ -169,15 +175,15 @@
     if (cert.phase !== 'idle' && (certMissing || cert.phase === 'done')) list.append(tvItem({ state: cert.phase === 'failed' ? 'fail' : cert.phase === 'done' ? 'ok' : 'running', text: CERT[cert.phase] || '' }));
     var dlBusy = /downloading|verifying|installing/.test(dl.phase), certBusy = /login|creating|registering/.test(cert.phase);
     var installed = status && status.phase === 'installed';
-    if (installed) list.append(tvItem({ state: t.paired ? 'ok' : 'running', text: t.paired ? 'TV pareada com este PC' : 'Pareando sozinho assim que o LazyGaming abrir na TV…' }));
+    if (installed) list.append(tvItem({ state: t.paired ? 'ok' : 'running', text: t.paired ? 'TV pareada com este PC' : 'Pareando sozinho assim que o ' + SPBrand.name + ' abrir na TV…' }));
     var note = '';
-    if (t && t.restartRequired) note = 'Para a TV encontrar este PC, o LazyGaming precisa reiniciar. Seus jogos e configurações continuam.';
-    else if (toolsMissing && !dlBusy) note = 'O LazyGaming baixa o Tizen Studio do site oficial da Samsung e instala sozinho. Ao instalar, você aceita a licença do Tizen Studio; o Windows pede permissão uma vez. Se ele já estiver instalado em outro lugar, escolha a pasta.';
-    else if (certMissing && !certBusy) note = 'O LazyGaming cria o certificado da Samsung para esta TV: você só entra na sua conta Samsung na página oficial (a senha não passa pelo LazyGaming). Se preferir, use o Certificate Manager com o DUID abaixo.';
+    if (t && t.restartRequired) note = 'Para a TV encontrar este PC, o ' + SPBrand.name + ' precisa reiniciar. Seus jogos e configurações continuam.';
+    else if (toolsMissing && !dlBusy) note = 'O ' + SPBrand.name + ' baixa o Tizen Studio do site oficial da Samsung e instala sozinho. Ao instalar, você aceita a licença do Tizen Studio; o Windows pede permissão uma vez. Se ele já estiver instalado em outro lugar, escolha a pasta.';
+    else if (certMissing && !certBusy) note = 'O ' + SPBrand.name + ' cria o certificado da Samsung para esta TV: você só entra na sua conta Samsung na página oficial (a senha não passa pelo ' + SPBrand.name + '). Se preferir, use o Certificate Manager com o DUID abaixo.';
     else if (status && status.message && !dlBusy && !certBusy) note = status.message + (status.help ? ' ' + status.help : '');
     else if (installed && !t.paired) note = tvCode ? '' : 'O app abre na TV e se conecta sozinho, sem código. Se ele não conectar, use Mostrar código.';
-    else if (installed) note = 'Tudo pronto. Abra o LazyGaming na TV para jogar.';
-    else if (t && !status.busy) note = 'O LazyGaming continua tentando sozinho enquanto esta opção estiver ligada. Tudo funciona por cabo enquanto isso.';
+    else if (installed) note = 'Tudo pronto. Abra o ' + SPBrand.name + ' na TV para jogar.';
+    else if (t && !status.busy) note = 'O ' + SPBrand.name + ' continua tentando sozinho enquanto esta opção estiver ligada. Tudo funciona por cabo enquanto isso.';
     $('frTvState').textContent = note;
     var duid = certMissing && status.duid;
     $('frTvCode').hidden = !tvCode && !duid;
@@ -301,7 +307,7 @@
   $('frTvDone').onclick = leaveTv;
   $('frTvRetry').onclick = function () { tvAction('check'); };
   $('frTvRestart').onclick = function () {
-    $('frTvState').textContent = 'Reiniciando o LazyGaming…'; $('frTvRestart').disabled = true;
+    $('frTvState').textContent = 'Reiniciando o ' + SPBrand.name + '…'; $('frTvRestart').disabled = true;
     api('/api/hub/restart', {}).catch(function (e) { $('frError').textContent = e.message; $('frTvRestart').disabled = false; });
   };
   $('frTvPair').onclick = function () {
@@ -352,7 +358,13 @@
   // Resolve true quando o primeiro uso terminou aqui (ou false se já estava configurado / indisponível).
   async function start(force) {
     if (!$('firstRun').hidden) return false;
-    try { info = await api('/api/hub/setup'); } catch (_) { return false; }
+    // Uma falha passageira logo na abertura não pode pular a primeira configuração.
+    info = null;
+    for (var attempt = 0; !info && attempt < 3; attempt++) {
+      if (attempt) await new Promise(function (resolve) { setTimeout(resolve, 700); });
+      try { info = await api('/api/hub/setup'); } catch (_) { }
+    }
+    if (!info) { info = {}; return false; }
     if (info && info.preferences && info.preferences.setupCompleted && !force && info.tvSetupResume) return openTv();
     if (!info || !info.preferences || (info.preferences.setupCompleted && !force)) return false;
     edited = false; library = null; step = 0; tvOnly = false; offer = info.samsungOffer || null;
@@ -375,5 +387,5 @@
     }, 2500);
     return new Promise(function (resolve) { resolveDone = resolve; });
   }
-  window.LGFirstRun = { start: start, openTv: openTv, back: back, get active() { return !$('firstRun').hidden; } };
+  window.SPFirstRun = { start: start, openTv: openTv, back: back, get active() { return !$('firstRun').hidden; } };
 }());

@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Text.Json;
 
 static class DisplayProfileTests

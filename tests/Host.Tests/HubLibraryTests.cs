@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Text.Json;
 
 static class HubLibraryTests
@@ -27,7 +27,7 @@ static class HubLibraryTests
         requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var afterFailure = picker.Pick("folder"); requested.SetResult(null);
         Check(await afterFailure == null && pickerCalls == 4, "erro e Cancelar do Windows liberam seletor sem resultado falso");
-        var root = Path.Combine(Path.GetTempPath(), "lg-hub-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "sp-hub-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try {
             var data = Path.Combine(root, "data"); var games = Path.Combine(root, "Games"); Directory.CreateDirectory(games);

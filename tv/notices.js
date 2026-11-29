@@ -1,5 +1,5 @@
 /* Avisos transitórios compartilhados pelo launcher PC/TV e Central. Estados e instruções ficam nos próprios painéis. */
-var LGNotices = (function () {
+var SPNotices = (function () {
   'use strict';
   var entries = new Map(), states = new Map(), duration = 2800;
   function clear(element) {

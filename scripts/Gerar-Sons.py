@@ -1,4 +1,4 @@
-"""Sinais originais do LazyGaming. PCM estéreo; sem samples externos.
+"""Sinais originais do StreemuPlay. PCM estéreo; sem samples externos.
 
 mouse-on/off: ativação do mouse (inalterados).
 launcher-open/close: abrir e fechar o launcher. Começam no primeiro sample
