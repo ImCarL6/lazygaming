@@ -168,5 +168,13 @@ public sealed class SamsungCertificates(HttpClient http, string folder)
         try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(SecretFile(name)), null, DataProtectionScope.CurrentUser)); }
         catch (Exception e) when (e is IOException or CryptographicException or UnauthorizedAccessException) { return null; }
     }
-    public static string DefaultFolder() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "SamsungCertificate", Profile);
+    // Pasta dos certificados do app. Quem já gerou o certificado com a versão anterior continua usando a pasta antiga no
+    // lugar (o certificado de autor nunca é recriado nem movido); sem ela, vale a pasta nova. A raiz é injetável nos testes.
+    public static string DefaultFolder(string? home = null) {
+        var root = Path.Combine(home ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "SamsungCertificate");
+        var current = Path.Combine(root, Profile);
+        if (Directory.Exists(current)) return current;
+        var legacy = Path.Combine(root, LegacyNames.TizenProfile);
+        return Directory.Exists(legacy) && File.Exists(Path.Combine(legacy, "author.p12")) ? legacy : current;
+    }
 }

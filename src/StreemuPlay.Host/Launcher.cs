@@ -151,7 +151,7 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
         foreach (var stale in OwnedWindows()) PostMessage(stale, 0x10, 0, 0);
         await Task.Delay(250); window = 0;
         lock (gate) { token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)); tokenExpiry = DateTime.UtcNow.AddMinutes(1); established = false; recoveries = 0; }
-        if (Environment.GetEnvironmentVariable("STREEMUPLAY_DESKTOP_ENGINE") != "edge") {
+        if (LegacyNames.EnvironmentVariable("STREEMUPLAY_DESKTOP_ENGINE") != "edge") {
             native?.Dispose();
             var opened = native = new NativeDesktop(directory, new Uri($"http://127.0.0.1:{port}"), gameWindow ?? (() => 0));
             opened.SessionLost = () => { _ = Task.Run(() => RecoverSession(opened, true)); };

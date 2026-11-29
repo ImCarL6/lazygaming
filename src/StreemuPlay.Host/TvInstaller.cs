@@ -201,7 +201,7 @@ public sealed class TvInstaller
     }
 
     // Copia somente os arquivos do app da TV e confere que todo recurso local do index existe.
-    public static readonly string[] Files = ["brand.js", "icon.png", "marca.png", "pairing.js", "index.html","style.css","controller-art.css","notices.js","diagnostics.js","app.js","platform.js","presentation.js","crypto.js","config.xml","stream.js","stream-policy.js","controller-art.js","first-run.js","advanced.js"];
+    public static readonly string[] Files = ["brand.js", "storage-migration.js", "icon.png", "marca.png", "pairing.js", "index.html","style.css","controller-art.css","notices.js","diagnostics.js","app.js","platform.js","presentation.js","crypto.js","config.xml","stream.js","stream-policy.js","controller-art.js","first-run.js","advanced.js"];
     public static void Stage(string bundle, string stage) {
         Directory.CreateDirectory(stage);
         foreach (var file in Files) File.Copy(Path.Combine(bundle, file), Path.Combine(stage, file));
@@ -271,13 +271,14 @@ public sealed class TvInstaller
         try {
             var doc = XDocument.Parse(xml); var names = doc.Root!.Elements("profile").Select(p => (string?)p.Attribute("name")).Where(n => !string.IsNullOrEmpty(n)).ToList();
             var active = (string?)doc.Root.Attribute("active");
-            // Perfil criado pelo próprio StreemuPlay tem preferência; senão o ativo do usuário.
-            return names.Contains(SamsungCertificates.Profile) ? SamsungCertificates.Profile : active != null && names.Contains(active) ? active : names.FirstOrDefault();
+            // Perfil criado pelo próprio app tem preferência (o novo; senão o da versão anterior, que continua válido); depois o ativo do usuário.
+            return names.Contains(SamsungCertificates.Profile) ? SamsungCertificates.Profile : names.Contains(LegacyNames.TizenProfile) ? LegacyNames.TizenProfile
+                : active != null && names.Contains(active) ? active : names.FirstOrDefault();
         } catch { return null; }
     }
     public static IEnumerable<string> DefaultRoots(string? chosen) {
         if (chosen != null) yield return chosen;
-        if (System.Environment.GetEnvironmentVariable("STREEMUPLAY_TIZEN_HOME") is { Length: > 0 } env) yield return env;
+        if (LegacyNames.EnvironmentVariable("STREEMUPLAY_TIZEN_HOME") is { Length: > 0 } env) yield return env;
         var home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
         yield return Path.Combine(home, "tizen-studio");
         foreach (var drive in new[] { "C", "D", "E" }) yield return drive + @":\tizen-studio";

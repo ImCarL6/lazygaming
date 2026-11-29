@@ -8,7 +8,7 @@ O Streemu Play é um launcher para escolher, abrir, continuar e encerrar jogos d
 
 ## Estado e repositório
 
-Streemu Play é o nome do produto (antes LazyGaming). Identificadores da solução, executável e app Tizen permanecem estáveis para preservar instalações e atualizações.
+Streemu Play é o nome do produto (antes LazyGaming). O nome visível é "Streemu Play"; o técnico é `StreemuPlay` (solução, executável `StreemuPlay.Host.exe`, pastas, protocolo `streemuplay-pc`). Quem vem da 0.28.x não perde dados nem fica com dois aplicativos: o instalador e o próprio aplicativo migram dados e integrações do Windows. Exceção temporária: o id do app da TV (`LazyGame01.LazyGaming`) e a origem `lazygaming.local` não mudam nesta etapa. Tabela de nomes, exceções e limites em [docs/MIGRACAO-STREEMUPLAY.md](docs/MIGRACAO-STREEMUPLAY.md).
 
 | Referência | Situação em 28/11/2026 |
 | --- | --- |

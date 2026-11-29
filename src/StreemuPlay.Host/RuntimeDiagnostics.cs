@@ -190,7 +190,7 @@ public sealed class RuntimeDiagnostics : IDisposable
     }
     public static object[] ParseWindowsCrashes(string xml, IEnumerable<string>? gameExecutables = null) {
         var document = System.Xml.Linq.XDocument.Parse("<events>" + xml + "</events>");
-        var names = new[] { "StreemuPlay.Host.exe" }.Concat(gameExecutables ?? []).Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.OrdinalIgnoreCase).Take(65).ToArray();
+        var names = new[] { "StreemuPlay.Host.exe", LegacyNames.HostExe }.Concat(gameExecutables ?? []).Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.OrdinalIgnoreCase).Take(65).ToArray();
         return document.Root!.Elements().Where(e => e.Name.LocalName == "Event" && names.Any(n => e.Value.Contains(n, StringComparison.OrdinalIgnoreCase))).Take(20).Select(e => {
             var fields = e.Descendants().Where(n => n.Name.LocalName == "Data").ToArray();
             string? Field(string name) => fields.FirstOrDefault(f => (string?)f.Attribute("Name") == name)?.Value;
@@ -236,11 +236,15 @@ public sealed class RuntimeDiagnostics : IDisposable
             if (!full.StartsWith(Path.GetFullPath(Root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || Directory.GetDirectories(full).Length > 0) continue;
             var report = Path.Combine(Root, "reports", "StreemuPlay-" + Path.GetFileName(path) + ".zip");
             Directory.Delete(full, true); if (File.Exists(report) && !Reparse(report)) File.Delete(report);
+            var legacyReport = Path.Combine(Root, "reports", LegacyNames.ReportPrefix + Path.GetFileName(path) + ".zip");
+            if (File.Exists(legacyReport) && !Reparse(legacyReport)) File.Delete(legacyReport);
         }
         var reportRoot = Path.Combine(Root, "reports");
+        // Relatórios com o nome do produto anterior (LazyGaming-run-*.zip) entram na mesma poda.
         if (Directory.Exists(reportRoot) && !Reparse(reportRoot))
-            foreach (var report in Directory.GetFiles(reportRoot, "StreemuPlay-run-*.zip").OrderByDescending(File.GetLastWriteTimeUtc).Skip(keep - 1)) {
-                if (RunName.IsMatch(Path.GetFileNameWithoutExtension(report)["StreemuPlay-".Length..]) && !Reparse(report)) File.Delete(report);
+            foreach (var report in new[] { "StreemuPlay-", LegacyNames.ReportPrefix }.SelectMany(prefix => Directory.GetFiles(reportRoot, prefix + "run-*.zip")).OrderByDescending(File.GetLastWriteTimeUtc).Skip(keep - 1)) {
+                var leaf = Path.GetFileNameWithoutExtension(report);
+                if (RunName.IsMatch(leaf[(leaf.IndexOf('-') + 1)..]) && !Reparse(report)) File.Delete(report);
             }
     }
     public void Complete() { lock (gate) { if (!available || disposed) return; completed = true; Record("lifecycle", "stopped", false); } }

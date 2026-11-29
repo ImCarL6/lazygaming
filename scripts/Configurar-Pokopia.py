@@ -92,6 +92,8 @@ def configure(emulator_directory, content_path, apply=False, backup=None, expect
             raise ValueError('Configuração mudou durante o backup.')
         if before != after:
             temporary = p.with_name(p.name + '.streemuplay.tmp')
+            # Sobra de uma gravação interrompida na versão anterior (sufixo do nome antigo): é nossa, pode sair.
+            p.with_name(p.name + '.lazygaming.tmp').unlink(missing_ok=True)
             created = False
             try:
                 with temporary.open('xb') as stream:

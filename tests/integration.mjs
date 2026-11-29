@@ -88,6 +88,10 @@ try {
     assert.equal(typeof reply.data?.ok, 'boolean', route + ' devolve o resultado em JSON, não corpo vazio');
   }
   assert.equal((await call('/api/status', undefined, signed('/api/status', undefined, { 'X-SP-Time': '1' }))).status, 401);
+  // App da TV já instalado (0.28.x) ainda envia X-LG-*: o PC novo aceita o conjunto antigo inteiro, nunca uma mistura dos dois.
+  const legacy = Object.fromEntries(Object.entries(signed('/api/status', undefined)).map(([name, value]) => [name.replace('X-SP-', 'X-' + 'LG-'), value]));
+  assert.equal((await call('/api/status', undefined, legacy)).status, 200, 'cabeçalhos X-LG-* do app da TV antigo');
+  assert.equal((await call('/api/status', undefined, { ...legacy, 'X-SP-Time': '1' })).status, 401, 'um prefixo só: X-SP presente descarta o X-LG');
   assert.equal((await call('/api/games/wilds/stop', { force: true }, signed('/api/games/wilds/stop', { force: false }))).status, 401, 'corpo adulterado rejeitado');
   assert.equal((await call('/desktop-session', {token:'invalid'}, {Origin:base})).status, 403);
   assert.equal((await call('/desktop-session')).status, 401);

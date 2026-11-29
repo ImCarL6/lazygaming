@@ -18,7 +18,7 @@ public sealed class DpapiKeyStore(string file) : IStreemuKeyStore
     // Separa o que o launcher guarda do que outros programas guardam com a mesma API.
     static readonly byte[] Entropy = Encoding.UTF8.GetBytes("LazyGaming.StreemuPonte.v1");
 
-    public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay", "streemu-ponte.dat");
+    public static string DefaultPath => Path.Combine(AppPaths.DataFolder, "streemu-ponte.dat");
 
     public byte[]? Read() {
         try {

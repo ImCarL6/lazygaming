@@ -159,7 +159,7 @@ public static partial class Displays
         // Fixar perfil da sessão no banco do Windows para não recair no perfil PC ao reconectar DP.
         // Sem ALLOW_CHANGES ou NO_OPTIMIZATION: não autorizar reajuste do sinal da TV.
         Check(SetDisplayConfig((uint)planned.Paths.Length, planned.Paths, (uint)planned.Modes.Length, planned.Modes, Supplied | 0x40));
-        var evidence = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay");
+        var evidence = AppPaths.DataFolder;
         Save(planned, Path.Combine(evidence, "display-planned.json"));
         try {
             Check(SetDisplayConfig((uint)planned.Paths.Length, planned.Paths, (uint)planned.Modes.Length, planned.Modes, Supplied | Apply | Persist));

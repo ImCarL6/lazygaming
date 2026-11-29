@@ -14,7 +14,8 @@ public static class HostStartup
         } catch (Exception e) when (e is NetworkInformationException or System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
     }
     static bool AnotherHelper() {
-        var processes = Process.GetProcessesByName("StreemuPlay.Host");
+        // Duas versões nunca juntas: o auxiliar da versão anterior (LazyGaming.Host) também conta como outro auxiliar.
+        var processes = Process.GetProcessesByName("StreemuPlay.Host").Concat(Process.GetProcessesByName(LegacyNames.HostProcess)).ToArray();
         try { return processes.Any(p => p.Id != Environment.ProcessId); }
         finally { foreach(var process in processes) process.Dispose(); }
     }

@@ -33,7 +33,7 @@ Corrige o risco de captura mesmo antes da ponte, inclusive para quem inicia a li
 
 - [x] Central (PcHub): seção **Streemu** com "Conectar ao Streemu" / "Conectado · Desconectar" (e "Streemu não instalado"). `PcHub.StreemuSnapshot` + `/api/hub/streemu*` + `tv/hub.html`/`hub.js`; teste `tests/hub-streemu.mjs`.
 - [x] Gera pedido + código de 6 dígitos, abre `streemu://conectar?v=1&pedido=<id>`, mostra o código na Central e espera no canal.
-- [x] Guarda a chave com DPAPI (`ProtectedData`, `CurrentUser`) em `%LOCALAPPDATA%\StreemuPlay\streemu-ponte.dat` (vai para a pasta nova no rebrand). Nunca em log nem no `settings.json`.
+- [x] Guarda a chave com DPAPI (`ProtectedData`, `CurrentUser`) em `%LOCALAPPDATA%\StreemuPlay\streemu-ponte.dat` (a pasta foi renomeada de `LazyGaming` para `StreemuPlay` com migração; ver `docs/MIGRACAO-STREEMUPLAY.md`). Nunca em log nem no `settings.json`.
 - [x] `desconectado` vindo do Streemu (aviso no canal ou "não pareado" no desafio) apaga a chave local; o `nome` enviado no pedido é só apelido ("Streemu Play") e nada depende dele.
 
 ### P4. Canal e comandos (depende da spec aprovada)
@@ -69,5 +69,5 @@ Corrige o risco de captura mesmo antes da ponte, inclusive para quem inicia a li
 ## Fora deste plano (próximos, separados)
 
 - **Release do launcher:** versão num só lugar (`Directory.Build.props`, lida pelo `tv/config.xml` e pelo UserAgent); juntar `Publicar-PC`/`Distribuir-PC`; escolher um iniciador; workflow por tag com zip, instalador e `versao.json`; scripts de jogos (Pokopia) para `scripts/jogos/`; conferir os `.crt`/`.cer` versionados contra o `*.crt` do `.gitignore`.
-- **Rebrand para `streemu-launcher`:** constante de marca na interface → namespaces/exe `Streemu.Launcher.*` → migrar `%LOCALAPPDATA%\StreemuPlay` → id do app da TV por último (exige reinstalar na TV) → checagem do nome antigo no CI.
+- **Rebrand:** feito como LazyGaming para StreemuPlay (visível "Streemu Play"): constante de marca, namespaces e executável `StreemuPlay.*`, migração de `%LOCALAPPDATA%\LazyGaming`, integrações do Windows e armazenamento da TV, e a checagem do nome antigo (`tests/nome-antigo.mjs`, a ser ligada ao CI). Pendente: id do app da TV (`LazyGame01.LazyGaming`) por último, pois exige reinstalar na TV; o nome final `streemu-launcher` (`Streemu.Launcher.*`) segue como decisão futura. Ver `docs/MIGRACAO-STREEMUPLAY.md`.
 - **Git:** trazer `pc-0.23-amigos` (0.28.x) para a `main` (0.17.0) antes de abrir branches da ponte.

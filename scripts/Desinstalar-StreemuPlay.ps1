@@ -5,6 +5,7 @@ param([switch]$Quiet, [switch]$RemoveData, [string]$Sandbox)
 # (programa, dados, menu, área de trabalho e registro ficam sob a raiz/uma chave de teste; tarefa agendada é ignorada).
 $ErrorActionPreference = 'Stop'
 $Brand = 'Streemu Play' # nome que a pessoa lê; identificadores técnicos continuam StreemuPlay
+$Old = 'LazyGaming' # produto anterior: sobras dele (programa, dados, atalhos, Run, protocolo, tarefa) também saem
 Add-Type -AssemblyName System.Windows.Forms
 function Say([string]$text, [string]$icon = 'Information') {
     if (!$Quiet) { [void][System.Windows.Forms.MessageBox]::Show($text, "Desinstalar $Brand", 'OK', $icon) } else { Write-Output $text }
@@ -25,18 +26,26 @@ $target = Full (Join-Path $programs 'StreemuPlay')
 $previous = Full (Join-Path $programs 'StreemuPlay.anterior')
 $data = Full (Join-Path $dataRoot 'StreemuPlay')
 $exe = Join-Path $target 'StreemuPlay.Host.exe'
-$menu = Join-Path $menuRoot 'StreemuPlay'
+$menu = Join-Path $menuRoot $Brand
 $uninstallKey = "$registry\Microsoft\Windows\CurrentVersion\Uninstall\StreemuPlay"
 $runKey = "$registry\Microsoft\Windows\CurrentVersion\Run"
 $protocolKey = "$registry\Classes\streemuplay-pc"
+# Sobras do produto anterior (mesmos destinos exatos, só com o nome antigo).
+$legacyTarget = Full (Join-Path $programs $Old)
+$legacyPrevious = Full (Join-Path $programs "$Old.anterior")
+$legacyData = Full (Join-Path $dataRoot $Old)
+$legacyExe = Join-Path $legacyTarget "$Old.Host.exe"
+$legacyMenu = Join-Path $menuRoot $Old
+$legacyUninstallKey = "$registry\Microsoft\Windows\CurrentVersion\Uninstall\$Old"
+$legacyProtocolKey = "$registry\Classes\$($Old.ToLowerInvariant())-pc"
 
 # Destinos exatos: cada remoção recursiva precisa ser um destes caminhos, existir como pasta real e não ser link.
 function Assert-Target([string]$path) {
     $full = Full $path
-    $allowed = @($target, $previous, $data, (Full $menu))
+    $allowed = @($target, $previous, $data, (Full $menu), $legacyTarget, $legacyPrevious, $legacyData, (Full $legacyMenu))
     if ($allowed -notcontains $full) { throw "Caminho inesperado recusado: $full" }
     $leaf = Split-Path -Leaf $full
-    if ($leaf -notin @('StreemuPlay', 'StreemuPlay.anterior')) { throw "Caminho inesperado recusado: $full" }
+    if ($leaf -notin @('StreemuPlay', 'StreemuPlay.anterior', $Brand, $Old, "$Old.anterior")) { throw "Caminho inesperado recusado: $full" }
     $item = Get-Item -LiteralPath $full -Force
     if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "A pasta $full é um atalho/link; remova-a manualmente." }
     return $full
@@ -53,19 +62,21 @@ function Remove-Inside($item) {
     else { $item.Attributes = [IO.FileAttributes]::Normal }
     Remove-Item -LiteralPath $item.FullName -Force
 }
-function Shortcut-Owned([string]$path) {
+function Shortcut-Owned([string]$path, [string[]]$executables = @($exe)) {
     if (!(Test-Path -LiteralPath $path)) { return $false }
-    try { $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path); return (Full $link.TargetPath) -ieq (Full $exe) } catch { return $false }
+    try { $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path); $linked = Full $link.TargetPath; return @($executables | Where-Object { (Full $_) -ieq $linked }).Count -gt 0 } catch { return $false }
 }
 
 try {
     # Em uso: qualquer processo executando a partir da pasta do programa (auxiliar, launcher ou cópia anterior).
     $inUse = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and (
         $_.ExecutablePath.StartsWith($target + '\', [StringComparison]::OrdinalIgnoreCase) -or
-        $_.ExecutablePath.StartsWith($previous + '\', [StringComparison]::OrdinalIgnoreCase)) })
+        $_.ExecutablePath.StartsWith($previous + '\', [StringComparison]::OrdinalIgnoreCase) -or
+        $_.ExecutablePath.StartsWith($legacyTarget + '\', [StringComparison]::OrdinalIgnoreCase) -or
+        $_.ExecutablePath.StartsWith($legacyPrevious + '\', [StringComparison]::OrdinalIgnoreCase)) })
     if ($inUse.Count) { throw "O $Brand está aberto. Saia pelo ícone da área de notificação (Sair do $Brand) e tente de novo." }
     # Sessão/restauração pendente: os arquivos guardam as telas e o áudio originais; sem eles não há como devolvê-los.
-    $pending = @('session.json', 'display-verification.json') | Where-Object { Test-Path -LiteralPath (Join-Path $data $_) }
+    $pending = @($data, $legacyData | ForEach-Object { foreach ($name in 'session.json', 'display-verification.json') { Join-Path $_ $name } } | Where-Object { Test-Path -LiteralPath $_ })
     if ($pending) { throw "Há uma sessão de jogo ou restauração de telas pendente. Abra o $Brand, encerre a sessão (as telas voltam ao normal) e desinstale de novo." }
     $removeAll = [bool]$RemoveData
     if (!$Quiet) {
@@ -79,7 +90,7 @@ try {
         $check = New-Object System.Windows.Forms.CheckBox
         $check.Text = 'Apagar também configurações, biblioteca e cache'; $check.SetBounds(20, 70, 420, 26)
         $detail = New-Object System.Windows.Forms.Label
-        $detail.Text = "Remove todos os dados de %LOCALAPPDATA%\StreemuPlay. Será preciso configurar e parear novamente."
+        $detail.Text = "Remove todos os dados de %LOCALAPPDATA%\StreemuPlay (e de \$Old, se ainda existir). Será preciso configurar e parear novamente."
         $detail.ForeColor = [System.Drawing.SystemColors]::GrayText; $detail.SetBounds(38, 98, 402, 44)
         $ok = New-Object System.Windows.Forms.Button; $ok.Text = 'Desinstalar'; $ok.SetBounds(244, 154, 100, 30); $ok.DialogResult = 'OK'
         $cancel = New-Object System.Windows.Forms.Button; $cancel.Text = 'Cancelar'; $cancel.SetBounds(350, 154, 90, 30); $cancel.DialogResult = 'Cancel'
@@ -94,34 +105,56 @@ try {
     function Try-Step([string]$label, [scriptblock]$step) { try { & $step } catch { $left.Add("$label ($($_.Exception.Message))") } }
 
     # Integrações do Windows: somente as que apontam para esta instalação.
-    if (Shortcut-Owned (Join-Path $desktop 'StreemuPlay.lnk')) { Try-Step 'Atalho da área de trabalho' { Remove-Item -LiteralPath (Join-Path $desktop 'StreemuPlay.lnk') -Force } }
-    if (Test-Path -LiteralPath $menu) {
-        $foreign = @(Get-ChildItem -LiteralPath $menu -Force | Where-Object { $_.Extension -ne '.lnk' -or !(Shortcut-Owned $_.FullName) })
-        if ($foreign.Count) { foreach ($link in @(Get-ChildItem -LiteralPath $menu -Filter *.lnk -Force | Where-Object { Shortcut-Owned $_.FullName })) { Try-Step 'Atalho do menu Iniciar' { Remove-Item -LiteralPath $link.FullName -Force } } }
-        else { Try-Step 'Pasta do menu Iniciar' { Remove-Tree $menu } }
+    $both = @($exe, $legacyExe)
+    foreach ($linkName in @("$Brand.lnk", "$Old.lnk")) {
+        $desktopLink = Join-Path $desktop $linkName
+        if (Shortcut-Owned $desktopLink $both) { Try-Step 'Atalho da área de trabalho' { Remove-Item -LiteralPath $desktopLink -Force } }
     }
-    $run = (Get-ItemProperty -LiteralPath $runKey -Name StreemuPlay -ErrorAction SilentlyContinue).StreemuPlay
-    if ($run -and $run.IndexOf($exe, [StringComparison]::OrdinalIgnoreCase) -ge 0) { Try-Step 'Iniciar com o Windows' { Remove-ItemProperty -LiteralPath $runKey -Name StreemuPlay -Force } }
+    foreach ($folder in @($menu, $legacyMenu)) {
+        if (!(Test-Path -LiteralPath $folder)) { continue }
+        $foreign = @(Get-ChildItem -LiteralPath $folder -Force | Where-Object { $_.Extension -ne '.lnk' -or !(Shortcut-Owned $_.FullName $both) })
+        if ($foreign.Count) { foreach ($link in @(Get-ChildItem -LiteralPath $folder -Filter *.lnk -Force | Where-Object { Shortcut-Owned $_.FullName $both })) { Try-Step 'Atalho do menu Iniciar' { Remove-Item -LiteralPath $link.FullName -Force } } }
+        else { Try-Step 'Pasta do menu Iniciar' { Remove-Tree $folder } }
+    }
+    foreach ($name in @('StreemuPlay', $Old)) {
+        $run = (Get-ItemProperty -LiteralPath $runKey -Name $name -ErrorAction SilentlyContinue).$name
+        if ($run -and (($run.IndexOf($exe, [StringComparison]::OrdinalIgnoreCase) -ge 0) -or ($run.IndexOf($legacyExe, [StringComparison]::OrdinalIgnoreCase) -ge 0))) {
+            Try-Step 'Iniciar com o Windows' { Remove-ItemProperty -LiteralPath $runKey -Name $name -Force }
+        }
+    }
+    # Protocolos: o novo e o alias antigo, cada um só se o dono registrado é o app (alias reapontado tem os dois donos).
     if ((Get-ItemProperty -LiteralPath $protocolKey -Name StreemuPlayOwner -ErrorAction SilentlyContinue).StreemuPlayOwner -eq 'StreemuPlay') {
         Try-Step 'Protocolo streemuplay-pc' { Remove-Item -LiteralPath $protocolKey -Recurse -Force }
+    }
+    $aliasOwner = Get-ItemProperty -LiteralPath $legacyProtocolKey -ErrorAction SilentlyContinue
+    if ($aliasOwner -and (($aliasOwner."${Old}Owner" -eq $Old) -or ($aliasOwner.StreemuPlayOwner -eq 'StreemuPlay'))) {
+        Try-Step "Protocolo $($Old.ToLowerInvariant())-pc" { Remove-Item -LiteralPath $legacyProtocolKey -Recurse -Force }
     }
     if (!$Sandbox) {
         $task = Get-ScheduledTask -TaskName 'StreemuPlay - Auxiliar' -ErrorAction SilentlyContinue
         if ($task -and @($task.Actions | Where-Object { "$($_.Execute) $($_.Arguments)" -match 'StreemuPlay' }).Count) {
             Try-Step 'Tarefa agendada StreemuPlay - Auxiliar' { Unregister-ScheduledTask -TaskName 'StreemuPlay - Auxiliar' -Confirm:$false }
         }
+        # Tarefa da instalação antiga: só se ela aponta para a pasta exata dessa instalação (outro caminho com o mesmo nome é do usuário).
+        $oldTask = Get-ScheduledTask -TaskName "$Old - Auxiliar" -ErrorAction SilentlyContinue
+        if ($oldTask -and @($oldTask.Actions | Where-Object { "$($_.Execute) $($_.Arguments)".IndexOf($legacyTarget, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count) {
+            Try-Step "Tarefa agendada $Old - Auxiliar" { Unregister-ScheduledTask -TaskName "$Old - Auxiliar" -Confirm:$false }
+        }
     }
 
     # Programa e cópia anterior. O próprio script está na pasta do programa: o PowerShell já o leu por inteiro,
     # então a pasta pode ser removida daqui; se algo estiver em uso, informar o que restou.
-    if (Test-Path -LiteralPath $previous) { Try-Step "Versão anterior em $previous" { Remove-Tree $previous } }
-    if (Test-Path -LiteralPath $target) {
-        Set-Location -LiteralPath $programs
-        Try-Step "Programa em $target" { Remove-Tree $target }
+    foreach ($folder in @($previous, $legacyPrevious)) { if (Test-Path -LiteralPath $folder) { Try-Step "Versão anterior em $folder" { Remove-Tree $folder } } }
+    foreach ($folder in @($target, $legacyTarget)) {
+        if (Test-Path -LiteralPath $folder) {
+            Set-Location -LiteralPath $programs
+            Try-Step "Programa em $folder" { Remove-Tree $folder }
+        }
     }
-    if ($removeAll -and (Test-Path -LiteralPath $data)) { Try-Step "Dados em $data" { Remove-Tree $data } }
+    if ($removeAll) { foreach ($folder in @($data, $legacyData)) { if (Test-Path -LiteralPath $folder) { Try-Step "Dados em $folder" { Remove-Tree $folder } } } }
     # Registro de desinstalação só some quando o programa saiu, para permitir nova tentativa por Aplicativos.
     if (!(Test-Path -LiteralPath $target) -and (Test-Path -LiteralPath $uninstallKey)) { Try-Step 'Entrada em Aplicativos' { Remove-Item -LiteralPath $uninstallKey -Recurse -Force } }
+    if (!(Test-Path -LiteralPath $legacyTarget) -and (Test-Path -LiteralPath $legacyUninstallKey)) { Try-Step "Entrada $Old em Aplicativos" { Remove-Item -LiteralPath $legacyUninstallKey -Recurse -Force } }
 
     if ($left.Count) {
         $retry = if (Test-Path -LiteralPath $target) { "`n`nDepois de fechar o que estiver usando esses arquivos, execute de novo: $target\Desinstalar-StreemuPlay.ps1" } else { '' }

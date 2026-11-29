@@ -9,6 +9,7 @@ if (args.Contains("--verify-library")) {
     await LaunchChoiceTests.Run(); await HubLibraryTests.Run(); await LaunchIsolationTests.Run(); await ProcessExitTests.Run(); return;
 }
 if (args.Contains("--verify-streemu")) { StreemuBridgeTests.Run(); await StreemuPonteTests.Run(); await StreemuCastTests.Run(); return; }
+if (args.Contains("--verify-migration")) { MigrationTests.Run(); return; }
 if (args.Contains("--verify-hub")) { await HubLibraryTests.Run(); return; }
 if (args.Contains("--process-lifetime-fixture")) { await Task.Delay(1000); Environment.Exit(259); return; }
 if (args.Contains("--runtime-identity-fixture")) { await Task.Delay(30000); return; }
@@ -58,6 +59,7 @@ Assert(streamRejected, "Stream não configurado é rejeitado antes de preparar s
 Presentation.Validate("cable");
 DisplayProfileTests.Run();
 PcSetupTests.Run();
+MigrationTests.Run();
 await MouseTogglePipelineTests.Run();
 await ControllerPipelineTests.Run();
 RuntimeDependencyTests.Run();

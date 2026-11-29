@@ -1,6 +1,6 @@
 ﻿param(
-    [string]$TizenCli = $env:STREEMUPLAY_TIZEN_CLI,
-    [string]$SigningProfile = $env:STREEMUPLAY_TIZEN_PROFILE,
+    [string]$TizenCli = $(if ($env:STREEMUPLAY_TIZEN_CLI) { $env:STREEMUPLAY_TIZEN_CLI } else { $env:LAZYGAMING_TIZEN_CLI }), # LAZYGAMING_*: nome anterior, só como alternativa
+    [string]$SigningProfile = $(if ($env:STREEMUPLAY_TIZEN_PROFILE) { $env:STREEMUPLAY_TIZEN_PROFILE } else { $env:LAZYGAMING_TIZEN_PROFILE }),
     [string]$OutputDirectory,
     [switch]$StageOnly
 )
@@ -17,7 +17,7 @@ foreach ($required in @('moonlight-wasm.js','moonlight-wasm.js.mem','moonlight-w
     if (!(Test-Path -LiteralPath (Join-Path $projectRoot "tv/stream-engine/$required"))) { throw 'Prepare o motor com scripts/Obter-Motor.py antes de empacotar.' }
 }
 [IO.Directory]::CreateDirectory($stage) | Out-Null
-foreach ($name in @('brand.js','icon.png','marca.png','pairing.js','index.html','style.css','controller-art.css','notices.js','diagnostics.js','app.js','platform.js','presentation.js','crypto.js','config.xml','stream.js','stream-policy.js','controller-art.js','first-run.js','advanced.js')) {
+foreach ($name in @('brand.js','storage-migration.js','icon.png','marca.png','pairing.js','index.html','style.css','controller-art.css','notices.js','diagnostics.js','app.js','platform.js','presentation.js','crypto.js','config.xml','stream.js','stream-policy.js','controller-art.js','first-run.js','advanced.js')) {
     Copy-Item -LiteralPath (Join-Path $projectRoot "tv/$name") -Destination $stage
 }
 foreach ($folder in @('stream-engine','assets')) {

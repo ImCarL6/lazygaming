@@ -8,10 +8,13 @@ namespace StreemuPlay;
 // Integração com o Windows somente do usuário atual: iniciar com o Windows (HKCU Run) e atalhos.
 public static class PcIntegration
 {
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = "StreemuPlay";
+    public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = "StreemuPlay";
+    // Nome que a pessoa lê nos atalhos e no menu Iniciar ("Streemu Play"); o nome do valor em Run continua o técnico.
+    public static string LauncherLinkName => Brand.Name + ".lnk";
+    public static string HubLinkName => "Central do " + Brand.Name + ".lnk";
     static string Exe => Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "StreemuPlay.Host.exe");
-    static string DesktopLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "StreemuPlay.lnk");
-    static string MenuLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "StreemuPlay", "StreemuPlay.lnk");
+    static string DesktopLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), LauncherLinkName);
+    static string MenuLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Brand.Name, LauncherLinkName);
     public static bool StartsWithWindows() {
         using var key = Registry.CurrentUser.OpenSubKey(RunKey);
         return key?.GetValue(Name) is string value && value.Contains(Exe, StringComparison.OrdinalIgnoreCase);
@@ -28,15 +31,27 @@ public static class PcIntegration
     }
     // Busca do Windows/menu Iniciar sempre encontra o app.
     public static void EnsureStartMenu() { if (!File.Exists(MenuLink)) CreateLink(MenuLink, "--open-launcher", "Abrir o " + Brand.Name); }
-    static void CreateLink(string path, string arguments, string description) {
+    static void CreateLink(string path, string arguments, string description) => CreateLink(Exe, path, arguments, description);
+    public static void CreateLink(string exe, string path, string arguments, string description) {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var type = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("Não foi possível criar o atalho neste Windows.");
         dynamic shell = Activator.CreateInstance(type)!;
         try {
             dynamic link = shell.CreateShortcut(path);
-            link.TargetPath = Exe; link.Arguments = arguments; link.WorkingDirectory = Path.GetDirectoryName(Exe); link.IconLocation = Exe + ",0"; link.Description = description; link.Save();
+            link.TargetPath = exe; link.Arguments = arguments; link.WorkingDirectory = Path.GetDirectoryName(exe); link.IconLocation = exe + ",0"; link.Description = description; link.Save();
             Marshal.FinalReleaseComObject(link);
         } finally { Marshal.FinalReleaseComObject(shell); }
+    }
+    // Destino do atalho (.lnk) ou null se não der para ler.
+    public static string? LinkTarget(string path) {
+        try {
+            var type = Type.GetTypeFromProgID("WScript.Shell"); if (type == null || !File.Exists(path)) return null;
+            dynamic shell = Activator.CreateInstance(type)!;
+            try {
+                dynamic link = shell.CreateShortcut(path); string target = link.TargetPath; Marshal.FinalReleaseComObject(link);
+                return string.IsNullOrWhiteSpace(target) ? null : target;
+            } finally { Marshal.FinalReleaseComObject(shell); }
+        } catch (Exception e) when (e is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return null; }
     }
 }
 
@@ -64,7 +79,7 @@ public sealed class SteamGuideGuard(Func<string> steamPath)
             var text = File.ReadAllText(file);
             var next = DisableGuide(text);
             if (next == text) continue;
-            var backup = file + ".streemuplay.bak"; if (!File.Exists(backup)) File.Copy(file, backup);
+            var backup = file + ".streemuplay.bak"; if (!File.Exists(backup) && !File.Exists(file + LegacyNames.SteamBackupSuffix)) File.Copy(file, backup);
             File.WriteAllText(file, next, new UTF8Encoding(false)); changed++;
         }
         ConfigNote = "Opção do Steam aplicada" + (changed > 0 ? " agora." : ".");

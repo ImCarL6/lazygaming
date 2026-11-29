@@ -8,7 +8,7 @@ const read = f => readFileSync(f, 'utf8').replace(/^\uFEFF/, '');
 
 // 1. As constantes das três camadas dizem o mesmo.
 const ctx = {}; vm.createContext(ctx); vm.runInContext(read('tv/brand.js') + '\nthis.B = SPBrand;', ctx);
-assert.equal(ctx.B.name, 'Streemu Play'); assert.equal(ctx.B.short, 'Play'); assert.equal(ctx.B.former, 'StreemuPlay');
+assert.equal(ctx.B.name, 'Streemu Play'); assert.equal(ctx.B.short, 'Play'); assert.equal(ctx.B.former, 'LazyGaming');
 const cs = read('src/StreemuPlay.Host/Brand.cs');
 assert.ok(cs.includes('Name = "Streemu Play"') && cs.includes('Short = "Play"'), 'Brand.cs diverge de tv/brand.js');
 for (const f of ['scripts/Instalar-StreemuPlay.ps1', 'scripts/Desinstalar-StreemuPlay.ps1']) assert.ok(read(f).includes("$Brand = 'Streemu Play'"), f);
@@ -28,11 +28,11 @@ for (const f of ['tv/app.js', 'tv/first-run.js', 'tv/hub.js', 'tv/stream.js']) {
 }
 
 // 3. C#: literais com o nome antigo só podem ser identificadores técnicos (lista explícita).
-const technical = /^(StreemuPlay(\.Host|\.wgt|TV|Owner)?|StreemuPlay[ -](tray|desktop|feedback|file picker|game surface|Tizen)|StreemuPlay\/.*|StreemuPlay integrado|StreemuPlay:.*|LazyGame01\.StreemuPlay|URL:StreemuPlay|Local\\StreemuPlay.*|StreemuPlay-.*|STREEMUPLAY.*)$/;
+const technical = /^(StreemuPlay(\.Host|\.wgt|TV|Owner)?|StreemuPlay[ -](tray|desktop|feedback|file picker|game surface|Tizen)|StreemuPlay\.Host\.app\.ico|StreemuPlay\/.*|StreemuPlay integrado|StreemuPlay:.*|LazyGame01\.StreemuPlay|URL:StreemuPlay|Local\\StreemuPlay.*|StreemuPlay-.*|STREEMUPLAY.*)$/;
 const visibleFiles = ['PcTray', 'PcHub', 'PcIntegration', 'TvInstaller', 'SamsungCertificates', 'HostStartup', 'Launcher', 'NativeDesktop',
   'LocalFilePicker', 'ControllerFeedback', 'Program'].map(n => `src/StreemuPlay.Host/${n}.cs`);
 for (const f of visibleFiles) for (const m of read(f).matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
-  const s = m[1]; if (!s.includes('StreemuPlay') && !s.includes('Streemu Play')) continue;
+  const s = m[1]; if (!s.includes('StreemuPlay')) continue; // "Streemu Play" (com espaço) é o nome visível correto
   assert.ok(technical.test(s) || s.endsWith('.lnk') || s.includes('StreemuPlay.Host.exe') || s.includes('StreemuPlay.wgt'), `${f}: texto visível com o nome antigo: ${s.slice(0, 80)}`);
 }
 // títulos de janela, bandeja e caixas de diálogo

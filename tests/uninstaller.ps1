@@ -27,7 +27,7 @@ function New-Sandbox([string]$name) {
     $box = Join-Path $testRoot ("acentua" + [char]0xE7 + [char]0xE3 + "o e espa" + [char]0xE7 + "o\$name")
     $program = Join-Path $box 'Programs\StreemuPlay'
     New-Item -ItemType Directory -Path $program, (Join-Path $box 'Programs\StreemuPlay.anterior'), (Join-Path $box 'LocalAppData\StreemuPlay\library\art'),
-        (Join-Path $box 'LocalAppData\StreemuPlay\EBWebView\Default'), (Join-Path $box 'StartMenu\StreemuPlay'), (Join-Path $box 'Desktop') -Force | Out-Null
+        (Join-Path $box 'LocalAppData\StreemuPlay\EBWebView\Default'), (Join-Path $box 'StartMenu\Streemu Play'), (Join-Path $box 'Desktop') -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $program 'StreemuPlay.Host.exe'), 'fixture never executed')
     Copy-Item -LiteralPath (Join-Path $stage 'Desinstalar-StreemuPlay.ps1') -Destination $program
     [IO.File]::WriteAllText((Join-Path $box 'Programs\StreemuPlay.anterior\old.txt'), 'old')
@@ -35,7 +35,7 @@ function New-Sandbox([string]$name) {
         [IO.File]::WriteAllText((Join-Path $box "LocalAppData\StreemuPlay\$f"), ("dados $f " + [char]0xE7))
     }
     $shell = New-Object -ComObject WScript.Shell
-    foreach ($link in (Join-Path $box 'StartMenu\StreemuPlay\StreemuPlay.lnk'), (Join-Path $box 'Desktop\StreemuPlay.lnk')) {
+    foreach ($link in (Join-Path $box 'StartMenu\Streemu Play\Streemu Play.lnk'), (Join-Path $box 'Desktop\Streemu Play.lnk')) {
         $l = $shell.CreateShortcut($link); $l.TargetPath = Join-Path $program 'StreemuPlay.Host.exe'; $l.Save()
     }
     $reg = 'HKCU:\Software\StreemuPlay-UninstallTest\' + $name
@@ -77,7 +77,7 @@ try {
     Check ($r.Text -match ('Suas configura' + [char]0xE7 + [char]0xF5 + 'es continuam')) 'acentos corretos na mensagem (Windows PowerShell 5.1)'
     Check (!(Test-Path -LiteralPath (Join-Path $box 'Programs\StreemuPlay')) -and !(Test-Path -LiteralPath (Join-Path $box 'Programs\StreemuPlay.anterior'))) 'programa e versao anterior removidos'
     Check ((@(Hashes $data) -join '|') -eq ($before -join '|')) 'dados preservados byte a byte'
-    Check (!(Test-Path -LiteralPath (Join-Path $box 'StartMenu\StreemuPlay')) -and !(Test-Path -LiteralPath (Join-Path $box 'Desktop\StreemuPlay.lnk'))) 'atalhos removidos'
+    Check (!(Test-Path -LiteralPath (Join-Path $box 'StartMenu\Streemu Play')) -and !(Test-Path -LiteralPath (Join-Path $box 'Desktop\Streemu Play.lnk'))) 'atalhos removidos'
     $run = Get-ItemProperty -LiteralPath "$reg\Microsoft\Windows\CurrentVersion\Run"
     Check (!$run.StreemuPlay -and $run.OutroApp -eq 'C:\Outro\app.exe') 'Run proprio removido, de terceiro preservado'
     Check (!(Test-Path -LiteralPath "$reg\Classes\streemuplay-pc") -and !(Test-Path -LiteralPath "$reg\Microsoft\Windows\CurrentVersion\Uninstall\StreemuPlay")) 'protocolo e entrada de Aplicativos removidos'
@@ -122,6 +122,50 @@ try {
     $out = Join-Path $testRoot 'retry.txt'
     & $ps51 -NoProfile -ExecutionPolicy Bypass -File $wrapper -Script $retry -Sandbox $box -Out $out -Remove 1
     Check ($LASTEXITCODE -eq 0 -and !(Test-Path -LiteralPath $data)) 'nova tentativa conclui a remocao'
+
+    # 9. Sobras do produto anterior (LazyGaming): programa, versao anterior, atalhos, Run, protocolo e entrada de Aplicativos saem;
+    #    dados ficam (ou saem com -RemoveData); atalho/Run de terceiros com o nome antigo sao preservados.
+    foreach ($removeData in $false, $true) {
+        $name = 'legacy' + [int]$removeData
+        $box = New-Sandbox $name
+        $old = 'LazyGaming'
+        $oldProgram = Join-Path $box "Programs\$old"; $oldExe = Join-Path $oldProgram "$old.Host.exe"
+        New-Item -ItemType Directory -Path $oldProgram, (Join-Path $box "Programs\$old.anterior"), (Join-Path $box "LocalAppData\$old\library"), (Join-Path $box "StartMenu\$old") -Force | Out-Null
+        [IO.File]::WriteAllText($oldExe, 'fixture never executed'); [IO.File]::WriteAllText((Join-Path $box "Programs\$old.anterior\old.txt"), 'old')
+        [IO.File]::WriteAllText((Join-Path $box "LocalAppData\$old\pc-settings.json"), '{"a":1}'); [IO.File]::WriteAllText((Join-Path $box "LocalAppData\$old\library\c.json"), '{}')
+        $shell = New-Object -ComObject WScript.Shell
+        foreach ($link in (Join-Path $box "StartMenu\$old\$old.lnk"), (Join-Path $box "StartMenu\$old\Central do $old.lnk"), (Join-Path $box "Desktop\$old.lnk")) {
+            $l = $shell.CreateShortcut($link); $l.TargetPath = $oldExe; $l.Save()
+        }
+        $reg = 'HKCU:\Software\StreemuPlay-UninstallTest\' + $name
+        New-ItemProperty -Path "$reg\Microsoft\Windows\CurrentVersion\Run" -Name $old -Value "`"$oldExe`" --startup" -Force | Out-Null
+        New-Item -Path "$reg\Microsoft\Windows\CurrentVersion\Uninstall\$old" -Force | Out-Null
+        New-Item -Path "$reg\Classes\lazygaming-pc" -Force | Out-Null
+        New-ItemProperty -Path "$reg\Classes\lazygaming-pc" -Name "${old}Owner" -Value $old -Force | Out-Null
+        $oldData = Join-Path $box "LocalAppData\$old"; $newData = Join-Path $box 'LocalAppData\StreemuPlay'
+        $beforeOld = Hashes $oldData; $beforeNew = Hashes $newData
+        $r = Run $box -RemoveData:$removeData
+        Check ($r.Code -eq 0) "sobras antigas ($removeData): termina com sucesso ($($r.Code): $($r.Text))"
+        Check (!(Test-Path -LiteralPath $oldProgram) -and !(Test-Path -LiteralPath (Join-Path $box "Programs\$old.anterior")) -and !(Test-Path -LiteralPath (Join-Path $box 'Programs\StreemuPlay'))) "sobras antigas ($removeData): programas removidos"
+        Check (!(Test-Path -LiteralPath (Join-Path $box "StartMenu\$old")) -and !(Test-Path -LiteralPath (Join-Path $box "Desktop\$old.lnk"))) "sobras antigas ($removeData): atalhos antigos removidos"
+        $run = Get-ItemProperty -LiteralPath "$reg\Microsoft\Windows\CurrentVersion\Run"
+        Check (!$run.$old -and !$run.StreemuPlay -and $run.OutroApp -eq 'C:\Outro\app.exe') "sobras antigas ($removeData): Run antigo removido, de terceiro preservado"
+        Check (!(Test-Path -LiteralPath "$reg\Classes\lazygaming-pc") -and !(Test-Path -LiteralPath "$reg\Microsoft\Windows\CurrentVersion\Uninstall\$old")) "sobras antigas ($removeData): protocolo antigo e Aplicativos antigo removidos"
+        if ($removeData) { Check (!(Test-Path -LiteralPath $oldData) -and !(Test-Path -LiteralPath $newData)) 'sobras antigas: -RemoveData apaga as duas pastas de dados' }
+        else { Check ((@(Hashes $oldData) -join '|') -eq ($beforeOld -join '|') -and (@(Hashes $newData) -join '|') -eq ($beforeNew -join '|')) 'sobras antigas: dados das duas pastas preservados byte a byte' }
+    }
+    # 9b. Atalho/Run/pasta de menu com o nome antigo que NAO apontam para o produto anterior sao do usuario.
+    $box = New-Sandbox 'foreign'
+    $foreignExe = Join-Path $testRoot 'outro-programa.exe'; [IO.File]::WriteAllText($foreignExe, 'x')
+    New-Item -ItemType Directory -Path (Join-Path $box 'StartMenu\LazyGaming') -Force | Out-Null
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($link in (Join-Path $box 'Desktop\LazyGaming.lnk'), (Join-Path $box 'StartMenu\LazyGaming\LazyGaming.lnk')) { $l = $shell.CreateShortcut($link); $l.TargetPath = $foreignExe; $l.Save() }
+    $reg = 'HKCU:\Software\StreemuPlay-UninstallTest\foreign'
+    New-ItemProperty -Path "$reg\Microsoft\Windows\CurrentVersion\Run" -Name 'LazyGaming' -Value '"C:\Outro\lazygaming-dev.exe"' -Force | Out-Null
+    New-Item -Path "$reg\Classes\lazygaming-pc" -Force | Out-Null; New-ItemProperty -Path "$reg\Classes\lazygaming-pc" -Name 'OutroDono' -Value 'x' -Force | Out-Null
+    $r = Run $box
+    $run = Get-ItemProperty -LiteralPath "$reg\Microsoft\Windows\CurrentVersion\Run"
+    Check ($r.Code -eq 0 -and (Test-Path -LiteralPath (Join-Path $box 'Desktop\LazyGaming.lnk')) -and (Test-Path -LiteralPath (Join-Path $box 'StartMenu\LazyGaming\LazyGaming.lnk')) -and $run.LazyGaming -eq '"C:\Outro\lazygaming-dev.exe"' -and (Test-Path -LiteralPath "$reg\Classes\lazygaming-pc")) 'itens de terceiros com o nome antigo preservados'
 
     # 8. Controle negativo: sem BOM o PS 5.1 corromperia o texto (prova que o teste detecta o defeito).
     $box = New-Sandbox 'nobom'

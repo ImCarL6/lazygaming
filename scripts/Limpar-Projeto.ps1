@@ -32,7 +32,9 @@ function Add-CleanupTarget([string]$RelativePath, [string]$Group) {
 
 # Materiais recentes e recuperacao ainda util permanecem nos caminhos originais.
 $taskKeepOutputs = @('distribution', 'Sons do StreemuPlay', 'Sons do StreemuPlay.zip',
-    'exportar-sons-streemuplay.py', 'Restaurar-Tizen-Original.ps1')
+    'exportar-sons-streemuplay.py', 'Restaurar-Tizen-Original.ps1',
+    # Nomes anteriores à troca de nome (LazyGaming): materiais já gerados continuam protegidos.
+    'Sons do LazyGaming', 'Sons do LazyGaming.zip', 'exportar-sons-lazygaming.py')
 $taskOutputRoot = Join-Path $taskRoot 'outputs'
 if (Test-Path -LiteralPath $taskOutputRoot) {
     foreach ($item in Get-ChildItem -LiteralPath $taskOutputRoot -Force) {

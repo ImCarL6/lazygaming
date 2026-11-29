@@ -53,11 +53,11 @@ AdminQuietInstCmd=%AdminQuietInstCmd%
 UserQuietInstCmd=%UserQuietInstCmd%
 SourceFiles=SourceFiles
 [Strings]
-InstallPrompt=Instalar o StreemuPlay $version para este usuario?
+InstallPrompt=Instalar o Streemu Play $version para este usuario?
 DisplayLicense=
 FinishMessage=
 TargetName=$target
-FriendlyName=StreemuPlay $version
+FriendlyName=Streemu Play $version
 AppLaunched=cmd /c install.cmd
 PostInstallCmd=<None>
 AdminQuietInstCmd=cmd /c install.cmd

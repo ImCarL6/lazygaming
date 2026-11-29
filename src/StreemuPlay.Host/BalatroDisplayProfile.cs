@@ -85,7 +85,10 @@ public static class BalatroDisplayProfile
         using (var zip = new DeflateStream(output, CompressionLevel.Optimal, true)) zip.Write(Encoding.UTF8.GetBytes(text));
         return output.ToArray();
     }
-    static void Write(string path, string text) { File.WriteAllBytes(path + ".streemuplay.tmp", Encode(text)); File.Move(path + ".streemuplay.tmp", path, true); }
+    static void Write(string path, string text) {
+        // Temporário deixado pela versão anterior (interrompida no meio) some antes de gravar.
+        try { File.Delete(path + LegacyNames.TemporarySuffix); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        File.WriteAllBytes(path + ".streemuplay.tmp", Encode(text)); File.Move(path + ".streemuplay.tmp", path, true); }
     public static void Prepare(Game game, string directory, Func<LaunchDisplay.Target> target, string? settings = null) {
         if (!Path.GetFileName(game.ProcessPath).Equals("Balatro.exe", StringComparison.OrdinalIgnoreCase) || game.ProcessArgument != null ||
             !File.Exists(Path.Combine(Path.GetDirectoryName(game.ProcessPath)!, "love.dll"))) return;

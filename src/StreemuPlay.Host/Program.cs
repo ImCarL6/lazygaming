@@ -23,7 +23,7 @@ if (args.Contains("--open-launcher") || args.Contains("--open-hub"))
 {
     bool openHub = args.Contains("--open-hub");
     try {
-        var localData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay");
+        var localData = AppPaths.DataOrExit();
         var saved = Path.Combine(localData, "pc-command.json");
         if (!File.Exists(saved)) saved = Path.Combine(localData,"pairing.json"); // Existing helper migration.
         using var stored = JsonDocument.Parse(File.ReadAllText(saved));
@@ -70,15 +70,15 @@ if (args.Contains("--preview-feedback-on") || args.Contains("--preview-feedback-
 }
 if (Array.IndexOf(args, "--replace-local-game") is var replaceIndex && replaceIndex >= 0) {
     if (replaceIndex + 2 >= args.Length) throw new InvalidOperationException("Informe o jogo local existente e a nova ficha.");
-    var importDirectory = Environment.GetEnvironmentVariable("STREEMUPLAY_IMPORT_DATA") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay");
+    var importDirectory = LegacyNames.EnvironmentVariable("STREEMUPLAY_IMPORT_DATA") ?? AppPaths.DataOrExit();
     Console.WriteLine(new LocalGameStore(importDirectory).Import(args[replaceIndex + 2], args[replaceIndex + 1])); return;
 }
 if (Array.IndexOf(args, "--import-local-game") is var importIndex && importIndex >= 0) {
     if (importIndex + 1 >= args.Length) throw new InvalidOperationException("Informe o arquivo da ficha local.");
-    var importDirectory = Environment.GetEnvironmentVariable("STREEMUPLAY_IMPORT_DATA") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay");
+    var importDirectory = LegacyNames.EnvironmentVariable("STREEMUPLAY_IMPORT_DATA") ?? AppPaths.DataOrExit();
     Console.WriteLine(new LocalGameStore(importDirectory).Import(args[importIndex + 1])); return;
 }
-if (args.Contains("--inspect-library")) { Console.WriteLine(JsonSerializer.Serialize(new GameLibrary(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay")).Inspect())); return; }
+if (args.Contains("--inspect-library")) { Console.WriteLine(JsonSerializer.Serialize(new GameLibrary(AppPaths.DataOrExit()).Inspect())); return; }
 if (args.Contains("--verify-catalog")) {
     var catalogDirectory = Path.Combine(AppContext.BaseDirectory, "catalog-validation");
     var catalogLibrary = new GameLibrary(catalogDirectory);
@@ -87,9 +87,9 @@ if (args.Contains("--verify-catalog")) {
     Console.WriteLine(JsonSerializer.Serialize(catalogLibrary.Inspect())); return;
 }
 if (args.Contains("--inspect-desktop-windows")) { using var windows = DesktopWindows.Capture(); Console.WriteLine(JsonSerializer.Serialize(windows.Inspect())); return; }
-if (args.Contains("--inspect-launcher-windows")) { Console.WriteLine(JsonSerializer.Serialize(await Task.Run(() => new DesktopLauncher(47831, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay")).InspectWindows()))); return; }
+if (args.Contains("--inspect-launcher-windows")) { Console.WriteLine(JsonSerializer.Serialize(await Task.Run(() => new DesktopLauncher(47831, AppPaths.DataOrExit()).InspectWindows()))); return; }
 if (args.Contains("--verify-game-focus")) {
-    var focusLibrary = new GameLibrary(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay"));
+    var focusLibrary = new GameLibrary(AppPaths.DataOrExit());
     var window = WindowFocus.GameWindow(focusLibrary);
     if (window == 0) throw new InvalidOperationException("Nenhuma janela de jogo identificada.");
     Console.WriteLine("BEFORE: " + JsonSerializer.Serialize(WindowFocus.Inspect(window)));
@@ -98,11 +98,11 @@ if (args.Contains("--verify-game-focus")) {
     Console.WriteLine("AFTER: " + JsonSerializer.Serialize(new { focused, state = WindowFocus.Inspect(window) })); return;
 }
 if (args.Contains("--inspect-game-window")) {
-    var inspectLibrary = new GameLibrary(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay"));
+    var inspectLibrary = new GameLibrary(AppPaths.DataOrExit());
     Console.WriteLine(JsonSerializer.Serialize(WindowFocus.Inspect(WindowFocus.GameWindow(inspectLibrary)))); return;
 }
 if (args.Contains("--inspect-game-background")) {
-    var inspectLibrary = new GameLibrary(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay"));
+    var inspectLibrary = new GameLibrary(AppPaths.DataOrExit());
     var baseline = args.Contains("--background-baseline");
     var benchmark = args.Contains("--benchmark");
     using var capture = new GameBackground(() => WindowFocus.GameWindow(inspectLibrary), () => true, baseline ? 1280 : 960, baseline ? .9f : .55f);
@@ -118,7 +118,7 @@ if (args.Contains("--inspect-game-background")) {
 }
 if (args.Contains("--cache-art"))
 {
-    var lib = new GameLibrary(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay"));
+    var lib = new GameLibrary(AppPaths.DataOrExit());
     var art = new ArtworkStore(lib); await art.EnsureAll();
     Console.WriteLine(JsonSerializer.Serialize(lib.Games.Select(g => new { g.Name, cover = art.FileFor(g.ArtworkId!, "cover") != null, backdrop = art.FileFor(g.ArtworkId!, "backdrop") != null })));
     return;
@@ -126,21 +126,21 @@ if (args.Contains("--cache-art"))
 if (args.Contains("--inspect-dualsense")) { await TouchpadMouse.Inspect(); return; }
 if (args.Contains("--inspect-displays")) { Console.WriteLine(JsonSerializer.Serialize(Displays.List())); return; }
 if(args.Contains("--inspect-launch-display")) {
-    var store=new PcPreferenceStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"StreemuPlay"));
+    var store=new PcPreferenceStore(AppPaths.DataOrExit());
     Displays.Preferences=()=>store.Current;Console.WriteLine(JsonSerializer.Serialize(LaunchDisplay.Current()));return;
 }
 if (args.Contains("--verify-displays") || args.Contains("--verify-extended-displays"))
 {
     bool extended = args.Contains("--verify-extended-displays");
     if (extended) {
-        var verificationData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay");
+        var verificationData = AppPaths.DataOrExit();
         var verificationLibrary = new GameLibrary(verificationData);
         if (new WindowsGames(verificationLibrary, verificationData).Processes().Count != 0 || File.Exists(Path.Combine(verificationData, "session.json")))
             throw new InvalidOperationException("Encerre o jogo e a sessão antes de verificar telas.");
         if (Displays.Tv().Active) throw new InvalidOperationException("Esta verificação exige TV inicialmente desativada.");
     }
     var original = Displays.Capture();
-    var recovery = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay", "display-verification.json");
+    var recovery = Path.Combine(AppPaths.DataOrExit(), "display-verification.json");
     Displays.Save(original, recovery);
     using var verificationWindows = DesktopWindows.Capture();
     try {
@@ -205,13 +205,13 @@ if (args.Contains("--tv-check")) {
 }
 // Reinício do auxiliar pedido pelo próprio app: aguardar a instância anterior liberar porta e perfil.
 if (Array.IndexOf(args, "--wait-pid") is var waitAt and >= 0 && waitAt + 1 < args.Length && int.TryParse(args[waitAt + 1], out var waitPid)) {
-    try { using var previous = System.Diagnostics.Process.GetProcessById(waitPid); if (previous.ProcessName.Equals("StreemuPlay.Host", StringComparison.OrdinalIgnoreCase)) previous.WaitForExit(20000); }
+    try { using var previous = System.Diagnostics.Process.GetProcessById(waitPid); if (LegacyNames.IsHostProcess(previous.ProcessName)) previous.WaitForExit(20000); }
     catch (ArgumentException) { }
 }
 var preview = args.Contains("--preview-library");
 var test = args.Contains("--test") || preview;
-int port = int.TryParse(Environment.GetEnvironmentVariable("STREEMUPLAY_PORT"), out var requested) ? requested : 47831;
-var data = test ? Path.Combine(Path.GetTempPath(), "streemuplay-test-" + port) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay");
+int port = int.TryParse(LegacyNames.EnvironmentVariable("STREEMUPLAY_PORT"), out var requested) ? requested : 47831;
+var data = test ? Path.Combine(Path.GetTempPath(), "streemuplay-test-" + port) : AppPaths.DataOrExit();
 using var instanceLease = HostInstanceLease.Acquire(data);
 using var diagnostics = new RuntimeDiagnostics(data);
 diagnostics.Attach();
@@ -230,6 +230,8 @@ var security = new Security(data);
 var localCommands = new LocalCommands(data);
 Displays.Preferences = () => pcPreferences.Current;
 var hubSession = new HubSession();
+// Integrações que o produto anterior deixou (iniciar com o Windows, atalhos, protocolo): migradas sem perder a escolha da pessoa.
+if (!test && Environment.ProcessPath is { } selfExe) { try { LegacyIntegration.Migrate(IntegrationEnvironment.Windows(selfExe)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
 var reopenAvailable = !test && DesktopReopen.Register();
 var pairingRecovery = new PairingRecovery(data);
 var library = new GameLibrary(data, test && !preview);
@@ -297,7 +299,7 @@ app.Use(async (ctx, next) =>
         remote.GetAddressBytes().Zip(a.IPv4Mask.GetAddressBytes(), (x,m) => (byte)(x&m)))))))
     { ctx.Response.StatusCode = 403; return; }
     ctx.Response.Headers.AccessControlAllowOrigin = "*";
-    ctx.Response.Headers.AccessControlAllowHeaders = "Content-Type,X-SP-Time,X-SP-Nonce,X-SP-Signature";
+    ctx.Response.Headers.AccessControlAllowHeaders = WireHeaders.AllowedHeaders;
     ctx.Response.Headers.AccessControlAllowMethods = "GET,POST,OPTIONS";
     ctx.Response.Headers.CacheControl = "no-store";
     if (ctx.Request.Method == "OPTIONS") { ctx.Response.StatusCode = 204; return; }
@@ -314,10 +316,11 @@ app.Use(async (ctx, next) =>
             (ctx.Request.Path.StartsWithSegments("/api/hub") || ctx.Request.Path.StartsWithSegments("/api/games") && ctx.Request.Path.Value!.EndsWith("/settings") || ctx.Request.Path == "/api/status" || ctx.Request.Path == "/api/audio" || ctx.Request.Path == "/api/displays" || ctx.Request.Path == "/api/diagnostics/report") &&
             (ctx.Request.Method == "GET" || ctx.Request.Headers.Origin == $"http://127.0.0.1:{port}");
         if (ctx.Request.Path.StartsWithSegments("/api/hub") && !IPAddress.IsLoopback(remote)) { ctx.Response.StatusCode = 403; return; }
+        var signed = WireHeaders.Signed(ctx.Request.Headers);
         bool localCommandAuth = IPAddress.IsLoopback(remote) && localCommands.Verify(ctx.Request.Method, ctx.Request.Path + ctx.Request.QueryString, body,
-            ctx.Request.Headers["X-SP-Time"].ToString(), ctx.Request.Headers["X-SP-Nonce"].ToString(), ctx.Request.Headers["X-SP-Signature"].ToString());
+            signed.Time, signed.Nonce, signed.Signature);
         if (!desktopAuth && !hubAuth && !localCommandAuth && !security.Verify(ctx.Request.Method, ctx.Request.Path + ctx.Request.QueryString, body,
-            ctx.Request.Headers["X-SP-Time"].ToString(), ctx.Request.Headers["X-SP-Nonce"].ToString(), ctx.Request.Headers["X-SP-Signature"].ToString()))
+            signed.Time, signed.Nonce, signed.Signature))
         { ctx.Response.StatusCode = 401; await ctx.Response.WriteAsJsonAsync(new { error = "Pareamento necessário ou comando expirado." }); return; }
     }
     try { await next(); }
@@ -355,13 +358,13 @@ app.MapMethods("/desktop-session", ["GET", "POST"], async (HttpContext ctx) =>
     if (!IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress!) || ctx.Request.Host.Host != "127.0.0.1") return Results.StatusCode(403);
     if (ctx.Request.Method == "GET") {
         if (!desktop.Authenticate(ctx.Request.Cookies["sp-desktop"] ?? "")) return Results.StatusCode(401);
-        desktop.SetInputClient(ctx.Request.Headers["X-SP-Client"].ToString()); return Results.Ok(new { accepted = true });
+        desktop.SetInputClient(WireHeaders.Client(ctx.Request.Headers)); return Results.Ok(new { accepted = true });
     }
     if (ctx.Request.Headers.Origin != $"http://127.0.0.1:{port}") return Results.StatusCode(403);
     using var json = await JsonDocument.ParseAsync(ctx.Request.Body);
     var cookie = desktop.Bootstrap(json.RootElement.GetProperty("token").GetString() ?? "");
     if (cookie == null) return Results.StatusCode(403);
-    desktop.SetInputClient(ctx.Request.Headers["X-SP-Client"].ToString());
+    desktop.SetInputClient(WireHeaders.Client(ctx.Request.Headers));
     ctx.Response.Cookies.Append("sp-desktop", cookie, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, Path = "/" });
     return Results.Ok(new { accepted = true });
 });
@@ -408,7 +411,8 @@ app.MapPost("/api/recovery/restore", async (HttpContext ctx) => {
     if (ctx.Request.ContentLength is null or > 1024) return Results.BadRequest();
     using var reader = new StreamReader(ctx.Request.Body);
     var body = await reader.ReadToEndAsync();
-    var restored = pairingRecovery.Restore(security, body, ctx.Request.Headers["X-SP-Time"].ToString(), ctx.Request.Headers["X-SP-Nonce"].ToString(), ctx.Request.Headers["X-SP-Signature"].ToString());
+    var signed = WireHeaders.Signed(ctx.Request.Headers);
+    var restored = pairingRecovery.Restore(security, body, signed.Time, signed.Nonce, signed.Signature);
     return restored == null ? Results.Json(new { error = "Não foi possível autorizar a recuperação nesta TV." }, statusCode: 401) : Results.Ok(restored);
 });
 app.MapPost("/api/local-pairing", (HttpContext ctx) =>

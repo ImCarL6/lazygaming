@@ -1,6 +1,6 @@
 # Contribuindo
 
-StreemuPlay é o nome do protótipo e deve permanecer nos identificadores técnicos existentes.
+O nome visível do produto é "Streemu Play" (com espaço) e o técnico é `StreemuPlay`, usado em solução, namespaces, executável, pastas e chaves. O nome anterior (LazyGaming) só pode aparecer onde a migração precisa reconhecê-lo (`LegacyNames.cs`, `$Old` dos scripts de instalação, `tv/storage-migration.js`) ou em itens da lista de `tests/nome-antigo.mjs`, cada um com motivo; um uso novo faz o teste falhar. Texto visível para a pessoa vem de `Brand` (C#), `SPBrand` (TV) ou `$Brand` (scripts). Mudar identificador que a instalação de alguém já guarda (pasta, chave de registro, chave de armazenamento, cabeçalho) exige migração e teste; veja `docs/MIGRACAO-STREEMUPLAY.md`.
 
 ## Organização
 

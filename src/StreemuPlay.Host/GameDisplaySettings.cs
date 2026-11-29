@@ -61,7 +61,8 @@ public static class GameDisplaySettings
         if (updated == original) return;
         var backupDirectory = Path.Combine(directory, "backups"); Directory.CreateDirectory(backupDirectory);
         var backup = Path.Combine(backupDirectory, "reframework-before-streemuplay.txt");
-        if (!File.Exists(backup)) File.WriteAllText(backup, original, new UTF8Encoding(false));
+        // Cópia feita pela versão anterior (nome antigo) já é o original: nunca sobrescrever nem duplicar.
+        if (!File.Exists(backup) && !File.Exists(Path.Combine(backupDirectory, LegacyNames.ReframeworkBackup))) File.WriteAllText(backup, original, new UTF8Encoding(false));
         File.WriteAllText(path, updated, new UTF8Encoding(false));
     }
     public static string CloseReframeworkMenu(string config)

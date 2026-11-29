@@ -4,6 +4,9 @@ $taskBrand = 'Streemu Play' # nome que a pessoa lê; identificadores técnicos c
 $taskRoot = Split-Path -Parent $PSScriptRoot
 $taskExe = Join-Path $taskRoot 'dist\StreemuPlay\StreemuPlay.Host.exe'
 $taskData = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'StreemuPlay'
+# Dados ainda não migrados do produto anterior (0.28.x): usa a pasta antiga enquanto a nova não existir; o host migra na primeira abertura.
+$taskLegacyData = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'LazyGaming'
+if (!(Test-Path -LiteralPath $taskData -PathType Container) -and (Test-Path -LiteralPath $taskLegacyData -PathType Container)) { $taskData = $taskLegacyData }
 $taskMutex = New-Object Threading.Mutex($false, 'Local\StreemuPlay.ConnectionRepair')
 $taskLocked = $false
 
@@ -99,7 +102,7 @@ try {
     $taskRestarted = $false
     if (!(Test-Connection $taskAddresses)) {
         Assert-NoGameForConnectionRepair
-        $taskHosts = @(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe'")
+        $taskHosts = @(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe' OR Name='LazyGaming.Host.exe'")
         if (@($taskHosts | Where-Object { $_.ExecutablePath -ne $taskExe }).Count -or $taskHosts.Count -gt 1) { throw 'Há outra instância do auxiliar. Nenhuma foi encerrada.' }
         $taskListeners = @(Get-NetTCPConnection -LocalPort 47831 -State Listen -ErrorAction SilentlyContinue)
         if (@($taskListeners | Where-Object { $_.OwningProcess -notin @($taskHosts.ProcessId) }).Count) { throw "Outro aplicativo está usando a conexão do $taskBrand." }
@@ -110,7 +113,7 @@ try {
             if (!$taskProcess.WaitForExit(10000)) { throw 'O auxiliar ainda não terminou. Aguarde antes de tentar novamente.' }
         }
         # Não instala arquivos, não refaz vínculos nem altera a tarefa de logon.
-        if (@(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe'").Count -eq 0) {
+        if (@(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe' OR Name='LazyGaming.Host.exe'").Count -eq 0) {
             $null = Start-Process -FilePath $taskExe -ArgumentList '--lan' -WorkingDirectory (Split-Path $taskExe) -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $taskRoot 'outputs\connection-host.log') -RedirectStandardError (Join-Path $taskRoot 'outputs\connection-host-error.log')
         }
         $taskRestarted = $true

@@ -149,7 +149,7 @@ public static partial class Displays
     static int SetDisplayConfig(uint pathCount, PathInfo[] paths, uint modeCount, ModeInfo[] modes, uint flags) {
         int result = NativeSetDisplayConfig(pathCount, paths, modeCount, modes, flags);
         try {
-            var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreemuPlay", "display-operations.jsonl");
+            var file = Path.Combine(AppPaths.DataFolder, "display-operations.jsonl");
             if (File.Exists(file) && new FileInfo(file).Length > 131072) File.Move(file, file + ".previous", true);
             File.AppendAllText(file, JsonSerializer.Serialize(new { time = DateTimeOffset.UtcNow, pid = Environment.ProcessId, flags, result,
                 paths = paths.Select(p => new { target = p.Target.Id, source = p.Source.Id, refresh = p.Target.Refresh.Numerator, denominator = p.Target.Refresh.Denominator }) }) + Environment.NewLine);

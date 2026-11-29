@@ -18,7 +18,9 @@ public interface IStreamHost
 public sealed class SunshineHost(string directory) : IStreamHost
 {
     readonly string configDirectory = Path.Combine(directory, "streaming", "config");
-    public const string MoonlightId = "MoonLightS.MoonlightWasm";
+    public const string MoonlightId = "MoonLightS.MoonlightWasm", IntegratedClient = "StreemuPlay integrado";
+    // Pareamento feito pela versão anterior continua valendo (mesmo certificado, nome antigo): reconhecer os dois nomes.
+    public static bool IsIntegratedClientName(string? name) => name is IntegratedClient || name == LegacyNames.IntegratedClient;
     public sealed record Settings(string ServerUid, string ClientUuid, int? AppId = null);
     sealed record Admin(string Username, string Password);
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
@@ -84,7 +86,7 @@ public sealed class SunshineHost(string directory) : IStreamHost
             if (matches.Length == 1) {
                 var id = matches[0].GetProperty("id").GetString();
                 if (id == null || id.Length != 32 || id.Any(c => !Uri.IsHexDigit(c))) throw new InvalidOperationException("Pedido de pareamento inválido.");
-                using var result = await client.PostAsJsonAsync("/api/pin", new { pairing_id = id, pin, name = "StreemuPlay integrado" });
+                using var result = await client.PostAsJsonAsync("/api/pin", new { pairing_id = id, pin, name = IntegratedClient });
                 using var body = JsonDocument.Parse(await result.Content.ReadAsStringAsync());
                 if (!result.IsSuccessStatusCode || body.RootElement.GetProperty("status").ValueKind != JsonValueKind.True)
                     throw new InvalidOperationException("Pareamento da transmissão não confirmado.");
@@ -99,7 +101,7 @@ public sealed class SunshineHost(string directory) : IStreamHost
         if (certHash.Length != 64 || certHash.Any(c => !Uri.IsHexDigit(c))) throw new InvalidOperationException("Certificado do cliente inválido.");
         using var state = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(configDirectory, "sunshine-state.json")));
         var devices = state.RootElement.GetProperty("root").GetProperty("named_devices").EnumerateArray().Where(c =>
-            c.GetProperty("name").GetString() == "StreemuPlay integrado" &&
+            IsIntegratedClientName(c.GetProperty("name").GetString()) &&
             Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(c.GetProperty("cert").GetString() ?? ""))) == certHash).ToArray();
         if (devices.Length != 1) throw new InvalidOperationException("O certificado integrado precisa ter um único vínculo habilitado no Sunshine.");
         var uuid = devices[^1].GetProperty("uuid").GetString();

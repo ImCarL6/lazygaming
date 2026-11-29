@@ -8,8 +8,9 @@ if (!(Test-Path -LiteralPath $taskExecutable)) { throw 'Auxiliar publicado não 
 
 # A tarefa só inicia o auxiliar; nunca abre painel, jogo ou uma segunda cópia.
 function Test-TaskHelperRunning {
-    return @(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe'" |
-        Where-Object { $_.ExecutablePath -eq $taskExecutable }).Count -gt 0
+    # Duas versões nunca juntas: um auxiliar do produto anterior (LazyGaming.Host.exe, de qualquer pasta) também conta como aberto.
+    return @(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe' OR Name='LazyGaming.Host.exe'" |
+        Where-Object { $_.Name -eq 'LazyGaming.Host.exe' -or $_.ExecutablePath -eq $taskExecutable }).Count -gt 0
 }
 if (Test-TaskHelperRunning) { exit 0 }
 

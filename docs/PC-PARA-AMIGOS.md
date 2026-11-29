@@ -1,4 +1,4 @@
-# StreemuPlay no Windows
+# Streemu Play no Windows
 
 Launcher local para jogar pelo controle, com um monitor ou várias telas. A “TV” é a tela de jogo escolhida por você: pode ser uma TV HDMI, monitor DisplayPort ou a própria tela do notebook. Não precisa de app Samsung para jogar por cabo. Não inclui jogos, emuladores, ROMs, saves ou cadastros de outra pessoa.
 
@@ -18,12 +18,23 @@ Teste primeiro instalar/abrir, navegar pelo controle, fechar/reabrir o painel, t
 
 1. Baixe `StreemuPlay-Setup-<versão>.exe` (e, se quiser conferir, o `.sha256` ao lado).
 2. Execute. O Windows pode mostrar “O Windows protegeu o computador”, porque o instalador não tem assinatura digital: clique em **Mais informações → Executar assim mesmo** somente se recebeu o arquivo de quem confia.
-3. A instalação é só para o seu usuário, sem administrador: programa em `%LOCALAPPDATA%\Programs\StreemuPlay`, atalhos **StreemuPlay** (área de trabalho e menu Iniciar) e **Central do StreemuPlay**. Cada arquivo é conferido por SHA-256 antes de instalar.
-4. Ao terminar, o StreemuPlay abre em tela cheia para a configuração inicial de tela, controle, som, jogos, Windows e integração Samsung opcional, pelo controle ou pelo mouse. O desenho do seu controle mostra qual botão abre o launcher e como ligar o mouse; **Mudar botão** troca o atalho. Sem WebView2, a configuração abre na Central do navegador.
+3. A instalação é só para o seu usuário, sem administrador: programa em `%LOCALAPPDATA%\Programs\StreemuPlay`, atalhos **Streemu Play** (área de trabalho e menu Iniciar) e **Central do Streemu Play**. Cada arquivo é conferido por SHA-256 antes de instalar.
+4. Ao terminar, o Streemu Play abre em tela cheia para a configuração inicial de tela, controle, som, jogos, Windows e integração Samsung opcional, pelo controle ou pelo mouse. O desenho do seu controle mostra qual botão abre o launcher e como ligar o mouse; **Mudar botão** troca o atalho. Sem WebView2, a configuração abre na Central do navegador.
 
-Atualizar: saia do StreemuPlay pelo ícone da área de notificação e execute o instalador novo; configurações, biblioteca e artes (`%LOCALAPPDATA%\StreemuPlay`) são preservadas e a versão anterior fica em `StreemuPlay.anterior`. Desinstalar: **Configurações → Aplicativos → StreemuPlay**. Por padrão os dados ficam; marque **Apagar também configurações, biblioteca e cache** para remover toda a pasta `%LOCALAPPDATA%\StreemuPlay` (configurações, catálogo, capas, WebView2, logs e pareamentos; será preciso configurar e parear de novo). Jogos e saves nunca são apagados. O desinstalador recusa enquanto o StreemuPlay estiver aberto ou houver sessão/restauração de telas pendente. Requer Windows 10/11 64 bits e Microsoft Edge WebView2 Runtime (já presente na maioria dos Windows 11).
+Atualizar: saia do Streemu Play pelo ícone da área de notificação e execute o instalador novo; configurações, biblioteca e artes (`%LOCALAPPDATA%\StreemuPlay`) são preservadas e a versão anterior fica em `StreemuPlay.anterior`. Desinstalar: **Configurações → Aplicativos → Streemu Play**. Por padrão os dados ficam; marque **Apagar também configurações, biblioteca e cache** para remover toda a pasta `%LOCALAPPDATA%\StreemuPlay` (configurações, catálogo, capas, WebView2, logs e pareamentos; será preciso configurar e parear de novo). Jogos e saves nunca são apagados. O desinstalador recusa enquanto o Streemu Play estiver aberto ou houver sessão/restauração de telas pendente. Requer Windows 10/11 64 bits e Microsoft Edge WebView2 Runtime (já presente na maioria dos Windows 11).
 
 Nesta versão o launcher do PC não mostra o modo Stream: jogar é pela tela escolhida (cabo). Use os relatórios padronizados descritos acima se algo parar de responder; o histórico anterior do controle continua em `controller-diagnostics.jsonl`.
+
+### Vindo do LazyGaming (0.28.x)
+
+O produto antes se chamava LazyGaming. Ao instalar o **Streemu Play** por cima, o instalador faz tudo sozinho e sem perder nada: biblioteca, configurações, artes e diagnósticos são levados para `%LOCALAPPDATA%\StreemuPlay`; "iniciar com o Windows" continua ligado ou desligado como você deixou; os atalhos antigos viram **Streemu Play** e **Central do Streemu Play**; a pasta `%LOCALAPPDATA%\Programs\LazyGaming` sai e não sobra uma segunda entrada em Aplicativos. Saia do aplicativo antes de instalar; o instalador recusa se o programa estiver aberto ou houver sessão de jogo pendente.
+
+Duas coisas mudam uma vez só:
+
+- **O pareamento com o app Streemu é perdido e precisa ser refeito** (Central, Streemu, conectar). O Streemu confere o launcher pelo caminho do executável, que mudou para `StreemuPlay.Host.exe`.
+- **O Firewall do Windows pode perguntar de novo** se pode permitir o aplicativo na rede privada, porque o executável tem outro nome e outra pasta. Responda que sim, como da primeira vez.
+
+O app da TV já instalado continua funcionando com o PC novo (o pareamento com a TV é mantido). Ele só troca de nome quando você instalar uma versão nova do app na TV; o id interno dele não muda nesta etapa. Detalhes técnicos, tabela de nomes e limites em [MIGRACAO-STREEMUPLAY.md](MIGRACAO-STREEMUPLAY.md).
 
 ## Configuração inicial automática — PC 0.21
 
@@ -37,7 +48,7 @@ Confirmar e voltar seguem os botões inferior/direito no DualSense e Xbox. Ninte
 
 Uma tela Samsung é identificada pelo nome/identidade fornecida pelo Windows. Um cartão discreto sugere a integração **se** for TV Tizen compatível; identificar a marca não comprova modelo/sistema. **Agora não** dispensa o cartão de forma persistente. Ao escolher **Configurar agora**, a integração habilita a rede local, procura a TV e tenta preparar ferramentas/certificado/instalação conforme os requisitos abaixo. As demais opções ficam em Configurações avançadas e na Central.
 
-Ao sair do aplicativo, a Central mostra uma tela offline com **Abrir StreemuPlay**. O Windows registra um comando local fixo para reabrir a Central; o navegador pode pedir autorização para abrir o aplicativo. Se o registro não estiver disponível, use o atalho da área de trabalho. O endereço recebido pelo protocolo não é executado como comando. A sessão antiga da Central não é reutilizada após reiniciar.
+Ao sair do aplicativo, a Central mostra uma tela offline com **Abrir Streemu Play**. O Windows registra um comando local fixo para reabrir a Central; o navegador pode pedir autorização para abrir o aplicativo. Se o registro não estiver disponível, use o atalho da área de trabalho. O endereço recebido pelo protocolo não é executado como comando. A sessão antiga da Central não é reutilizada após reiniciar.
 
 ## Primeiro uso
 
@@ -46,7 +57,7 @@ Ao sair do aplicativo, a Central mostra uma tela offline com **Abrir StreemuPlay
 3. Por padrão os outros monitores continuam ligados durante o jogo. Ative **Apagar outras telas ao jogar** para deixar só a tela escolhida ligada na sessão. Com uma única tela, ambas as escolhas conservam a tela de jogo. Em várias telas, preserva os modos e a disposição relativa dos monitores. Telas clonadas/origens sem espaço podem exigir ajustar o Windows antes; não há garantia para qualquer combinação arbitrária de GPUs, docks ou cabos.
 4. Por padrão, ao terminar a sessão, os monitores anteriores voltam e a tela de jogo permanece disponível. Ative **Restaurar também o estado anterior da TV** para recuperar exatamente o estado anterior, inclusive uma TV inicialmente desativada. Uma instalação anterior conserva sua política de restauração até você alterá-la. Isso controla o display no Windows, não a energia física da TV.
 5. Em **Pastas e busca**, adicione suas pastas. Steam instalada é descoberta separadamente. Cadastre executáveis diretos/recomps em **Adicionar jogo**. Para Eglantine, selecione o executável e conteúdo NUP/ExeFS. A busca não abre jogos. Outros emuladores ainda precisam de adaptadores próprios; não há interpretação universal de ROMs ou comandos livres.
-6. Abra o atalho **StreemuPlay** (ou `Abrir-StreemuPlay.cmd` no ZIP). Escolha o jogo e **Jogar**; no PC o destino é por cabo. Trocar/encerrar usa o jogo identificado e pede confirmação; forçar avisa sobre perda de progresso. O painel sozinho não altera telas. A restauração acontece após cinco segundos sem jogo/abertura pendente.
+6. Abra o atalho **Streemu Play** (ou `Abrir-StreemuPlay.cmd` no ZIP). Escolha o jogo e **Jogar**; no PC o destino é por cabo. Trocar/encerrar usa o jogo identificado e pede confirmação; forçar avisa sobre perda de progresso. O painel sozinho não altera telas. A restauração acontece após cinco segundos sem jogo/abertura pendente.
 
 Jogos e versões/idiomas ficam sob uma ficha; os arquivos precisam existir no PC de cada pessoa. O launcher continua dependendo da configuração correta dos controles dentro de cada jogo/emulador. Não copia saves nem configura gráficos universalmente. A tela de jogo usa o modo nativo preferido do Windows, sem impor Samsung ou 4K/60.
 
@@ -90,6 +101,8 @@ powershell -NoProfile -File .\Atualizar-PC.ps1 -InstallationDirectory 'D:\Aplica
 
 O destino é sua instalação anterior. Pode conferir previamente com `-VerifyOnly`. O atualizador recusa mesma versão/downgrade, arquitetura diferente, pacote adulterado, caminhos externos/links, auxiliar em execução e snapshot de sessão pendente. Prepara uma pasta separada, guarda a instalação anterior ao lado e confere a versão do novo executável; falha nessa conferência restaura os binários anteriores. Não encerra jogos/processos, não reinicia o Windows e não apaga dados/saves. Depois, abra o atalho habitual.
 
+Se a instalação anterior for do LazyGaming (0.28.x), o atualizador aceita: a pasta continua com o nome antigo, mas passa a conter o `StreemuPlay.Host.exe` novo (o `LazyGaming.Host.exe` fica na pasta de backup). Na primeira abertura o aplicativo leva dados, "iniciar com o Windows" e atalhos para os nomes novos. O pacote novo precisa ser do Streemu Play; para trocar também a pasta e a entrada em Aplicativos, prefira o instalador (`StreemuPlay-Setup`).
+
 A primeira versão desse fluxo é 0.18.0; instalações anteriores sem `release.json` precisam ser preparadas separadamente. As releases ficam no GitHub e a atualização do PC é manual; o instalador não tem assinatura digital. Evoluções devem manter leitura dos dados anteriores e fazer backup antes de migrá-los; uma migração futura não pode presumir compatibilidade de downgrade.
 
 ## Integração Samsung Tizen opcional
@@ -115,15 +128,15 @@ O motor Stream continua disponível para setups com Sunshine/Moonlight já prepa
 powershell -NoProfile -File scripts/Distribuir-PC.ps1
 ```
 
-Gera ZIP Windows x64 com runtimes, licenças, guia, atualizador, fontes correspondentes do StreemuPlay e fontes/build do Moonlight Tizen 1.19.0 em uma pasta nova sob `outputs/distribution`. `-FrameworkDependent` cria pacote menor, exigindo .NET Desktop e ASP.NET Core Runtime 10 no destino. WebView2 é requisito separado. Não instala nem publica online. Acesso local é o padrão; `--lan` precisa ser solicitado explicitamente para o app TV. Sem autostart, serviço, Firewall ou configuração de TV automáticos.
+Gera ZIP Windows x64 com runtimes, licenças, guia, atualizador, fontes correspondentes do Streemu Play e fontes/build do Moonlight Tizen 1.19.0 em uma pasta nova sob `outputs/distribution`. `-FrameworkDependent` cria pacote menor, exigindo .NET Desktop e ASP.NET Core Runtime 10 no destino. WebView2 é requisito separado. Não instala nem publica online. Acesso local é o padrão; `--lan` precisa ser solicitado explicitamente para o app TV. Sem autostart, serviço, Firewall ou configuração de TV automáticos.
 
 ## TV Samsung (opcional, instalação automática)
 
-Se o Windows detectar uma tela Samsung, o último passo do primeiro uso oferece **Jogar pelo controle da TV?** (também em Configurações avançadas → Conectar TV Samsung). Em **Configurar agora** o StreemuPlay procura a TV na rede e instala ou atualiza o app sozinho assim que tudo estiver pronto, mostrando o que falta:
+Se o Windows detectar uma tela Samsung, o último passo do primeiro uso oferece **Jogar pelo controle da TV?** (também em Configurações avançadas → Conectar TV Samsung). Em **Configurar agora** o Streemu Play procura a TV na rede e instala ou atualiza o app sozinho assim que tudo estiver pronto, mostrando o que falta:
 
 1. TV Samsung com Tizen ligada, na mesma rede do PC.
 2. Na TV: Apps, digitar 12345, ligar **Developer Mode** e informar o endereço deste PC (o assistente mostra). Se a TV pedir para reiniciar, reinicie-a você mesmo.
-3. Tizen Studio e um certificado Samsung para essa TV. O StreemuPlay acha o Tizen Studio já instalado ou o instala sozinho a partir do site oficial (você aceita a licença e confirma a permissão do Windows). O certificado é criado pelo próprio app: você entra na sua conta Samsung na página oficial e ele gera os certificados com o DUID da TV, guardados em `%USERPROFILE%\SamsungCertificate\StreemuPlayTV` (guarde essa pasta: sem ela, atualizações do app na TV são recusadas). Se preferir, o Certificate Manager continua disponível.
-4. Permitir o StreemuPlay na rede privada se o Firewall perguntar.
+3. Tizen Studio e um certificado Samsung para essa TV. O Streemu Play acha o Tizen Studio já instalado ou o instala sozinho a partir do site oficial (você aceita a licença e confirma a permissão do Windows). O certificado é criado pelo próprio app: você entra na sua conta Samsung na página oficial e ele gera os certificados com o DUID da TV, guardados em `%USERPROFILE%\SamsungCertificate\StreemuPlayTV` (guarde essa pasta: sem ela, atualizações do app na TV são recusadas). Se preferir, o Certificate Manager continua disponível.
+4. Permitir o Streemu Play na rede privada se o Firewall perguntar.
 
 Depois de instalado pelo próprio auxiliar, o app abre na TV e tenta usar o convite de instalação para encontrar e parear com esse PC automaticamente. O convite tem prazo e uso único; se não funcionar, use o código mostrado no PC. Atualizações mantêm o vínculo existente. Sem esses requisitos tudo continua funcionando por cabo.

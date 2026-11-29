@@ -35,6 +35,8 @@ METHOD + "\n" + PATH_WITH_QUERY + "\n" + TIME + "\n" + NONCE + "\n" + BODY
 
 `METHOD` é GET/POST em maiúsculas; caminho começa em `/` e inclui a query exatamente enviada. `TIME` é Unix em milissegundos como texto (`X-SP-Time`); `NONCE` é novo por requisição (`X-SP-Nonce`; o cliente de referência gera 16 bytes aleatórios em 32 caracteres hex). `BODY` é o JSON UTF-8 exato transmitido; GET usa texto vazio. Não assinar uma serialização e enviar outra.
 
+Compatibilidade com o app da TV 0.28.x (produto anterior, LazyGaming): esse app envia os mesmos três cabeçalhos com prefixo `X-LG-` (`X-LG-Time`, `X-LG-Nonce`, `X-LG-Signature`, e `X-LG-Client` na janela do PC). O PC aceita os dois prefixos, sempre um **conjunto inteiro de um só prefixo**: se qualquer cabeçalho `X-SP-*` de assinatura chegou, os `X-LG-*` são ignorados (nunca se mistura um com outro). Clientes novos enviam só `X-SP-*`. A assinatura (mensagem e chave) é a mesma nos dois casos. Leitura em `WireHeaders.cs`; testes em `tests/integration.mjs` e `tests/Host.Tests/MigrationTests.cs`. O suporte ao prefixo antigo sai quando não houver mais app de TV 0.28.x em uso.
+
 A verificação atual aceita tempo até 30 s de diferença, exige nonce de 16–100 caracteres sem quebra de linha e rejeita reutilização. O cliente deve ter relógio correto e tratar 401 sem repetir comandos com o mesmo nonce. CORS permite os cabeçalhos HMAC, mas não remove a exigência de autenticação.
 
 O transporte é HTTP na LAN confiável; HMAC autentica, não cifra o conteúdo. Não colocar o Host em acesso público. A referência restringe interfaces/endereços a loopback e LAN 192.168.* com validação por sub-rede; fora desse cenário, reconciliar a adaptação já feita no destino e testar cliente/servidor juntos.
@@ -70,6 +72,8 @@ Erros usuais: 400 para campos inválidos/confirmacão de força ausente, 401 par
 ## Persistência e recuperação
 
 Na referência web, o vínculo principal está em `localStorage['streemuplay']` e o independente em `localStorage['streemuplay-recovery']`. HDMI, seleção e outros ajustes têm chaves próprias. No Host, dados ficam em `%LOCALAPPDATA%/StreemuPlay`.
+
+Quem vem do app da TV 0.28.x tem essas chaves com o nome anterior (`lazygaming`, `lazygaming-recovery`, `lazygaming-hdmi`, `lazygaming-diagnostic-queue`, `lg-stream-identity`, `lg-stream-settings`, e `lg-reopen` em `sessionStorage`). `tv/storage-migration.js` roda antes de qualquer leitura: copia cada chave antiga para a nova só se a nova não existir, apaga a antiga somente depois de conferir que a cópia é idêntica e, se as duas existirem e forem diferentes, mantém as duas (a nova é a usada). O app antigo instalado na TV continua usando suas próprias chaves enquanto não for atualizado. O id do app Tizen (`LazyGame01.LazyGaming`) e a origem `https://lazygaming.local` não mudam nesta etapa; ver [MIGRACAO-STREEMUPLAY.md](MIGRACAO-STREEMUPLAY.md).
 
 `POST /api/recovery/enroll` exige HMAC válido da TV na LAN; `GET /api/recovery/discover` e `POST /api/recovery/restore` usam prova própria desse vínculo. Restore gera nova chave principal e prova de resposta; preservar o vínculo independente e validar essa prova. Loopback é recusado em produção para enrolar/restaurar. Não reimplementar só pelo resumo: portar fluxo e testes juntos.
 
