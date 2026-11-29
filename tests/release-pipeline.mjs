@@ -45,7 +45,12 @@ assert.match(code, /GH_TOKEN: \$\{\{ github\.token \}\}/, 'so o GITHUB_TOKEN');
 assert.ok(!/secrets\./.test(code), 'sem segredos adicionais');
 
 // Acoes fixadas e checkout sem credencial gravada.
-for (const m of code.matchAll(/uses: ([^\s]+)/g)) assert.match(m[1], /^actions\/[a-z-]+@v\d+$/, 'acao oficial com versao fixa: ' + m[1]);
+// A organizacao exige SHA completo; a versao fica no comentario ao lado. Vale para os dois fluxos.
+for (const file of ['release.yml', 'ci.yml']) {
+  const uses = [...readFileSync('.github/workflows/' + file, 'utf8').matchAll(/^\s*(?:- )?uses:\s*(.+?)\s*$/gm)].map(m => m[1]);
+  assert.ok(uses.length > 0, 'encontrou as acoes de ' + file);
+  for (const use of uses) assert.match(use, /^actions\/[a-z-]+@[0-9a-f]{40} # v\d+$/, 'acao oficial fixada por SHA em ' + file + ': ' + use);
+}
 assert.match(code, /persist-credentials: false/, 'checkout sem persistir credencial');
 assert.match(code, /concurrency:\n {2}group: release-/, 'concorrencia por ref');
 assert.match(code, /node scripts\/Auditar-Git\.mjs/, 'auditoria antes de gerar');
