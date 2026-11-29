@@ -53,7 +53,7 @@ Todo o código mora em `src/StreemuPlay.Host/Streemu/`, atrás de `IStreemuBridg
 
 ## Nomes e migração
 
-O nome visível é "Streemu Play" e o técnico é `StreemuPlay`. O host concentra o nome anterior (LazyGaming) em `LegacyNames.cs` e o usa só para reconhecer e migrar: `AppPaths` devolve a pasta de dados e, antes do primeiro uso, `DataMigration` leva `%LOCALAPPDATA%\LazyGaming` para `%LOCALAPPDATA%\StreemuPlay` (atômica, retomável, recusada com o host antigo aberto); `LegacyIntegration` converte iniciar com o Windows, atalhos, protocolo e Aplicativos; `WireHeaders` aceita `X-SP-*` e `X-LG-*` (um prefixo por vez). A TV tem `tv/storage-migration.js`. O instalador (`Instalar-StreemuPlay.ps1`) faz o mesmo para o Windows e remove a instalação antiga. Exceções temporárias: id do app da TV, origem `lazygaming.local`, entropia DPAPI da ponte. Ver `docs/MIGRACAO-STREEMUPLAY.md`.
+O nome visível é "Streemu Play" e o técnico é `StreemuPlay`. O host concentra o nome anterior (LazyGaming) em `LegacyNames.cs` e o usa só para reconhecer e migrar: `AppPaths` devolve a pasta de dados e, antes do primeiro uso, `DataMigration` leva `%LOCALAPPDATA%\LazyGaming` para `%LOCALAPPDATA%\StreemuPlay` (atômica, retomável, recusada com o host antigo aberto); `LegacyIntegration` converte iniciar com o Windows, atalhos, protocolo e Aplicativos; `WireHeaders` aceita `X-SP-*` e `X-LG-*` (um prefixo por vez). A TV tem `tv/storage-migration.js`. O instalador (`Instalar-StreemuPlay.ps1`) faz o mesmo para o Windows e remove a instalação antiga. O app da TV tem id e origem novos e não herda o armazenamento do antigo. Exceção: entropia DPAPI da ponte. Ver `docs/MIGRACAO-STREEMUPLAY.md`.
 
 ## Entregáveis e limites
 

@@ -9,10 +9,10 @@ static class TvInstallerTests
 --------------app_id                                =CidaoLive1.Live-------------
 --------------app_version                           =1.0.0-------------
 ---------------------------------------------------------------------------------------------
---------------app_id                                =LazyGame01.LazyGaming-------------
+--------------app_id                                =StreemuPly.StreemuPlay-------------
 --------------app_index                             =309-------------
 --------------app_version                           =0.17.0-------------
---------------app_tizen_id                          =LazyGame01.LazyGaming-------------
+--------------app_tizen_id                          =StreemuPly.StreemuPlay-------------
 """;
     const string Info = """{"device":{"OS":"Tizen","type":"Samsung SmartTV","modelName":"UN58CU7700GXZD","name":"[TV] Sala","developerMode":"1","developerIP":"192.168.0.10","id":"uuid:abc"}}""";
 
@@ -33,7 +33,7 @@ static class TvInstallerTests
         foreach (System.Text.RegularExpressions.Match script in System.Text.RegularExpressions.Regex.Matches(index, "<script src=\"([^\"$:/]+)\""))
             Assert(TvInstaller.Files.Contains(script.Groups[1].Value), "dependência real da UI incluída no pacote TV: " + script.Groups[1].Value);
         Assert(TvInstaller.InstalledVersion(Applist) == "0.17.0", "versão instalada lida do bloco certo");
-        Assert(TvInstaller.InstalledVersion(Applist.Replace("LazyGame01.LazyGaming", "Outro.App")) == null, "sem app StreemuPlay não há versão");
+        Assert(TvInstaller.InstalledVersion(Applist.Replace("StreemuPly.StreemuPlay", "Outro.App")) == null, "sem app StreemuPlay não há versão");
         Assert(TvInstaller.Newer("0.27.0", "0.17.0") && !TvInstaller.Newer("0.27.0", "0.27.0") && !TvInstaller.Newer("0.27.0", "0.30.0") && TvInstaller.Newer("0.27.0", null), "comparação de versões");
         var tv = TvInstaller.ParseInfo("192.168.0.14", Info)!;
         Assert(tv.DeveloperMode && tv.DeveloperIp == "192.168.0.10" && tv.Model == "UN58CU7700GXZD" && tv.Name == "[TV] Sala", "API 8001 lida");
@@ -93,7 +93,7 @@ static class TvInstallerTests
             s = await Make(runner, located).Check(true, false, null, default);
             Assert(s.Phase == "installed" && s.InstalledVersion == "0.27.0", "instalou e confirmou: " + s.Phase + " " + s.Message);
             Assert(runner.Calls.Any(c => c.StartsWith("tizen.bat package -t wgt -s Meu -o ")) && runner.Calls.Any(c => c == "tizen.bat install -n StreemuPlay.wgt -s 192.168.0.14:26101 -- " + runner.Calls.First(x => x.Contains("install -n")).Split(" -- ")[1]), "argumentos fixos de empacotar/instalar");
-            Assert(runner.Calls.Any(c => c == "tizen.bat run -p LazyGame01.LazyGaming -s 192.168.0.14:26101"), "abre o app depois de instalar");
+            Assert(runner.Calls.Any(c => c == "tizen.bat run -p StreemuPly.StreemuPlay -s 192.168.0.14:26101"), "abre o app depois de instalar");
             Assert(packagedInvite == "window.SP_BOOTSTRAP = {\"identity\":\"pc1\",\"invite\":\"abc\"};\n", "convite de pareamento embutido só no pacote instalado: " + packagedInvite);
             Assert(File.ReadAllText(Path.Combine(bundle, "pairing.js")) == "x", "convite não altera os arquivos do PC");
             Assert(!runner.Calls.Any(c => c.Contains("uninstall")), "nunca desinstala");

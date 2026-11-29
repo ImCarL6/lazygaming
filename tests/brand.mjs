@@ -22,13 +22,19 @@ for (const f of ['tv/index.html', 'tv/hub.html']) {
   assert.ok(html.includes('<script src="brand.js"></script>'), f + ' não carrega brand.js');
 }
 assert.ok(read('tv/config.xml').includes('<name>Streemu Play</name>'));
-assert.ok(read('tv/config.xml').includes('id="LazyGame01.LazyGaming"'), 'o id do app Tizen não muda nesta etapa');
+// O id identifica o app na TV: o config.xml e o instalador precisam usar o mesmo, e o package tem 10 letras ou números.
+const tizen = read('tv/config.xml').match(/<tizen:application id="([^"]+)" package="([^"]+)"/);
+assert.equal(tizen?.[1], 'StreemuPly.StreemuPlay');
+assert.match(tizen[2], /^[A-Za-z0-9]{10}$/);
+assert.equal(tizen[1].split('.')[0], tizen[2]);
+assert.ok(read('src/StreemuPlay.Host/TvInstaller.cs').includes(`AppId = "${tizen[1]}"`), 'o instalador usa outro id de app da TV');
+assert.ok(read('tv/config.xml').includes('id="https://streemuplay.local/app"'));
 for (const f of ['tv/app.js', 'tv/first-run.js', 'tv/hub.js', 'tv/stream.js']) {
   assert.ok(!read(f).includes('StreemuPlay'), f + ' ainda tem o nome antigo em texto');
 }
 
 // 3. C#: literais com o nome antigo só podem ser identificadores técnicos (lista explícita).
-const technical = /^(StreemuPlay(\.Host|\.wgt|TV|Owner)?|StreemuPlay[ -](tray|desktop|feedback|file picker|game surface|Tizen)|StreemuPlay\.Host\.app\.ico|StreemuPlay\/.*|StreemuPlay integrado|StreemuPlay:.*|LazyGame01\.StreemuPlay|URL:StreemuPlay|Local\\StreemuPlay.*|StreemuPlay-.*|STREEMUPLAY.*)$/;
+const technical = /^(StreemuPlay(\.Host|\.wgt|TV|Owner)?|StreemuPlay[ -](tray|desktop|feedback|file picker|game surface|Tizen)|StreemuPlay\.Host\.app\.ico|StreemuPlay\/.*|StreemuPlay integrado|StreemuPlay:.*|StreemuPly\.StreemuPlay|URL:StreemuPlay|Local\\StreemuPlay.*|StreemuPlay-.*|STREEMUPLAY.*)$/;
 const visibleFiles = ['PcTray', 'PcHub', 'PcIntegration', 'TvInstaller', 'SamsungCertificates', 'HostStartup', 'Launcher', 'NativeDesktop',
   'LocalFilePicker', 'ControllerFeedback', 'Program'].map(n => `src/StreemuPlay.Host/${n}.cs`);
 for (const f of visibleFiles) for (const m of read(f).matchAll(/"((?:[^"\\]|\\.)*)"/g)) {

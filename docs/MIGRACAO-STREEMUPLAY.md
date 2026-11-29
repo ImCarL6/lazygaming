@@ -28,6 +28,8 @@ O produto se chamava LazyGaming (até a 0.28.x) e agora é **Streemu Play**. Est
 | Variáveis de ambiente | `LAZYGAMING_*` | `STREEMUPLAY_*` | A nova tem preferência; a antiga vale como reserva (quem definiu no PC não precisa mudar nada). Vale também em `Empacotar-TV.ps1`. |
 | Cabeçalhos da API | `X-LG-Time`, `X-LG-Nonce`, `X-LG-Signature`, `X-LG-Client` | `X-SP-*` | O PC aceita os dois, nunca misturados (um conjunto inteiro de um prefixo). Ver `docs/INTEGRACAO-TV.md`. |
 | Armazenamento do navegador (TV e Central) | `lazygaming`, `lazygaming-recovery`, `lazygaming-hdmi`, `lazygaming-diagnostic-queue`, `lg-stream-identity`, `lg-stream-settings`; sessão `lg-reopen` | `streemuplay`, `streemuplay-recovery`, `streemuplay-hdmi`, `streemuplay-diagnostic-queue`, `sp-stream-identity`, `sp-stream-settings`; sessão `sp-reopen` | `tv/storage-migration.js`, uma vez por chave: copia se a nova não existe, apaga a antiga só depois de conferir igualdade, mantém as duas se divergirem. |
+| Id e package do app da TV | `LazyGame01.LazyGaming` / `LazyGame01` | `StreemuPly.StreemuPlay` / `StreemuPly` | Não há migração: para a Samsung é outro app. Em `tv/config.xml` e `TvInstaller.AppId`. Ver "App da TV". |
+| Origem do app da TV (`widget id`) | `https://lazygaming.local/app` | `https://streemuplay.local/app` | O app novo não herda o armazenamento do antigo. |
 | Cookies da janela do PC | `lg-desktop`, `lg-hub` | `sp-desktop`, `sp-hub` | Não migram: o valor é sorteado a cada execução do host e morre com ele; não há nada a preservar. |
 
 ## Troca da pasta do programa (instalador e atualização)
@@ -46,16 +48,18 @@ O produto se chamava LazyGaming (até a 0.28.x) e agora é **Streemu Play**. Est
 | Protocolo `streemu://` e pipe `streemu-controle-*` | iguais | São do app Streemu, não do launcher. |
 | Arquivo `streemu-ponte.dat` | igual; migra com a pasta de dados | Chave do pareamento com o Streemu, protegida por DPAPI. |
 | Entropia DPAPI `LazyGaming.StreemuPonte.v1` (em `StreemuKeys.cs`) | **não pode mudar** | Faz parte da chave de proteção: trocar a entropia tornaria ilegível o arquivo já gravado. É um valor criptográfico, não um nome. |
-| Id do app da TV `LazyGame01.LazyGaming` (em `tv/config.xml` e `TvInstaller.AppId`) | igual, **exceção temporária** | Trocar o id faz a Samsung tratar como outro app: exige desinstalar e reinstalar na TV (e perde o `localStorage` dele). Fica por último, junto de uma versão nova do app da TV. |
-| Origem `https://lazygaming.local` (`widget id` do `config.xml`) | igual, mesma exceção | Acompanha o id do app; trocar também zera o armazenamento do app na TV. |
 
 ## Pareamento com o app Streemu: refeito uma vez
 
 O Streemu identifica o launcher pelo **caminho do executável** (`MesmoExe`). O executável mudou de `LazyGaming.Host.exe` em `Programs\LazyGaming` para `StreemuPlay.Host.exe` em `Programs\StreemuPlay`, então o pareamento existente deixa de valer e a pessoa conecta de novo (Central, Streemu, conectar). A chave (`streemu-ponte.dat`) é migrada com os dados e o formato não mudou; o novo pareamento a substitui. Por causa do outro executável e da outra pasta, o Firewall do Windows pode perguntar de novo se permite o aplicativo na rede privada. Ambos os avisos estão em `docs/PC-PARA-AMIGOS.md`.
 
-## O app da TV antigo continua funcionando
+## App da TV: instalar, parear e remover o antigo
 
-A TV instalada com 0.28.x segue falando com o PC novo: envia `X-LG-*` (aceito), abre `lazygaming-pc://` (alias reapontado), usa suas chaves próprias de `localStorage` (a migração só roda no app novo) e mantém o pareamento com o PC, porque a chave de pareamento fica em `pairing.json`, que é migrado com a pasta de dados. Quando o app da TV for atualizado, as chaves dele são migradas na primeira abertura.
+O app novo tem outro id. A Central o instala ao lado do antigo, e os dois ficam na TV até o antigo ser removido manualmente. O app novo começa sem dados: é preciso parear de novo e refazer os ajustes guardados na TV, como a entrada HDMI. Parear o app novo substitui o vínculo anterior. O certificado Samsung que já existe pode ser usado com o id novo. Nada disso foi testado numa TV física.
+
+### Antes da troca, o app antigo continua funcionando
+
+A TV instalada com 0.28.x segue falando com o PC novo: envia `X-LG-*` (aceito), abre `lazygaming-pc://` (alias reapontado), usa suas chaves próprias de `localStorage` (a migração não alcança o app antigo) e mantém o pareamento com o PC, porque a chave de pareamento fica em `pairing.json`, que é migrado com a pasta de dados. Esse pareamento vale até o app novo ser pareado. As chaves do app antigo não passam para o novo, porque a origem é outra.
 
 ## Limites conhecidos
 

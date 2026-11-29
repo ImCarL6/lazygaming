@@ -20,21 +20,16 @@ const allow = (file, reason, ...items) => { for (const [text, count] of items) A
 const MIGRA = 'reconhece o produto anterior (LazyGaming) para migrar/limpar, concentrado aqui';
 const TESTA = 'fixture do produto anterior para testar a migração em raiz isolada';
 const DOC = 'documenta a migração a partir do produto anterior (LazyGaming)';
-const TEMP = 'exceção temporária documentada em docs/MIGRACAO-STREEMUPLAY.md: o id do app Tizen e a origem não mudam nesta etapa';
 
 // ALLOW_ENTRIES
 allow('README.md', DOC, ['*Antes chamado LazyGaming.*', 1], ['(antes LazyGaming)', 1]);
-allow('README.md', TEMP, ['LazyGame01.LazyGaming', 2], ['lazygaming.local', 1]);
 allow('CONTRIBUTING.md', DOC, ['nome anterior (LazyGaming)', 1]);
 allow('docs/ARQUITETURA.md', DOC, ['anterior (LazyGaming)', 1], ['%LOCALAPPDATA%\\LazyGaming', 1], ['aceita `X-SP-*` e `X-LG-*`', 1]);
-allow('docs/ARQUITETURA.md', TEMP, ['origem `lazygaming.local`', 1]);
 allow('docs/INTEGRACAO-TV.md', 'prefixo de cabeçalho do app da TV 0.28.x, que o PC ainda aceita', ['`X-LG-Time`', 1], ['`X-LG-Nonce`', 1], ['`X-LG-Signature`', 1], ['`X-LG-Client`', 1], ['prefixo `X-LG-`', 1], ['`X-LG-*`', 1]);
 allow('docs/INTEGRACAO-TV.md', DOC, ['produto anterior, LazyGaming', 1]);
 allow('docs/INTEGRACAO-TV.md', 'chave de armazenamento do app da TV 0.28.x, migrada por tv/storage-migration.js', ['`lazygaming`', 1], ['`lazygaming-recovery`', 1], ['`lazygaming-hdmi`', 1], ['`lazygaming-diagnostic-queue`', 1], ['`lg-stream-identity`', 1], ['`lg-stream-settings`', 1], ['`lg-reopen`', 1]);
-allow('docs/INTEGRACAO-TV.md', TEMP, ['LazyGame01.LazyGaming', 2], ['https://lazygaming.local', 1]);
 allow('docs/PC-PARA-AMIGOS.md', DOC, ['do LazyGaming (0.28.x)', 2], ['O produto antes se chamava LazyGaming', 1], ['Programs\\LazyGaming', 1], ['`LazyGaming.Host.exe`', 1]);
 allow('docs/PLANO-PONTE-STREEMU.md', DOC, ['renomeada de `LazyGaming`', 1], ['feito como LazyGaming', 1], ['`%LOCALAPPDATA%\\LazyGaming`', 1]);
-allow('docs/PLANO-PONTE-STREEMU.md', TEMP, ['LazyGame01.LazyGaming', 2]);
 allow('scripts/Atualizar-PC.ps1', 'aceita a instalação anterior (produto LazyGaming 0.28.x) e o executável antigo para não rodar duas versões', ["'LazyGaming'", 2], ["'LazyGaming.Host.exe'", 2], ['produto LazyGaming (0.28.x)', 1], ['o LazyGaming.Host.exe sai', 1]);
 allow('scripts/Configurar-Pokopia.py', 'remove sobra de gravação interrompida da versão anterior', ["'.lazygaming.tmp'", 1]);
 allow('scripts/Desinstalar-StreemuPlay.ps1', MIGRA, ["$Old = 'LazyGaming'", 1]);
@@ -50,18 +45,14 @@ allow('src/StreemuPlay.Host/HostStartup.cs', MIGRA, ['(LazyGaming.Host)', 1]);
 allow('src/StreemuPlay.Host/LegacyNames.cs', MIGRA, ['".lazygaming.bak"', 1], ['".lazygaming.tmp"', 1], ['"LAZYGAMING_"', 1], ['"LazyGaming"', 1], ['"lazygaming-pc"', 1], ['"reframework-before-lazygaming.txt"', 1], ['LAZYGAMING_* continua', 1], ['tenta LAZYGAMING_X', 1], ['LazyGaming-run-*.zip antes', 1]);
 allow('src/StreemuPlay.Host/RuntimeDiagnostics.cs', MIGRA, ['(LazyGaming-run-*.zip)', 1]);
 allow('src/StreemuPlay.Host/Streemu/StreemuKeys.cs', 'entropia DPAPI da ponte com o Streemu: trocar torna ilegível o streemu-ponte.dat já gravado (não é um nome)', ['"LazyGaming.StreemuPonte.v1"', 1]);
-allow('src/StreemuPlay.Host/TvInstaller.cs', TEMP, ['"LazyGame01.LazyGaming"', 2]);
 allow('src/StreemuPlay.Host/WireHeaders.cs', 'o app da TV 0.28.x ainda envia X-LG-*; o PC aceita os dois prefixos', ['"X-LG-"', 1], ['X-LG-*', 2]);
 allow('tests/Host.Tests/MigrationTests.cs', TESTA, ['"LAZYGAMING_*', 1], ['"X-LG-*', 1], ['(LazyGaming)', 1], ['IsHostProcess("LazyGaming.Host")', 1], ['["LAZYGAMING_PORT"]', 1]);
-allow('tests/Host.Tests/TvInstallerTests.cs', TEMP, ['LazyGame01.LazyGaming', 8]);
-allow('tests/brand.mjs', TEMP, ['id="LazyGame01.LazyGaming"', 2]);
-allow('tests/brand.mjs', 'o campo "former" da marca é o nome anterior; e o id Tizen antigo no regex dos literais técnicos', ["'LazyGaming'", 1], ['LazyGame01\\.StreemuPlay', 1]);
+allow('tests/brand.mjs', 'o campo "former" da marca é o nome anterior', ["'LazyGaming'", 1]);
 allow('tests/installer-migration.ps1', TESTA, ['lazygaming-pc', 8], ['lazygaming-dev.exe', 2], ["'LazyGaming'", 2], ['(LazyGaming)', 1], ['LazyGaming.Host.exe', 2], ['Programs\\LazyGaming', 1], ['\\lazygaming\\dist\\LazyGaming\\LazyGaming.Host.exe', 2]);
 allow('tests/integration.mjs', 'o app da TV 0.28.x ainda envia X-LG-*; a API real tem de aceitá-lo', ['X-LG-*', 2]);
 allow('tests/pc-update.ps1', TESTA, ["'LazyGaming'", 3], ["'LazyGaming.Host.exe'", 4], ["'LazyGaming.backup-*'", 1], ["'Programs\\LazyGaming'", 1], ['(LazyGaming)', 1], ['produto LazyGaming', 1]);
 allow('tests/uninstaller.ps1', TESTA, ['lazygaming-pc', 6], ['lazygaming-dev.exe', 2], ["'LazyGaming'", 2], ['$run.LazyGaming', 1], ['LazyGaming.lnk', 4], ['StartMenu\\LazyGaming', 3], ['(LazyGaming)', 1]);
 allow('tv/brand.js', 'campo "former" da marca (nome anterior, só para exibir "antes chamado")', ["'LazyGaming'", 1]);
-allow('tv/config.xml', TEMP, ['id="https://lazygaming.local/app"', 1], ['package="LazyGame01"', 1], ['id="LazyGame01.LazyGaming"', 2]);
 allow('tv/storage-migration.js', 'chave de armazenamento do navegador da versão anterior, lida só para migrar', ["'lazygaming'", 1], ["'lazygaming-recovery'", 1], ["'lazygaming-hdmi'", 1], ["'lazygaming-diagnostic-queue'", 1], ["'lg-stream-identity'", 1], ["'lg-stream-settings'", 1], ["'lg-reopen'", 1]);
 allow('tv/storage-migration.js', DOC, ['(LazyGaming)', 1]);
 

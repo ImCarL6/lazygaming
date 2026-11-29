@@ -18,7 +18,7 @@ public interface IToolRunner { Task<ToolResult> Run(string file, IReadOnlyList<s
 
 public sealed class TvInstaller
 {
-    public const string AppId = "LazyGame01.LazyGaming", SdbPort = "26101";
+    public const string AppId = "StreemuPly.StreemuPlay", SdbPort = "26101";
     readonly Func<TizenTools?> locateTools;
     readonly IToolRunner runner;
     readonly Func<string[]> pcAddresses;
