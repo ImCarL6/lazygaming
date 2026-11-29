@@ -36,7 +36,13 @@
   }
   async function guarded(task, text) {
     if (busy) return; busy = true; if (text) note(text);
-    try { await task(); playMenuSound('confirm'); } catch (e) { if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('advanced-action-failed', e); note(e.message); } finally { busy = false; render(); }
+    try { await task(); playMenuSound('confirm'); }
+    catch (e) {
+      if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('advanced-action-failed', e);
+      note(e.message);
+      // Outra tela (a Central, ou o Gerenciar biblioteca) salvou antes: relê o estado para a próxima tentativa partir do que está salvo.
+      if (e && e.code === 'stale-revision') { try { library = await api('/api/hub'); } catch (_) { } }
+    } finally { busy = false; render(); }
   }
   function save(change) { return guarded(async function () { library = await api('/api/hub/settings', Object.assign({}, library.preferences, change)); note('Salvo. Biblioteca atualizada.'); }, 'Salvando…'); }
   function saveFolders(folders) { return guarded(async function () { library = await api('/api/hub/settings', Object.assign({}, library.preferences, { folders: folders })); note('Pastas atualizadas. ' + library.games.filter(function (g) { return g.enabled; }).length + ' jogos na biblioteca.'); }, 'Procurando jogos…'); }

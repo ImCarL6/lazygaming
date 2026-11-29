@@ -322,7 +322,7 @@ var SPKeyboard = (function () {
           new Promise(function (resolve) { resolve(options.search(query)); }).then(function (found) {
             if (closed || mine !== ticket) return;
             model.results = (found || []).slice(0, options.maxResults || 8).map(function (item) { return { label: item.label || item.name || String(item.id), item: item }; });
-            model.state = model.results.length ? 'Escolha o jogo para atribuir os metadados.' : 'Nenhum resultado. Tente outro nome.';
+            model.state = model.results.length ? (options.resultsNote || 'Escolha o jogo para atribuir os metadados.') : (options.emptyNote || 'Nenhum resultado. Tente outro nome.');
             paintAssist();
           }).catch(function (e) { if (closed || mine !== ticket) return; model.results = []; model.state = e && e.message ? e.message : 'Não foi possível buscar.'; paintAssist(); });
         }, options.searchDelay === undefined ? 450 : options.searchDelay);

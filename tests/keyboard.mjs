@@ -231,6 +231,9 @@ box = open({ value: '', mode: 'search', search: () => Promise.reject(new Error('
 box = open({ value: '', mode: 'search', search: () => Promise.resolve([]) }) ; // já há outro aberto: ignorado
 assert.ok(box && !box.done, 'uma só janela por vez'); key(1007); await flush();
 box = open({ value: '', mode: 'search', search: () => Promise.resolve([]) }); type('c:a'); type('c:b'); tick(500); await flush(); assert.match(active().state, /Nenhum resultado/); key(1007); await flush();
+// Textos próprios da busca (a Central usa para a lista de jogos); sem eles, valem os da ficha.
+box = open({ value: '', mode: 'search', search: () => Promise.resolve([{ id: 1, name: 'Alpha' }]), resultsNote: 'Escolha um jogo para abrir.' }); type('c:a'); type('c:b'); tick(500); await flush(); assert.equal(active().state, 'Escolha um jogo para abrir.'); key(1007); await flush();
+box = open({ value: '', mode: 'search', search: () => Promise.resolve([]), emptyNote: 'Nenhum jogo com esse nome.' }); type('c:a'); type('c:b'); tick(500); await flush(); assert.equal(active().state, 'Nenhum jogo com esse nome.'); key(1007); await flush();
 // Resposta que chega depois de fechar não faz nada.
 const late = []; box = open({ value: '', mode: 'search', search: q => new Promise(r => late.push(r)) }); type('c:a'); type('c:b'); tick(500); key(10009); await flush(); key(39); key(13); await flush();
 assert.ok(box.done); late[0]([{ id: 1, name: 'x' }]); await flush(); assert.equal(ui.depth(), 0, 'busca atrasada depois de fechar é ignorada');

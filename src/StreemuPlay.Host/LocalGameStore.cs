@@ -51,8 +51,19 @@ public sealed class LocalGameStore(string directory)
         var toc = new byte[(int)size]; stream.ReadExactly(toc);
         return CryptographicOperations.FixedTimeEquals(SHA256.HashData(toc), header[24..56]);
     }
+    // Regra de caminho do navegador de arquivos (rede, dispositivo, fluxo alternativo, nome reservado) vale ao SALVAR. Cadastro antigo
+    // que já está no arquivo continua sendo lido e mostrado como indisponível (importing = false), em vez de sumir.
+    static string LocalPath(string path) {
+        try { return FileBrowserPaths.Normalize(path); }
+        catch (FileBrowserException e) { throw new InvalidDataException(e.Message); }
+    }
     static LocalGameRegistration Validate(LocalGameRegistration item, bool importing = false)
     {
+        if (importing) {
+            LocalPath(item.Executable); LocalPath(item.WorkingDirectory);
+            if (item.ContentPath != null) LocalPath(item.ContentPath);
+            if (item.Choices != null) foreach (var choice in item.Choices) if (choice?.ContentPath != null) LocalPath(choice.ContentPath);
+        }
         if (!Path.IsPathFullyQualified(item.Executable) || !Path.IsPathFullyQualified(item.WorkingDirectory)) throw new InvalidDataException("Informe caminhos absolutos para a instalação local.");
         var executable = Path.GetFullPath(item.Executable);
         var folder = Path.GetFullPath(item.WorkingDirectory).TrimEnd(Path.DirectorySeparatorChar);
@@ -122,6 +133,7 @@ public sealed class LocalGameStore(string directory)
         var art = item.Metadata.Artwork!;
         var sourceRoot = Path.GetDirectoryName(Path.GetFullPath(manifest))!;
         var sources = new[] { art.Cover, art.Backdrop }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => Path.GetFullPath(p, sourceRoot)).ToArray();
+        foreach (var source in sources) LocalPath(source);
         foreach (var source in sources) if (new FileInfo(source).Length > 8_000_000) throw new InvalidDataException("Arte local muito grande.");
         var content = sources.SelectMany(p => System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))).ToArray();
         var revision = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(content))[..16];
