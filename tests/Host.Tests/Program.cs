@@ -359,11 +359,14 @@ sealed class FakeOutput : ISessionPlatform
     public void ConfigureMonitors(Displays.Snapshot original, bool enabled) { if (MonitorFailure) throw new InvalidOperationException("perfil recusado"); MonitorChanges++; }
     public void RestoreDisplays(Displays.Snapshot snapshot) { Restored = true; Prepared = false; }
     public List<AudioDevice> ListAudio() => Audio.ToList();
-    public string[] CaptureAudio() => ["console", "media", "communications"];
+    public string[] CaptureAudio() => CurrentDefaults.ToArray();
     public void SelectAudio(string id)
     {
         Selected.Add(id);
         Audio = Audio.Select(d => d with { Current = d.Id == id }).ToList();
     }
-    public void RestoreAudio(string[] ids) { if (!ids.SequenceEqual(["console", "media", "communications"])) throw new Exception("papéis perdidos"); AudioRestored = true; }
+    public TimeSpan AudioReturnWait { get; set; } = TimeSpan.Zero;
+    public Action? AudioRestoring; // roda a cada tentativa; pode lançar
+    public string[] CurrentDefaults = ["console", "media", "communications"];
+    public void RestoreAudio(string[] ids) { AudioRestoring?.Invoke(); if (!ids.SequenceEqual(["console", "media", "communications"])) throw new Exception("papéis perdidos"); AudioRestored = true; }
 }

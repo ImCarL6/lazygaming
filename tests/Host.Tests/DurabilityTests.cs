@@ -22,7 +22,7 @@ static class DurabilityTests
 
     public static async Task Run()
     {
-        Preferences(); LibraryWrite(); Windowed(); Balatro(); Session(); Wilds(); Pairing(); Commands(); await Catalog();
+        Preferences(); LibraryWrite(); Windowed(); Balatro(); Session(); MissingAudio(); Wilds(); Pairing(); Commands(); await Catalog();
     }
 
     // ---------- A6: preferências
@@ -183,6 +183,44 @@ static class DurabilityTests
             Check(BalatroDisplayProfile.Restore(root) == 0 && !File.Exists(journal) && Aside(root, BalatroDisplayProfile.Journal).Length == 1, "Balatro: registro ilegível vai de lado e não trava");
             Console.WriteLine("PASS: Balatro separa unidade ausente, jogo sumido e registro ilegível.");
         } finally { Clean(root); }
+    }
+
+    // Saída original sumiu: conclui e avisa. Outra falha: continua pendente. Saída que reaparece: volta sem aviso.
+    static void MissingAudio()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "sp-audio-" + Guid.NewGuid().ToString("N"));
+        (TvSession Session, FakeOutput Output, string Data) Start(string name) {
+            var data = Path.Combine(root, name); Directory.CreateDirectory(data);
+            var (session, output) = NewSession(data); session.Prepare(); return (session, output, data);
+        }
+        static string Note(TvSession s) => JsonSerializer.SerializeToElement(s.Status).GetProperty("note").GetString() ?? "";
+        static AudioDevice Device(string id) => new(id, id, false);
+        try {
+            var (session, output, data) = Start("sumiu");
+            output.AudioRestoring = () => throw new InvalidOperationException("sem saída"); output.CurrentDefaults = ["x", "x", "x"];
+            session.Restore();
+            Check(!session.Active && output.Restored && !File.Exists(Path.Combine(data, "session.json")) && Note(session).Contains("áudio original"), "saída original sumiu: conclui e avisa");
+            output.AudioRestoring = null; output.CurrentDefaults = ["console", "media", "communications"];
+            session.Prepare("stream"); Check(Note(session) == "", "o aviso não passa para a próxima sessão"); session.Restore();
+
+            (session, output, data) = Start("existe");
+            output.Audio = [Device("console"), Device("media"), Device("communications")];
+            output.AudioRestoring = () => throw new InvalidOperationException("recusado");
+            session.Restore();
+            Check(session.Active && File.Exists(Path.Combine(data, "session.json")), "saída existe mas recusou: continua pendente");
+
+            (session, output, data) = Start("parcial");
+            output.Audio = [Device("console")]; output.CurrentDefaults = ["outra", "x", "x"];
+            output.AudioRestoring = () => throw new InvalidOperationException("recusado");
+            session.Restore();
+            Check(session.Active && File.Exists(Path.Combine(data, "session.json")), "papel com saída presente que não voltou: continua pendente");
+
+            (session, output, data) = Start("volta"); int tries = 0;
+            output.AudioReturnWait = TimeSpan.FromSeconds(10);
+            output.AudioRestoring = () => { if (++tries < 3) throw new InvalidOperationException("ainda não"); };
+            session.Restore();
+            Check(!session.Active && output.AudioRestored && tries == 3 && Note(session) == "", "saída que reaparece volta sem aviso");
+        } finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     static (TvSession Session, FakeOutput Output) NewSession(string data, Action<string>? delete = null) { var o = new FakeOutput(); return (new TvSession(data, o, delete), o); }

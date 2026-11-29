@@ -33,6 +33,8 @@ public interface ISessionPlatform
     string[] CaptureAudio();
     void SelectAudio(string id);
     void RestoreAudio(string[] ids);
+    // O áudio HDMI de um monitor religado demora a reaparecer no Windows.
+    TimeSpan AudioReturnWait => TimeSpan.FromSeconds(3);
 }
 public sealed class NativeSessionPlatform(Func<nint>? gameWindow = null, Action? alignLauncher = null) : ISessionPlatform
 {
@@ -181,7 +183,7 @@ public sealed class TvSession : IGameEnvironment
                 platform.ValidateTv(); // Identificar a TV antes de alterar qualquer coisa.
                 saved = new(platform.CaptureDisplays(), platform.CaptureAudio(), monitorsEnabled, Stream: mode == "stream");
                 DurableJson.Write(file, saved, JsonOptions);
-                manualAudio = false; audioId = null;
+                manualAudio = false; audioId = null; note = null;
             }
             restoreFailed = false;
             try {
@@ -240,6 +242,24 @@ public sealed class TvSession : IGameEnvironment
             monitorsEnabled = preferredMonitorsEnabled = enabled;
         }
     }
+    // Verdadeiro: todo o áudio voltou. Falso: a saída original não existe mais e os papéis que ainda têm saída voltaram.
+    // Qualquer outra falha sobe, e a restauração continua pendente.
+    bool RestoreAudio(string[] ids)
+    {
+        var limit = DateTime.UtcNow + platform.AudioReturnWait;
+        while (true) {
+            try { platform.RestoreAudio(ids); return true; }
+            catch (Exception e) {
+                var available = platform.ListAudio().Select(d => d.Id).ToHashSet();
+                var present = Enumerable.Range(0, ids.Length).Where(i => available.Contains(ids[i])).ToArray();
+                if (present.Length == ids.Length) throw;
+                if (DateTime.UtcNow < limit) { Thread.Sleep(250); continue; }
+                if (present.Length > 0) { var current = platform.CaptureAudio(); if (present.Any(i => current[i] != ids[i])) throw; }
+                RuntimeDiagnostics.Report("session", "audio-original-missing", e);
+                return false;
+            }
+        }
+    }
     public void Restore() => RestoreCore(false);
     void RestoreCore(bool exact)
     {
@@ -252,11 +272,12 @@ public sealed class TvSession : IGameEnvironment
             {
                 if (exact) platform.RestoreDisplays(saved.Displays);
                 else platform.RestoreSessionDisplays(saved.Displays);
-                platform.RestoreAudio(saved.Audio);
-                // Telas e áudio já voltaram. Um jogo que não restaura (arquivo sumiu, em uso) fica pendente no próprio registro e é tentado de novo depois.
+                var audioRestored = RestoreAudio(saved.Audio);
+                // Telas já voltaram, e o áudio também, se a saída original ainda existe. Um jogo que não restaura (arquivo sumiu, em uso) fica pendente no próprio registro e é tentado de novo depois.
                 if (GameDisplaySettings.Restore(directory).Pending > 0) { RuntimeDiagnostics.Report("session", "game-settings-pending"); nextMaintenance = DateTime.UtcNow.AddSeconds(30); }
                 Forget();
-                saved = null; manualAudio = false; audioId = null; note = null;
+                saved = null; manualAudio = false; audioId = null;
+                note = audioRestored ? null : "As telas voltaram, mas a saída de áudio original não foi encontrada. Escolha a saída de áudio no Windows.";
                 monitorsEnabled = preferredMonitorsEnabled;
             }
             catch (Exception e) { RuntimeDiagnostics.Report("session", "restore-failed", e); restoreFailed = true; note = "Não foi possível restaurar toda a configuração anterior. Reinicie o auxiliar após conferir os cabos."; }
