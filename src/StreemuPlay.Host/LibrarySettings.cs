@@ -58,7 +58,10 @@ public static class LibraryJson
 }
 
 public record LibraryFolder(string Path, bool Enabled = true);
-public record LibraryPreferences(LibraryFolder[] Folders, bool Steam = true, bool Automatic = true, int IntervalMinutes = 5, string[]? Excluded = null);
+// Revision: contador gravado a cada alteração. Quem edita a partir de uma tela envia a que leu; se outro já salvou, o pedido é recusado (409)
+// e nada é apagado em silêncio. Arquivo antigo sem o campo vale 0.
+public record LibraryPreferences(LibraryFolder[] Folders, bool Steam = true, bool Automatic = true, int IntervalMinutes = 5, string[]? Excluded = null, int Revision = 0);
+public sealed class StaleRevisionException(string message) : InvalidOperationException(message) { public const string Code = "stale-revision"; }
 public sealed class LibrarySettings(string directory)
 {
     string FilePath => Path.Combine(directory, "library", "settings.json");
@@ -80,7 +83,8 @@ public sealed class LibrarySettings(string directory)
             return Defaults();
         }
     }
-    public void Save(LibraryPreferences preferences) {
+    // expectedRevision: a revisão que a tela leu. Sem ela (gravações internas, como ocultar um jogo) a alteração vale sobre o que está salvo.
+    public void Save(LibraryPreferences preferences, int? expectedRevision = null) {
         if (preferences.Folders == null || preferences.Folders.Length > 32 || preferences.IntervalMinutes is not (1 or 5 or 15 or 30)
             || (preferences.Excluded?.Length ?? 0) > 1000) throw new InvalidOperationException("Configuração de busca inválida.");
         var folders = preferences.Folders.Select(f => {
@@ -100,6 +104,14 @@ public sealed class LibrarySettings(string directory)
             servedDefaults = false;
             throw new InvalidOperationException("A configuração de busca não tinha sido lida ao abrir esta tela. Nada foi alterado. Reabra a tela, confira as pastas e salve de novo.");
         }
-        LibraryJson.WriteProtected(FilePath, preferences with { Folders = folders, Excluded = preferences.Excluded?.Distinct().ToArray() ?? [] });
+        int current = 0;
+        try { current = LibraryJson.Read(FilePath, Defaults).Revision; }
+        catch (Exception e) when (e is JsonException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            throw new InvalidOperationException("A configuração de busca está em uso por outro programa. Nada foi alterado. Tente novamente em instantes.");
+        }
+        if (expectedRevision is { } expected && expected != current)
+            throw new StaleRevisionException("A configuração mudou desde que esta tela foi aberta. Nada foi alterado. Confira as pastas e tente de novo.");
+        LibraryJson.WriteProtected(FilePath, preferences with { Folders = folders, Excluded = preferences.Excluded?.Distinct().ToArray() ?? [], Revision = current + 1 });
     }
 }

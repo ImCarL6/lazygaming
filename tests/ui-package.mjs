@@ -4,7 +4,8 @@ import { readFileSync, existsSync } from 'node:fs';
 
 const read = file => readFileSync(file, 'utf8');
 const html = read('tv/index.html'), app = read('tv/app.js');
-const onDemand = ['ui-stack.js', 'ui-controls.js', 'keyboard.js', 'keyboard.css', 'file-browser.js', 'file-browser.css'];
+const onDemand = ['ui-stack.js', 'ui-controls.js', 'keyboard.js', 'keyboard.css', 'file-browser.js', 'file-browser.css',
+  'central.js', 'central-gallery.js', 'central-library.js', 'central-add.js', 'central.css'];
 
 // A TV não recebe a interface do controle: nada de referência estática no index.html, nem nas listas de pacote da TV.
 for (const file of onDemand) {
@@ -17,7 +18,13 @@ assert.ok(read('src/StreemuPlay.Host/StreemuPlay.Host.csproj').includes('..\\..\
 const loader = app.slice(app.indexOf('function loadPcUi()'), app.indexOf('// Abre o teclado virtual'));
 for (const file of onDemand) assert.ok(loader.includes("'" + file + "'"), 'app.js carrega ' + file + ' sob demanda');
 assert.ok(/desktop-launcher'\); prepareLauncherSounds\(\); renderPadGlyphs\(null\); loadPcUi\(\);/.test(app), 'só a janela do PC chama loadPcUi');
-assert.equal(app.split('loadPcUi()').length - 1, 3, 'loadPcUi aparece só na definição, na chamada do PC e no navegador de arquivos (pickPath)');
+assert.equal(app.split('loadPcUi()').length - 1, 4, 'loadPcUi aparece só na definição, na chamada do PC, no navegador de arquivos (pickPath) e na Central (openCentral)');
+assert.ok(/async function openCentral\([^)]*\) \{\s*if \(!\(await loadPcUi\(\)\) \|\| typeof SPCentral === 'undefined'\) throw Error/.test(app), 'openCentral espera o carregamento e avisa se falhar');
+// O prazo próprio da Central tem que valer de fato: `limit ||` precisa abranger a cadeia inteira de prazos (sem parênteses, qualquer limite virava 25 s).
+assert.ok(/request\(base \+ path, \{ method: method, headers: \{ 'Content-Type': 'application\/json' \}, body: body \|\| undefined \}, limit \|\| \(\/launcher/.test(app), 'api(path, payload, limit) usa o limite pedido na janela do PC');
+// A Central (biblioteca e cadastro) é só do PC: os botões ficam numa seção que a TV não mostra e o index.html não carrega nada dela.
+assert.ok(/id="pcLibrarySection"[^>]*hidden/.test(html) && /id="openLibrary"/.test(html) && /id="openAddGame"/.test(html), 'a seção da Central nasce escondida');
+assert.ok(/\$\('pcLibrarySection'\)\) \$\('pcLibrarySection'\)\.hidden = false;/.test(app), 'o app mostra a seção da Central só no bloco do PC');
 // Navegador de pastas e arquivos (fase 2): as telas do PC o chamam por pickPath, que espera o carregamento sob demanda.
 assert.ok(/async function pickPath\(options\) \{\s*if \(!\(await loadPcUi\(\)\)\) throw Error/.test(app), 'pickPath espera o carregamento e avisa se falhar');
 for (const file of ['tv/advanced.js', 'tv/first-run.js']) { const text = read(file); assert.ok(text.includes('pickPath({ kind:') && !text.includes('/api/hub/pick'), file + ' escolhe pastas por pickPath'); }
@@ -31,7 +38,7 @@ assert.ok(/id="openPcHub"[^>]*aria-describedby="openPcHubNote"/.test(html) && /i
 assert.ok(/id="advCentral"[^>]*aria-describedby="advCentralNote"/.test(html) && /id="advCentralNote"[^>]*>[^<]*mouse e teclado/.test(html));
 assert.ok(read('tv/advanced.js').includes('Ela exige mouse e teclado') && app.includes('Ela exige mouse e teclado'));
 // As telas internas novas nunca usam o seletor do Windows, select nativo nem confirm() do navegador.
-for (const file of ['tv/ui-stack.js', 'tv/ui-controls.js', 'tv/keyboard.js', 'tv/file-browser.js']) {
+for (const file of ['tv/ui-stack.js', 'tv/ui-controls.js', 'tv/keyboard.js', 'tv/file-browser.js', 'tv/central.js', 'tv/central-gallery.js', 'tv/central-library.js', 'tv/central-add.js']) {
   const text = read(file);
   assert.ok(!text.includes('/api/hub/pick') && !/createElement\(['"]select['"]\)/.test(text) && !/[^.\w]confirm\(/.test(text.replace(/confirmDialog|Ui\.confirm|\.confirm\b/g, '')), file + ' não usa pick, select nem confirm()');
   assert.ok(!/createElement\(['"]input['"]\)|createElement\(['"]textarea['"]\)/.test(text), file + ': o campo é desenhado, sem <input> em foco');
@@ -59,7 +66,8 @@ assert.deepEqual(render({ adapterId: 'xinput', swapConfirmBack: true }), { confi
 assert.deepEqual(render({ adapterId: 'switch-pro', swapConfirmBack: false }), { confirm: 'B', back: 'A', top: 'X', action1: 'Y', l1: 'L', r1: 'R', l2: 'ZL', r2: 'ZR', menu: '+', dpad: 'Direcional' }, 'Switch Pro usa os nomes da Nintendo');
 assert.deepEqual(render(null), { confirm: '✕', back: '○', top: '△', action1: '□', l1: 'L1', r1: 'R1', l2: 'L2', r2: 'R2', menu: 'Options', dpad: 'Direcional' }, 'sem controle conhecido, o padrão é o DualSense');
 // Todo símbolo usado nos componentes é conhecido por renderPadGlyphs.
-const used = new Set([...read('tv/keyboard.js').matchAll(/pad: '(\w+)'/g), ...read('tv/ui-controls.js').matchAll(/pad: '(\w+)'/g)].map(m => m[1]));
+const used = new Set([...read('tv/keyboard.js').matchAll(/pad: '(\w+)'/g), ...read('tv/ui-controls.js').matchAll(/pad: '(\w+)'/g), ...read('tv/file-browser.js').matchAll(/pad: '(\w+)'/g),
+  ...['central', 'central-gallery', 'central-library', 'central-add'].flatMap(name => [...read('tv/' + name + '.js').matchAll(/pad: '(\w+)'/g)])].map(m => m[1]));
 assert.deepEqual([...used].filter(k => !['confirm', 'back', 'top', 'action1', 'l1', 'r1', 'l2', 'r2', 'menu', 'dpad'].includes(k)), [], 'o rodapé só usa símbolos que o app sabe desenhar');
 
 console.log('PASS: interface do controle só no PC (sem referência na TV), campos do teclado, avisos da Central, códigos 1001-1007 iguais no C# e no JS e símbolos dos três controles.');

@@ -129,7 +129,13 @@ try{
  assert.equal((await hub('/api/hub/pick',{kind:'invalid'})).response.status,409,'seletor recusa tipos desconhecidos sem abrir janela');
  assert.equal((await hub('/api/games/'+id+'/start',{})).response.status,401,'hub cookie cannot launch games');
  assert.equal((await hub('/api/launcher/toggle',{})).response.status,401,'hub does not control launcher');
- assert.equal((await hub('/api/hub/settings',{folders:[{path:resolve('/')}],steam:false,automatic:false,intervalMinutes:5})).response.status,409,'whole drive refused');
+ const shown=(await hub('/api/hub')).value.preferences;assert.equal(typeof shown.revision,'number','a tela recebe a revisão das preferências');
+ const drive=await hub('/api/hub/settings',{...shown,folders:[{path:resolve('/')}],steam:false,automatic:false,intervalMinutes:5});assert.equal(drive.response.status,409,'whole drive refused');assert.notEqual(drive.value.code,'stale-revision','a recusa do disco inteiro não é de revisão');
+ const noRevision=await hub('/api/hub/settings',{folders:[],steam:false,automatic:false,intervalMinutes:5});assert.equal(noRevision.response.status,409,'pedido sem revisão é recusado');assert.equal(noRevision.value.code,'stale-revision');
+ const saved=await hub('/api/hub/settings',{...shown,automatic:false});assert.equal(saved.response.status,200,JSON.stringify(saved.value));assert.equal(saved.value.preferences.revision,shown.revision+1,'salvar avança a revisão');
+ const stale=await hub('/api/hub/settings',{...shown,steam:false});assert.equal(stale.response.status,409,'tela com a revisão velha é recusada');assert.equal(stale.value.code,'stale-revision');assert.match(stale.value.error,/Nada foi alterado/);
+ assert.equal((await hub('/api/hub')).value.preferences.revision,shown.revision+1,'a recusa não altera nada');
+ assert.equal((await hub('/api/hub/settings',{...saved.value.preferences,automatic:false},'https://example.com')).response.status,401,'origem externa não grava preferências');
  rmSync(newExe);const missing=await hub('/api/hub/scan',{});assert.equal(missing.response.status,200);assert.equal(missing.value.games.length,0);assert.equal(missing.value.registrations.length,1);assert.equal(missing.value.registrations[0].available,false);
  assert.equal(readFileSync(join(data,'pairing.json'),'utf8'),pairing,'hub leaves pairing unchanged');
  assert.equal((await hub('/api/status')).value.simulatedLaunches,0);

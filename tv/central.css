@@ -1,0 +1,57 @@
+/* Central dentro do app (fase 3 do controle): biblioteca e cadastro de jogos. Só no launcher do PC: carregado sob demanda junto com
+   central.js; a TV nunca recebe este arquivo. Usa os componentes de keyboard.css (.ui-list, .ui-option, .ui-footer, .ui-confirm).
+   Fica abaixo do teclado, do navegador de arquivos e da confirmação (z-index 60), que abrem por cima. */
+.ct-root{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:#050a12f0;padding:2vh 2vw}
+.ct-root[hidden]{display:none}
+.ct-box{width:min(1400px,96vw);height:min(90vh,960px);display:flex;flex-direction:column;gap:10px;background:#121c2af7;border:1px solid #8c9daf40;border-radius:22px;padding:22px 28px;box-shadow:0 28px 100px #000a}
+.ct-small .ct-box{width:min(760px,92vw);height:auto;max-height:86vh}
+.ct-head{display:flex;flex-direction:column;gap:4px}
+.ct-title{margin:0;font-size:clamp(22px,3vh,32px);font-weight:500;color:#c7d4df}
+.ct-sub{margin:0;min-height:20px;font-size:clamp(14px,2vh,18px);color:var(--muted)}
+.ct-sub:empty{display:none}
+.ct-tabs{display:flex;gap:10px;margin-top:6px}
+.ct-tab{min-height:44px;padding:0 22px;font-size:clamp(15px,2.2vh,20px);border-radius:999px;border:1px solid #8c9daf40;background:#0a121e99;color:#aebccc}
+.ct-tab.active{border-color:var(--accent);color:#e6eef6}
+.ct-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px}
+.ct-body.ct-two,.ct-two{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:18px}
+.ct-panel{flex:1 1 auto;min-height:0}
+.ct-panel[hidden]{display:none}
+.ct-col,.ct-library{min-height:0;display:flex;flex-direction:column;gap:8px}
+.ct-library{height:100%}
+.ct-col .ui-list,.ct-library .ui-list{flex:1 1 auto;min-height:0}
+.ct-count{margin:0;font-size:clamp(14px,2vh,18px);color:var(--muted)}
+.ct-notes{font-size:clamp(13px,1.8vh,16px);color:var(--muted)}
+.ct-notes:empty{display:none}
+.ct-side{min-height:0;overflow-y:auto;scrollbar-width:none;padding:14px 16px;border:1px solid #8c9daf26;border-radius:14px;background:#0a121e99;display:flex;flex-direction:column;gap:10px}
+.ct-side::-webkit-scrollbar{display:none}
+.ct-facts{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;font-size:clamp(14px,2vh,18px)}
+.ct-facts dt{color:var(--muted)}
+.ct-facts dd{margin:0;color:#dde7f0;overflow-wrap:anywhere}
+.ct-note{margin:0;font-size:clamp(13px,1.8vh,16px);color:var(--muted);overflow-wrap:anywhere}
+.ct-caption{margin:0;font-size:clamp(15px,2.1vh,20px);color:#dde7f0}
+.ct-state{min-height:26px;font-size:clamp(14px,2vh,18px);color:var(--muted)}
+.ct-state.error{color:#ffb4bf}
+.ct-state:empty{min-height:26px}
+.ct-image{max-width:100%;border-radius:8px;background:#000}
+.ct-backdrop{width:100%;max-height:26vh;object-fit:cover;border-radius:10px;background:#000}
+.ct-cover{max-width:min(46%,220px);max-height:30vh;object-fit:contain;border-radius:8px;background:#000}
+.ct-root.busy .ct-box{cursor:progress}
+.ct-root.busy .ui-list{opacity:.7}
+.ct-root .ui-option{min-height:clamp(46px,6vh,62px);font-size:clamp(16px,2.4vh,22px)}
+.ct-root .ui-option-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.ct-root .ui-option-hint{flex:none;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct-root .ui-option:disabled{opacity:.5}
+.ct-grid-box{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:none}
+.ct-grid-box::-webkit-scrollbar{display:none}
+.ct-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.ct-tile{display:flex;flex-direction:column;gap:6px;padding:8px;text-align:left;border:1px solid #8c9daf40;border-radius:12px;background:#0a121e;color:#dde7f0}
+.ct-tile .ct-image{width:100%;aspect-ratio:16/9;object-fit:cover}
+.ct-search{min-height:54px;padding:0 18px;text-align:left;font-size:clamp(16px,2.4vh,21px);border:1px solid #8c9daf40;border-radius:10px;background:#0a121e;color:#dde7f0}
+.ct-tile.controller-focused,.ct-tile:focus,.ct-tile:focus-visible,.ct-search.controller-focused,.ct-search:focus,.ct-search:focus-visible,.ct-tab.controller-focused,.ct-tab:focus-visible{background:var(--focus-fill);color:var(--focus-text);border-color:var(--focus-fill);outline:3px solid var(--focus-ring);outline-offset:3px}
+.ct-tile.controller-focused .ct-note,.ct-tile:focus .ct-note{color:var(--focus-text)}
+.ct-preview .ct-box{height:min(92vh,980px)}
+.ct-preview-frame{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;border-radius:12px;overflow:hidden}
+.ct-preview-image{max-width:100%;max-height:100%;object-fit:contain}
+.ct-root .ui-confirm-message{white-space:pre-line}
+.ui-confirm-message{white-space:pre-line}
+@media(max-width:900px){.ct-body.ct-two,.ct-two{grid-template-columns:1fr}.ct-side{display:none}.ct-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

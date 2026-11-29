@@ -301,7 +301,7 @@ async function api(path, body, options = {}) {
     if (options.signal?.aborted) throw error;
     throw Error(controller.signal.aborted ? 'O ' + SPBrand.name + ' demorou para responder. Tente novamente.' : 'O ' + SPBrand.name + ' enviou uma resposta incompleta. Tente novamente.');
   }
-  if (!response.ok) throw Object.assign(Error(result.error || 'Não foi possível concluir a operação.'), { status: response.status }); return result;
+  if (!response.ok) throw Object.assign(Error(result.error || 'Não foi possível concluir a operação.'), { status: response.status, code: result.code }); return result;
   } finally { clearTimeout(timeout); options.signal?.removeEventListener('abort', cancel); }
 }
 async function pick(kind) {
@@ -361,7 +361,11 @@ async function run(action, message) {
   if (pickerRequest) { notice('Conclua ou cancele a seleção de arquivo antes de continuar.'); pickerCancelButton().focus(); return; }
   working = true; $('scan').disabled = true;
   try { await action(); if (message) notice(message); }
-  catch (error) { if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('hub-action-failed', error); if(!offline)notice(error.message, true); }
+  catch (error) {
+    if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('hub-action-failed', error); if(!offline)notice(error.message, true);
+    // Outra tela salvou antes: relê o estado, para o próximo salvamento partir do que está gravado e nunca apagar a alteração dela.
+    if (error && error.code === 'stale-revision') { try { snapshot = await api('/api/hub'); render(); } catch (_) { } }
+  }
   finally { working = false; $('scan').disabled = offline; }
 }
 function el(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }

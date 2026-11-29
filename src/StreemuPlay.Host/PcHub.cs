@@ -129,7 +129,11 @@ public sealed class PcHub(GameLibrary library, GameService games, Func<Task> enr
         app.MapPost("/api/hub/scan", async () => { await Index(); return Results.Ok(Snapshot(art)); });
         app.MapPost("/api/hub/settings", async (HttpContext ctx) => {
             var preferences = Body<LibraryPreferences>(ctx);
-            await Index(() => library.Settings.Save(preferences)); NextScan = null; return Results.Ok(Snapshot(art));
+            using var fields = JsonDocument.Parse((string)ctx.Items["body"]!);
+            // Sem a revisão que a tela leu não dá para saber se este pedido apagaria uma alteração mais nova: recusa em vez de sobrescrever.
+            if (!fields.RootElement.EnumerateObject().Any(p => p.Name.Equals("revision", StringComparison.OrdinalIgnoreCase)))
+                throw new StaleRevisionException("A tela está desatualizada. Atualize a biblioteca e tente de novo.");
+            await Index(() => library.Settings.Save(preferences, preferences.Revision)); NextScan = null; return Results.Ok(Snapshot(art));
         });
         app.MapPost("/api/hub/games/{id}/enabled", async (string id, HttpContext ctx) => {
             var request = Body<HubEnabled>(ctx);

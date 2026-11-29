@@ -1007,7 +1007,7 @@ public static class RequestErrors {
     const string Malformed = "O PC não entendeu o pedido. Atualize o aplicativo e tente de novo.";
     const string Unexpected = "O PC encontrou um erro inesperado. Tente de novo; se repetir, reconecte ao PC.";
     static bool FromJson(Exception e) => e.TargetSite?.DeclaringType?.Namespace?.StartsWith("System.Text.Json", StringComparison.Ordinal) == true;
-    public static string? Code(Exception e) => e is CloseRefusedException ? CloseRefusedException.Code : null;
+    public static string? Code(Exception e) => e is CloseRefusedException ? CloseRefusedException.Code : e is StaleRevisionException ? StaleRevisionException.Code : null;
     public static (int Status, string Message)? Map(Exception e, bool hub, bool api) {
         if (e is OperationCanceledException or Microsoft.AspNetCore.Http.BadHttpRequestException) return null;
         if (e is InvalidOperationException && FromJson(e)) return api ? (400, Malformed) : null;
