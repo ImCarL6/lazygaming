@@ -10,9 +10,10 @@ namespace StreemuPlay;
 // altera o executável ou toca nos arquivos de campanha/perfil.
 public static class BalatroDisplayProfile
 {
-    const string Journal = "balatro-display-before.json";
+    public const string Journal = "balatro-display-before.json";
     static readonly string[] Paths = ["WINDOW.screenmode", "WINDOW.selected_display", "screen_res", "QUEUED_CHANGE.screenres", "QUEUED_CHANGE.selected_display", "QUEUED_CHANGE.screenmode"];
-    public sealed record Backup(string File, Dictionary<string, string?> Values);
+    // Done: o jogo já foi restaurado mas o registro não pôde ser apagado; quem lê sabe que não há mais o que desfazer.
+    public sealed record Backup(string File, Dictionary<string, string?> Values, bool Done = false);
     sealed record Field(string Key, int Start, int Value, int End, int Next);
     static List<Field> Fields(string table) {
         if (!table.StartsWith('{') || !table.EndsWith('}')) throw new InvalidDataException("Formato de preferências desconhecido.");
@@ -99,19 +100,52 @@ public static class BalatroDisplayProfile
         var display = target(); var configured = Configure(original, display.Monitor, display.Bounds);
         if (configured == null || configured == original) return;
         var journal = Path.Combine(directory, Journal);
-        if (!File.Exists(journal)) {
+        // Registro pendente válido é o original e nunca é sobrescrito; inválido vai de lado e conclui-se um novo.
+        if (ReadJournal(journal) == null) {
             Directory.CreateDirectory(directory);
             DurableJson.Write(journal, new Backup(path, Paths.ToDictionary(p => p, p => Read(Table(original), p))));
         }
         Write(path, configured);
     }
-    public static void Restore(string directory) {
-        var journal = Path.Combine(directory, Journal); if (!File.Exists(journal)) return;
-        var backup = JsonSerializer.Deserialize<Backup>(File.ReadAllText(journal))!;
-        if (backup.Values.Count != Paths.Length || Paths.Any(p => !backup.Values.ContainsKey(p))) throw new InvalidDataException("Reserva de vídeo inválida.");
-        if (!File.Exists(backup.File)) throw new InvalidOperationException("As preferências de vídeo do Balatro não estão disponíveis para restauração.");
-        var table = Table(Decode(File.ReadAllBytes(backup.File)));
-        foreach (var pair in backup.Values) table = Set(table, pair.Key, pair.Value);
-        Write(backup.File, "return " + table); File.Delete(journal);
+    // Nulo: sem registro, registro já concluído (apagado agora) ou do próprio app e ilegível/inválido (posto de lado, não apagado).
+    static Backup? ReadJournal(string journal) {
+        string text;
+        try { text = File.ReadAllText(journal); } catch (Exception e) when (DurableJson.Missing(e)) { return null; }
+        Backup? backup = null;
+        try { backup = JsonSerializer.Deserialize<Backup>(text); } catch (JsonException) { }
+        if (backup?.Values == null || string.IsNullOrEmpty(backup.File) || backup.Values.Count != Paths.Length || Paths.Any(p => !backup.Values.ContainsKey(p))) {
+            RuntimeDiagnostics.Report("game-settings", "balatro-journal-invalid", detail: new { copy = Path.GetFileName(DurableJson.SetAside(journal, move: true)) });
+            return null;
+        }
+        if (backup.Done) { try { File.Delete(journal); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } return null; }
+        return backup;
+    }
+    // Devolve 1 se continua pendente (registro guardado), 0 se concluiu ou foi descartado com diagnóstico.
+    public static int Restore(string directory) {
+        var journal = Path.Combine(directory, Journal);
+        if (ReadJournal(journal) is not { } backup) return 0;
+        if (!File.Exists(backup.File)) {
+            // Unidade presente e arquivo sumido = jogo desinstalado: o registro é guardado de lado. Unidade ausente continua pendente.
+            if (!DurableJson.Gone(backup.File)) { RuntimeDiagnostics.Report("game-settings", "balatro-drive-missing"); return 1; }
+            RuntimeDiagnostics.Report("game-settings", "balatro-game-gone", detail: new { copy = Path.GetFileName(DurableJson.SetAside(journal, move: true, tag: "descartado")) });
+            return 0;
+        }
+        string restored;
+        try {
+            var table = Table(Decode(File.ReadAllBytes(backup.File)));
+            foreach (var pair in backup.Values) table = Set(table, pair.Key, pair.Value);
+            restored = "return " + table;
+        } catch (Exception e) when (e is InvalidDataException or DecoderFallbackException) {
+            // O arquivo do jogo não é mais um formato que sabemos desfazer: o registro fica guardado de lado.
+            RuntimeDiagnostics.Report("game-settings", "balatro-settings-unrecognized", e, new { copy = Path.GetFileName(DurableJson.SetAside(journal, move: true, tag: "descartado")) });
+            return 0;
+        }
+        try { Write(backup.File, restored); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("game-settings", "balatro-restore-failed", e); return 1; }
+        try { File.Delete(journal); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            try { DurableJson.Write(journal, backup with { Done = true }); } catch (Exception w) when (w is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("game-settings", "balatro-journal-delete-failed", w); }
+        }
+        return 0;
     }
 }

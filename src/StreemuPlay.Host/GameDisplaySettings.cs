@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace StreemuPlay;
@@ -20,7 +21,12 @@ public static class GameDisplaySettings
         return ["-applaunch", "632360", "-monitor", monitor.ToString(), "-screen-fullscreen", "0", "-popupwindow", "-screen-width", width.ToString(), "-screen-height", height.ToString()];
     }
     static readonly string[] Keys = ["DeviceInstanceName", "DisplayName", "NormalWindowResolution", "WindowMode", "FullScreenMode"];
+    // Caminho de uma instalação padrão: só vale para backup antigo, que não guardava onde o config.ini estava.
     const string WildsConfig = @"C:\Program Files (x86)\Steam\steamapps\common\MonsterHunterWilds\config.ini";
+    const string WildsBackup = "wilds-display-before.ini", WildsRecordFile = "wilds-display-before.path.json";
+    sealed record WildsRecord(string ConfigPath);
+    // Quantos ajustes de jogos não puderam ser desfeitos agora. Eles continuam guardados nos próprios registros para uma nova tentativa.
+    public sealed record GameRestoreReport(int Pending);
     // Somente parâmetros de apresentação do Wilds; preserva as opções gráficas/saves.
     public static LaunchDisplay.Target Prepare(Game game, string directory)
     {
@@ -32,12 +38,52 @@ public static class GameDisplaySettings
         PrepareReframework(game, directory);
         var path = Path.Combine(Path.GetDirectoryName(game.ProcessPath)!, "config.ini");
         if (!File.Exists(path)) return target;
-        var original = File.ReadAllText(path);
-        var backup = Path.Combine(directory, "wilds-display-before.ini");
-        if (!File.Exists(backup)) File.WriteAllText(backup, original, new UTF8Encoding(false));
+        // Backup pendente de outro caminho que não pôde ser resolvido: não mexe neste config.ini (não há como desfazer).
+        if (!BackupWilds(path, directory)) return target;
+        var (original, encoding) = ReadWithEncoding(path);
         var updated = ConfigureWilds(original, display, (uint)target.Bounds.Width, (uint)target.Bounds.Height, Displays.Tv().Name);
-        File.WriteAllText(path, updated, new UTF8Encoding(false));
+        DurableJson.WriteText(path, updated, encoding);
         return target;
+    }
+    static (string Text, Encoding Encoding) ReadWithEncoding(string path) {
+        using var reader = new StreamReader(path, new UTF8Encoding(false), true);
+        var text = reader.ReadToEnd(); return (text, reader.CurrentEncoding);
+    }
+    static bool SamePath(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+    static bool ValidWildsPath(string? path) => path is { Length: > 0 and <= 520 } && Path.IsPathFullyQualified(path) && !path.Any(char.IsControl) &&
+        string.Equals(Path.GetFileName(path), "config.ini", StringComparison.OrdinalIgnoreCase);
+    // Onde está o config.ini a que o backup pertence: o caminho gravado junto dele ou, em backup antigo, o caminho padrão.
+    static (string Path, bool Known) RecordedWilds(string directory, string fixedConfig) {
+        var record = Path.Combine(directory, WildsRecordFile);
+        string text;
+        try { text = File.ReadAllText(record); } catch (Exception e) when (DurableJson.Missing(e)) { return (fixedConfig, false); }
+        try {
+            var saved = JsonSerializer.Deserialize<WildsRecord>(text);
+            if (ValidWildsPath(saved?.ConfigPath)) return (saved!.ConfigPath, true);
+        } catch (JsonException) { }
+        // Registro do próprio app ilegível ou com caminho inválido: vai de lado (não é apagado) e vale o caminho padrão.
+        RuntimeDiagnostics.Report("game-settings", "wilds-record-invalid", detail: new { copy = Path.GetFileName(DurableJson.SetAside(record, move: true)) });
+        return (fixedConfig, false);
+    }
+    // Guarda o config.ini original uma única vez e, ANTES de alterá-lo, o caminho real dele. Falso: há backup pendente de outro
+    // caminho que não deu para resolver agora; o backup original nunca é sobrescrito.
+    public static bool BackupWilds(string path, string directory, string? fixedConfig = null) {
+        fixedConfig ??= WildsConfig;
+        var backup = Path.Combine(directory, WildsBackup);
+        if (File.Exists(backup)) {
+            if (SamePath(RecordedWilds(directory, fixedConfig).Path, path)) return true;
+            // O jogo mudou de pasta: desfaz o que ficou pendente no caminho antigo, ou guarda aquele backup de lado, antes de começar outro.
+            var outcome = RestoreWilds(directory, fixedConfig);
+            if (outcome == WildsOutcome.Pending) { RuntimeDiagnostics.Report("game-settings", "wilds-previous-pending"); return false; }
+            if (outcome == WildsOutcome.Kept) { DurableJson.SetAside(backup, move: true, tag: "anterior"); DiscardRecord(directory); }
+        }
+        var (original, encoding) = ReadWithEncoding(path);
+        DurableJson.Write(Path.Combine(directory, WildsRecordFile), new WildsRecord(Path.GetFullPath(path)));
+        DurableJson.WriteText(backup, original, encoding);
+        return true;
+    }
+    static void DiscardRecord(string directory) {
+        try { File.Delete(Path.Combine(directory, WildsRecordFile)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
     public static string ConfigureWilds(string original, string display, uint width, uint height, string displayName = "SAMSUNG")
     {
@@ -75,27 +121,55 @@ public static class GameDisplaySettings
         }
         return config;
     }
-    public static void Restore(string directory)
+    public static bool HasPending(string directory) =>
+        new[] { WindowedOptionsProfile.Journal, BalatroDisplayProfile.Journal, WildsBackup }.Any(name => File.Exists(Path.Combine(directory, name)));
+    // Desfaz os ajustes de apresentação de cada jogo, um por um: o que falha de verdade fica guardado para a próxima tentativa
+    // e nunca impede os demais. Registro do próprio app ilegível vai de lado; jogo sumido é descartado com diagnóstico.
+    public static GameRestoreReport Restore(string directory, string? fixedWildsConfig = null) {
+        int pending = 0;
+        pending += Isolate("windowed", () => WindowedOptionsProfile.Restore(directory));
+        pending += Isolate("balatro", () => BalatroDisplayProfile.Restore(directory));
+        pending += Isolate("wilds", () => RestoreWilds(directory, fixedWildsConfig ?? WildsConfig) == WildsOutcome.Pending ? 1 : 0);
+        return new(pending);
+    }
+    static int Isolate(string part, Func<int> restore) {
+        try { return restore(); }
+        catch (Exception e) { RuntimeDiagnostics.Report("game-settings", part + "-pending", e); return 1; }
+    }
+    enum WildsOutcome { Done, Pending, Kept }
+    static WildsOutcome RestoreWilds(string directory, string fixedConfig)
     {
-        WindowedOptionsProfile.Restore(directory);
-        BalatroDisplayProfile.Restore(directory);
-        var backup = Path.Combine(directory, "wilds-display-before.ini");
-        if (!File.Exists(backup) || !File.Exists(WildsConfig)) return;
+        var backup = Path.Combine(directory, WildsBackup);
+        if (!File.Exists(backup)) { DiscardRecord(directory); return WildsOutcome.Done; }
+        var (config, known) = RecordedWilds(directory, fixedConfig);
+        if (!File.Exists(config)) {
+            // Backup antigo sem caminho: o padrão pode estar errado, então nada é descartado. Com caminho gravado, pasta presente = jogo desinstalado.
+            if (!known) return WildsOutcome.Kept;
+            if (!DurableJson.Gone(config)) return WildsOutcome.Pending;
+            RuntimeDiagnostics.Report("game-settings", "wilds-uninstalled", detail: new { copy = Path.GetFileName(DurableJson.SetAside(backup, move: true, tag: "descartado")) });
+            DiscardRecord(directory); return WildsOutcome.Done;
+        }
         var previous = new Dictionary<(string, string), string>();
         string section = "";
-        foreach (var line in File.ReadAllLines(backup))
+        foreach (var raw in File.ReadAllText(backup).Split('\n'))
         {
+            var line = raw.TrimEnd('\r');
             if (line.StartsWith('[')) section = line;
             int split = line.IndexOf('=');
             if (split > 0 && Keys.Contains(line[..split])) previous[(section, line[..split])] = line[(split + 1)..];
         }
-        var lines = File.ReadAllLines(WildsConfig); section = "";
+        var (text, encoding) = ReadWithEncoding(config);
+        var lines = text.Split('\n'); section = "";
         for (int i = 0; i < lines.Length; i++)
         {
-            if (lines[i].StartsWith('[')) section = lines[i];
-            int split = lines[i].IndexOf('=');
-            if (split > 0 && previous.TryGetValue((section, lines[i][..split]), out var value)) lines[i] = lines[i][..(split + 1)] + value;
+            var cr = lines[i].EndsWith('\r') ? "\r" : ""; var line = lines[i].TrimEnd('\r');
+            if (line.StartsWith('[')) section = line;
+            int split = line.IndexOf('=');
+            if (split > 0 && previous.TryGetValue((section, line[..split]), out var value)) lines[i] = line[..(split + 1)] + value + cr;
         }
-        File.WriteAllLines(WildsConfig, lines, new UTF8Encoding(false)); File.Delete(backup);
+        DurableJson.WriteText(config, string.Join('\n', lines), encoding);
+        try { File.Delete(backup); DiscardRecord(directory); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("game-settings", "wilds-backup-delete-failed", e); }
+        return WildsOutcome.Done;
     }
 }

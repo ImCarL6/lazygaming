@@ -6,14 +6,17 @@ namespace StreemuPlay;
 
 public sealed class Security
 {
-    public string Identity { get; }
+    public string Identity { get; private set; }
     public string Code { get; private set; } = "";
     byte[]? key;
-    public bool Paired { get { lock (gate) return key != null; } }
+    public bool Paired { get { lock (gate) { Recheck(); return key != null; } } }
     // Alguém já tentou o código atual e ele ainda vale: há um pareamento com a TV em andamento (o atualizador espera).
     public bool PairingInProgress { get { lock (gate) return attempts > 0 && DateTime.UtcNow <= expires; } }
     readonly string file;
-    DateTime expires;
+    // blocked: pairing.json existe mas está em uso; nada é aceito nem emitido até ele poder ser lido (nunca é substituído às cegas).
+    // needsCopy: o arquivo estava ilegível; ele é copiado de lado antes de ser substituído por um pareamento novo.
+    bool blocked, needsCopy;
+    DateTime expires, nextLoad;
     int attempts;
     readonly Dictionary<string, long> nonces = [];
     readonly object gate = new();
@@ -21,14 +24,30 @@ public sealed class Security
     {
         Directory.CreateDirectory(directory);
         file = Path.Combine(directory, "pairing.json");
-        if (File.Exists(file))
-        {
-            var stored = JsonSerializer.Deserialize<Stored>(File.ReadAllText(file))!;
-            Identity = stored.Identity; key = Convert.FromHexString(stored.Key);
-        }
-        else Identity = Guid.NewGuid().ToString("N");
+        Identity = Guid.NewGuid().ToString("N");
+        if (File.Exists(file)) Load();
         Renew();
     }
+    // Falso: o arquivo está em uso e o pareamento continua desconhecido. Ilegível = não pareado (falha fechada), com cópia antes de trocar.
+    bool Load()
+    {
+        string text;
+        try { text = DurableJson.ReadText(file); }
+        catch (Exception e) when (DurableJson.Missing(e)) { blocked = false; return true; }
+        catch (Exception e) when (DurableJson.Locked(e)) { if (!blocked) RuntimeDiagnostics.Report("pairing", "record-locked", e); blocked = true; return false; }
+        blocked = false;
+        try {
+            var stored = JsonSerializer.Deserialize<Stored>(text);
+            if (string.IsNullOrEmpty(stored?.Identity) || string.IsNullOrEmpty(stored.Key)) throw new JsonException();
+            key = Convert.FromHexString(stored.Key); Identity = stored.Identity; needsCopy = false;
+        }
+        catch (Exception e) when (e is JsonException or FormatException) {
+            key = null; needsCopy = true;
+            RuntimeDiagnostics.Report("pairing", "record-unreadable", e);
+        }
+        return true;
+    }
+    void Recheck() { if (blocked && DateTime.UtcNow >= nextLoad) { nextLoad = DateTime.UtcNow.AddSeconds(5); Load(); } }
     public string Renew()
     {
         lock (gate) { Code = RandomNumberGenerator.GetInt32(10000000, 100000000).ToString(); expires = DateTime.UtcNow.AddMinutes(5); attempts = 0; return Code; }
@@ -49,7 +68,7 @@ public sealed class Security
         lock (gate) {
             var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             var invite = new Invite(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token))), DateTime.UtcNow.Add(ttl));
-            File.WriteAllText(InviteFile + ".tmp", JsonSerializer.Serialize(invite)); File.Move(InviteFile + ".tmp", InviteFile, true);
+            DurableJson.Write(InviteFile, invite);
             inviteAttempts = 0; return token;
         }
     }
@@ -69,20 +88,27 @@ public sealed class Security
     // Só chamado após autorização pelo vínculo independente de recuperação.
     public object RecoverPairing() { lock (gate) return Issue(); }
     object Issue() {
+        if (blocked && !Load()) throw new InvalidOperationException("O arquivo de pareamento está em uso por outro programa. Tente de novo em instantes.");
+        if (needsCopy) {
+            // Sem cópia do pareamento ilegível, nada é substituído.
+            try { if (File.Exists(file)) DurableJson.SetAside(file); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new InvalidOperationException("Não foi possível guardar uma cópia do pareamento antigo. Nada foi alterado.", e); }
+            needsCopy = false;
+        }
         var next = RandomNumberGenerator.GetBytes(32);
-        File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(new Stored(Identity, Convert.ToHexStringLower(next))));
-        File.Move(file + ".tmp", file, true);
+        DurableJson.Write(file, new Stored(Identity, Convert.ToHexStringLower(next)));
         key = next; expires = DateTime.MinValue; nonces.Clear();
         return new { identity = Identity, key = Convert.ToHexStringLower(key) };
     }
     public string Proof(string challenge)
     {
-        lock (gate) return key == null ? "" : Sign("discover\n" + challenge + "\n" + Identity, key);
+        lock (gate) { Recheck(); return key == null ? "" : Sign("discover\n" + challenge + "\n" + Identity, key); }
     }
     public bool Verify(string method, string path, string body, string time, string nonce, string signature)
     {
         lock (gate)
         {
+            Recheck();
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             if (key == null || !long.TryParse(time, out var timestamp) || Math.Abs((double)now - timestamp) > 30000 ||
                 nonce.Length is < 16 or > 100 || nonce.Contains('\n')) return false;

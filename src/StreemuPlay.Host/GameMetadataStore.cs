@@ -21,14 +21,42 @@ public sealed class GameMetadataStore
     readonly string file;
     readonly HttpClient http;
     Dictionary<string, GameCustomization> entries = [];
+    static readonly JsonSerializerOptions CatalogOptions = new(); // mesmo formato de sempre (sem indentação)
+    // unread: arquivo em uso, entries vazio e nada é gravado até uma leitura funcionar. preserve: o original ilegível ganha cópia antes da primeira gravação.
+    bool unread, preserve;
+    DateTime nextLoad;
     public GameMetadataStore(string directory, HttpClient? client = null)
     {
         file = Path.Combine(directory, "library", "catalog.json");
         http = client ?? new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-        try { if (File.Exists(file)) entries = JsonSerializer.Deserialize<Dictionary<string, GameCustomization>>(File.ReadAllText(file)) ?? []; }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+        Load();
     }
-    public GameCustomization Customization(Game game) { lock (sync) return entries.GetValueOrDefault(game.Id) ?? new(); }
+    static Dictionary<string, GameCustomization>? Parse(string text) {
+        try { return JsonSerializer.Deserialize<Dictionary<string, GameCustomization>>(text, CatalogOptions); } catch (JsonException) { return null; }
+    }
+    // Falso: o arquivo está em uso (nada muda). Ilegível usa a cópia .bak, se houver, senão fica vazio, mas só depois de guardar o original.
+    bool Load()
+    {
+        lock (sync) {
+            Dictionary<string, GameCustomization>? main = null; bool unreadable = false;
+            try { main = Parse(DurableJson.ReadText(file)); unreadable = main == null; }
+            catch (Exception e) when (DurableJson.Missing(e)) { }
+            catch (Exception e) when (DurableJson.Locked(e)) { if (!unread) RuntimeDiagnostics.Report("library", "catalog-locked", e); unread = true; return false; }
+            unread = false;
+            if (main != null) { entries = main; preserve = false; return true; }
+            Dictionary<string, GameCustomization>? copy = null;
+            try { copy = Parse(File.ReadAllText(file + ".bak")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            entries = copy ?? []; preserve = unreadable;
+            if (unreadable) RuntimeDiagnostics.Report("library", copy == null ? "catalog-unreadable" : "catalog-unreadable-backup");
+            return true;
+        }
+    }
+    public GameCustomization Customization(Game game) {
+        lock (sync) {
+            if (unread && DateTime.UtcNow >= nextLoad) { nextLoad = DateTime.UtcNow.AddSeconds(5); Load(); }
+            return entries.GetValueOrDefault(game.Id) ?? new();
+        }
+    }
     public GameMetadata? For(Game game) {
         if (game.LocalMetadata != null) return game.LocalMetadata;
         var saved = Customization(game).Metadata;
@@ -41,9 +69,16 @@ public sealed class GameMetadataStore
     void Save(string id, GameCustomization item)
     {
         lock (sync) {
+            if (unread && !Load()) throw new IOException("O catálogo de jogos está em uso por outro programa. Nada foi alterado; tente de novo em instantes.");
             var next = new Dictionary<string, GameCustomization>(entries) { [id] = item };
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(next)); File.Move(file + ".tmp", file, true);
+            if (preserve) {
+                // Sem cópia do original ilegível, nada é gravado por cima dele.
+                try { if (File.Exists(file)) DurableJson.SetAside(file); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new IOException("Não foi possível guardar uma cópia do catálogo ilegível; nada foi gravado.", e); }
+                preserve = false;
+            }
+            LibraryJson.Write(file, next, CatalogOptions);
             entries = next;
         }
     }
@@ -126,14 +161,17 @@ public sealed class GameMetadataStore
     {
         await updates.WaitAsync();
         try {
+            // Catálogo em uso: não grava nada agora (tentaria por cima de dados que não foram lidos); a próxima passada tenta de novo.
+            lock (sync) { if (unread && !Load()) return; }
             foreach (var game in games.ToArray()) {
+                try {
                 var saved = Customization(game);
                 if (game.LocalMetadata is GameMetadata local) {
                     if (saved.Metadata != local) lock (sync) Save(game.Id, Customization(game) with { Metadata = local, AttemptedAt = DateTime.UtcNow });
                     continue;
                 }
                 if (saved.Manual || (!(retryMissing && saved.Metadata == null) && DateTime.UtcNow - saved.AttemptedAt < TimeSpan.FromHours(saved.Metadata == null ? 24 : 168))) continue;
-                try {
+                {
                     GameMetadata? metadata = null;
                     if (game.ArtworkId is string known) metadata = await Details(known);
                     if (metadata == null && !game.Steam) {
@@ -149,8 +187,10 @@ public sealed class GameMetadataStore
                     }
                     lock (sync) Save(game.Id, Customization(game) with { Metadata = metadata ?? saved.Metadata, AttemptedAt = DateTime.UtcNow });
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) {
-                    // Rede/cache de um título não bloqueia os demais nem remove o que já funciona.
+                }
+                catch (Exception e) when (e is not OutOfMemoryException) {
+                    // Rede/cache/dados de um título (inclusive InvalidDataException) não bloqueiam os demais nem removem o que já funciona.
+                    if (e is not (HttpRequestException or TaskCanceledException)) RuntimeDiagnostics.Report("library", "metadata-failed", e, new { game = game.Id });
                 }
             }
         } finally { updates.Release(); }

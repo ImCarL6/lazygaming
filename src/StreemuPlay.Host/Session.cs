@@ -84,6 +84,11 @@ public sealed class TvSession : IGameEnvironment
     Saved? saved;
     bool manualAudio, restoreFailed, monitorsEnabled;
     bool preferredMonitorsEnabled;
+    // unread: session.json existe mas está em uso; a sessão continua pendente e nenhuma nova abre por cima.
+    // leftover: sessão já concluída cujo arquivo não pôde ser apagado (fica marcado como concluído).
+    bool unread, leftover;
+    DateTime nextReload, nextMaintenance;
+    readonly Action<string> deleteFile;
     string? note;
     string? audioId;
     readonly object gate = new();
@@ -95,25 +100,77 @@ public sealed class TvSession : IGameEnvironment
         return new(Active, monitorsEnabled, available, available ? null : "A TV perdeu o destino de vídeo. Use Continuar na TV para recuperar somente a TV antes de alterar os monitores.");
     } } }
     public object Status { get { lock (gate) return new { active = Active, audioPending = Active && !saved!.Stream && !manualAudio && !platform.KeepAudio && audioId == null, note, restoreFailed }; } }
-    public TvSession(string directory, ISessionPlatform? platform = null)
+    public TvSession(string directory, ISessionPlatform? platform = null, Action<string>? deleteFile = null)
     {
         this.directory = directory;
+        this.deleteFile = deleteFile ?? File.Delete;
         this.platform = platform ?? new NativeSessionPlatform();
         file = Path.Combine(directory, "session.json");
         preferences = new(directory);
         monitorsEnabled = preferredMonitorsEnabled = preferences.Load();
-        if (File.Exists(file)) {
-            saved = JsonSerializer.Deserialize<Saved>(File.ReadAllText(file), JsonOptions);
-            monitorsEnabled = saved?.MonitorsEnabled ?? monitorsEnabled;
-            manualAudio = saved?.ManualAudio ?? false;
-        }
+        if (File.Exists(file)) LoadSaved();
     }
     static readonly JsonSerializerOptions JsonOptions = new() { IncludeFields = true };
+    // Verdadeiro: o registro foi resolvido (lido, concluído, posto de lado ou sumiu). Falso: continua em uso, a sessão segue pendente.
+    bool LoadSaved()
+    {
+        string text;
+        try { text = DurableJson.ReadText(file); }
+        catch (Exception e) when (DurableJson.Missing(e)) { unread = false; return true; }
+        catch (Exception e) when (DurableJson.Locked(e)) {
+            if (!unread) RuntimeDiagnostics.Report("session", "record-locked", e);
+            unread = true; return false;
+        }
+        Saved? value = null; Exception? problem = null;
+        try { value = JsonSerializer.Deserialize<Saved>(text, JsonOptions); }
+        catch (Exception e) when (e is JsonException or NotSupportedException) { problem = e; }
+        if (value?.Displays == null || value.Audio == null) {
+            // Ilegível: guarda de lado sob nome único (não apaga), abre sem restaurar sozinho e avisa. Em uso: continua pendente.
+            try {
+                var copy = DurableJson.SetAside(file, move: true); unread = false; saved = null;
+                note = "Não foi possível ler o registro da sessão anterior; telas e áudio não foram restaurados automaticamente. Confira as telas e a saída de áudio.";
+                RuntimeDiagnostics.Report("session", "record-unreadable", problem, new { copy = Path.GetFileName(copy) }); return true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("session", "record-aside-failed", e); unread = true; return false; }
+        }
+        unread = false;
+        if (value.Completed) { saved = null; leftover = true; RemoveLeftover(); return true; }
+        saved = value; monitorsEnabled = value.MonitorsEnabled; manualAudio = value.ManualAudio;
+        return true;
+    }
+    void RemoveLeftover()
+    {
+        try { deleteFile(file); leftover = false; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+    // Apaga o registro; se não conseguir, marca como concluído por gravação durável (a próxima abertura não restaura de novo).
+    void Forget()
+    {
+        for (int attempt = 1; ; attempt++) {
+            try { deleteFile(file); leftover = false; return; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                if (attempt < 3) { Thread.Sleep(100); continue; }
+                RuntimeDiagnostics.Report("session", "record-delete-failed", e);
+                try { DurableJson.Write(file, saved! with { Completed = true }, JsonOptions); leftover = true; }
+                catch (Exception w) when (w is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("session", "record-mark-failed", w); }
+                return;
+            }
+        }
+    }
+    // Sem sessão ativa: apaga o que sobrou de uma sessão concluída e tenta de novo, de tempos em tempos, os ajustes de jogos que ficaram pendentes.
+    void Housekeeping()
+    {
+        if (unread || !leftover && !GameDisplaySettings.HasPending(directory) || DateTime.UtcNow < nextMaintenance) return;
+        nextMaintenance = DateTime.UtcNow.AddSeconds(30);
+        if (leftover) RemoveLeftover();
+        if (GameDisplaySettings.HasPending(directory) && GameDisplaySettings.Restore(directory).Pending > 0)
+            RuntimeDiagnostics.Report("session", "game-settings-pending");
+    }
     public void Prepare(string mode = "cable")
     {
         Presentation.Validate(mode, true);
         lock (gate)
         {
+            if (unread && !LoadSaved()) throw new InvalidOperationException("O registro da sessão anterior está em uso por outro programa. Aguarde alguns segundos e tente de novo.");
             // Recuperação explícita via Continuar: não repetir automaticamente o perfil que perdeu a TV.
             if (saved != null && !Ready() && monitorsEnabled) {
                 monitorsEnabled = false; saved = saved with { MonitorsEnabled = false };
@@ -142,6 +199,7 @@ public sealed class TvSession : IGameEnvironment
     {
         lock (gate)
         {
+            if (unread && DateTime.UtcNow >= nextReload) { nextReload = DateTime.UtcNow.AddSeconds(5); LoadSaved(); }
             if (!Active || saved!.Stream || manualAudio || platform.KeepAudio || restoreFailed) return;
             try
             {
@@ -187,21 +245,24 @@ public sealed class TvSession : IGameEnvironment
     {
         lock (gate)
         {
-            if (saved == null || restoreFailed) return;
+            if (saved == null && unread) LoadSaved();
+            if (saved == null) { Housekeeping(); return; }
+            if (restoreFailed) return;
             try
             {
                 if (exact) platform.RestoreDisplays(saved.Displays);
                 else platform.RestoreSessionDisplays(saved.Displays);
                 platform.RestoreAudio(saved.Audio);
-                GameDisplaySettings.Restore(directory);
+                // Telas e áudio já voltaram. Um jogo que não restaura (arquivo sumiu, em uso) fica pendente no próprio registro e é tentado de novo depois.
+                if (GameDisplaySettings.Restore(directory).Pending > 0) { RuntimeDiagnostics.Report("session", "game-settings-pending"); nextMaintenance = DateTime.UtcNow.AddSeconds(30); }
+                Forget();
                 saved = null; manualAudio = false; audioId = null; note = null;
-                File.Delete(file);
                 monitorsEnabled = preferredMonitorsEnabled;
             }
             catch (Exception e) { RuntimeDiagnostics.Report("session", "restore-failed", e); restoreFailed = true; note = "Não foi possível restaurar toda a configuração anterior. Reinicie o auxiliar após conferir os cabos."; }
         }
     }
-    public sealed record Saved(Displays.Snapshot Displays, string[] Audio, bool MonitorsEnabled = false, bool ManualAudio = false, bool Stream = false);
+    public sealed record Saved(Displays.Snapshot Displays, string[] Audio, bool MonitorsEnabled = false, bool ManualAudio = false, bool Stream = false, bool Completed = false);
     public sealed record DisplayPreference(bool MonitorsEnabled);
 }
 

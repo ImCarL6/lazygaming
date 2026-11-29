@@ -10,7 +10,7 @@ namespace StreemuPlay;
 public static class WindowedOptionsProfile
 {
     static readonly string[] Keys = ["DisplayMode", "Resolution", "WindowPosition", "WindowMaximized"];
-    const string Journal = "windowed-options-before.json";
+    public const string Journal = "windowed-options-before.json";
     public sealed record Backup(string GamePath, Dictionary<string, string> Values);
     static string Config(string executable) => Path.Combine(Path.GetDirectoryName(executable)!, "options.ini");
     static bool HasSdl(string executable) => new[] { "SDL3.dll", "SDL2.dll" }.Any(name => File.Exists(Path.Combine(Path.GetDirectoryName(executable)!, name)));
@@ -49,21 +49,60 @@ public static class WindowedOptionsProfile
         var values = Read(original); if (values == null) return;
         var configured = Configure(original, target()); if (configured == null || configured == original) return;
         var journal = Path.Combine(directory, Journal);
-        var backups = File.Exists(journal) ? JsonSerializer.Deserialize<List<Backup>>(File.ReadAllText(journal))! : [];
-        if (!backups.Any(b => string.Equals(b.GamePath, game.ProcessPath, StringComparison.OrdinalIgnoreCase))) {
+        var backups = ReadJournal(journal) ?? [];
+        // Entrada antiga (pendente) do mesmo jogo é o original: nunca é sobrescrita.
+        if (!backups.Any(b => b != null && string.Equals(b.GamePath, game.ProcessPath, StringComparison.OrdinalIgnoreCase))) {
             backups.Add(new(game.ProcessPath, Keys.ToDictionary(k => k, k => values[k])));
-            File.WriteAllText(journal + ".tmp", JsonSerializer.Serialize(backups)); File.Move(journal + ".tmp", journal, true);
+            DurableJson.Write(journal, backups);
         }
         File.WriteAllText(path, configured, new UTF8Encoding(false));
     }
-    public static void Restore(string directory) {
-        var journal = Path.Combine(directory, Journal); if (!File.Exists(journal)) return;
-        foreach (var backup in JsonSerializer.Deserialize<List<Backup>>(File.ReadAllText(journal))!) {
-            if (!HasSdl(backup.GamePath) || !File.Exists(Config(backup.GamePath)) || backup.Values.Count != Keys.Length || backup.Values.Keys.Any(k => !Keys.Contains(k)))
-                throw new InvalidOperationException("Não foi possível recuperar a apresentação anterior de um jogo.");
-            var path = Config(backup.GamePath);
-            File.WriteAllText(path, Set(File.ReadAllText(path), backup.Values), new UTF8Encoding(false));
+    // Nulo: sem registro, ou registro do próprio app ilegível (posto de lado, não apagado). Erro de leitura de verdade sobe.
+    static List<Backup>? ReadJournal(string journal) {
+        string text;
+        try { text = File.ReadAllText(journal); } catch (Exception e) when (DurableJson.Missing(e)) { return null; }
+        try { return JsonSerializer.Deserialize<List<Backup>>(text) ?? throw new JsonException(); }
+        catch (JsonException e) {
+            RuntimeDiagnostics.Report("game-settings", "windowed-journal-unreadable", e, new { copy = Path.GetFileName(DurableJson.SetAside(journal, move: true)) });
+            return null;
         }
-        File.Delete(journal);
+    }
+    static bool Valid(Backup? b) => b is { GamePath.Length: > 0, Values: not null } && b.GamePath.IndexOfAny(Path.GetInvalidPathChars()) < 0 &&
+        Path.IsPathFullyQualified(b.GamePath) && b.Values.Count == Keys.Length && b.Values.Keys.All(k => Keys.Contains(k));
+    enum Outcome { Done, Dropped, Pending }
+    static Outcome RestoreOne(Backup backup) {
+        var path = Config(backup.GamePath);
+        if (!File.Exists(path)) {
+            // Arquivo do jogo sumiu com a unidade presente = jogo desinstalado. Unidade ausente continua pendente.
+            if (DurableJson.Gone(path)) { RuntimeDiagnostics.Report("game-settings", "windowed-game-gone"); return Outcome.Dropped; }
+            return Outcome.Pending;
+        }
+        if (!HasSdl(backup.GamePath)) { RuntimeDiagnostics.Report("game-settings", "windowed-format-unrecognized"); return Outcome.Dropped; }
+        File.WriteAllText(path, Set(File.ReadAllText(path), backup.Values), new UTF8Encoding(false));
+        return Outcome.Done;
+    }
+    // Devolve quantos jogos continuam pendentes (ficam no registro). Jogo sumido ou entrada inválida é descartado com diagnóstico.
+    public static int Restore(string directory) {
+        var journal = Path.Combine(directory, Journal);
+        if (ReadJournal(journal) is not { } backups) return 0;
+        var pending = new List<Backup>(); bool dropped = false;
+        foreach (var backup in backups) {
+            if (!Valid(backup)) { RuntimeDiagnostics.Report("game-settings", "windowed-entry-invalid"); dropped = true; continue; }
+            try {
+                var outcome = RestoreOne(backup);
+                if (outcome == Outcome.Pending) pending.Add(backup); else if (outcome == Outcome.Dropped) dropped = true;
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("game-settings", "windowed-restore-failed", e); pending.Add(backup); }
+        }
+        if (backups.Count > 0 && pending.Count == backups.Count) return pending.Count;
+        if (dropped) {
+            // Antes de perder uma entrada descartada, o registro inteiro fica guardado de lado.
+            try { DurableJson.SetAside(journal, tag: "descartado"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("game-settings", "windowed-journal-copy-failed", e); return Math.Max(1, pending.Count); }
+        }
+        try {
+            if (pending.Count > 0) DurableJson.Write(journal, pending);
+            else { try { File.Delete(journal); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { DurableJson.Write(journal, pending); } }
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { RuntimeDiagnostics.Report("game-settings", "windowed-journal-update-failed", e); }
+        return pending.Count;
     }
 }

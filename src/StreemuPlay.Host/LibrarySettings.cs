@@ -27,17 +27,19 @@ public static class LibraryJson
             return JsonSerializer.Deserialize<T>(File.ReadAllText(path + ".bak"), Options) ?? throw new JsonException();
         }
     }
-    public static void Write<T>(string path, T value) {
+    public static void Write<T>(string path, T value, JsonSerializerOptions? options = null) {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp"; var backupTemp = path + ".bak.tmp";
         try {
             using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough)) {
-                JsonSerializer.Serialize(file, value, Options); file.Flush(true);
+                JsonSerializer.Serialize(file, value, options ?? Options); file.Flush(true);
             }
-            // The backup is the last committed value, including the first save.
-            File.Copy(temp, path + ".bak.tmp", true); File.Move(path + ".bak.tmp", path + ".bak", true);
+            File.Copy(temp, backupTemp, true);
+            // O principal vai primeiro: se ele falhar (arquivo em uso), o .bak anterior continua intacto.
             File.Move(temp, path, true);
-        } finally { if (File.Exists(temp)) File.Delete(temp); }
+            // The backup is the last committed value, including the first save. Falhar aqui não desfaz o que já foi gravado.
+            try { File.Move(backupTemp, path + ".bak", true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        } finally { if (File.Exists(temp)) File.Delete(temp); if (File.Exists(backupTemp)) try { File.Delete(backupTemp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
     }
 }
 

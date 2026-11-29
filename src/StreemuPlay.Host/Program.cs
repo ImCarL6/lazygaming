@@ -48,7 +48,7 @@ if (args.Contains("--open-launcher") || args.Contains("--open-hub"))
         // para tentar escapar da recusa de foco/autenticação.
         Console.Error.WriteLine("O auxiliar não conseguiu abrir o painel. Tente novamente.");
         Environment.ExitCode = 1; return;
-    } catch (Exception e) when (e is IOException or HttpRequestException or TaskCanceledException or JsonException or FormatException or UnauthorizedAccessException) { }
+    } catch (Exception e) when (e is IOException or HttpRequestException or TaskCanceledException or JsonException or FormatException or UnauthorizedAccessException or KeyNotFoundException or InvalidOperationException) { } // registro ilegível/parcial: segue como ausente
     // Uma tentativa que expirou pode continuar no auxiliar; nunca duplicá-lo.
     if (!HostStartup.CanStart(47831)) using (var probe = new HttpClient(new HttpClientHandler { UseProxy=false }) { Timeout = TimeSpan.FromSeconds(2) }) {
         try {

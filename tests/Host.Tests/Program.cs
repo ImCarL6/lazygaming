@@ -74,6 +74,7 @@ GameResolutionTests.Run();
 await RuntimeDiagnosticsTests.Run();
 GameExitDiagnosticsTests.Run();
 PairingRecoveryTests.Run();
+await DurabilityTests.Run();
 RuntimeIdentityTests.Run();
 ControllerMenuTests.Run();
 InputFocusHandoffTests.Run();
