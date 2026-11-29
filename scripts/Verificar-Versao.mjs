@@ -5,7 +5,13 @@ import { join } from 'node:path';
 // separada: divergir so gera aviso. Com --tag, a tag precisa ser exatamente v<versao do csproj> (esse sim bloqueia a release).
 // Uso: node scripts/Verificar-Versao.mjs [--tag v1.2.3] [--root <pasta>]
 const args = process.argv.slice(2);
-const option = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+// Opcao sem valor e erro: uma variavel vazia no shell pode sumir da linha de comando e pularia a conferencia.
+const option = name => {
+  const i = args.indexOf(name); if (i < 0) return undefined;
+  const value = args[i + 1];
+  if (value === undefined || value.startsWith('--')) { console.error(`ERRO: ${name} precisa de um valor.`); process.exit(1); }
+  return value;
+};
 const root = option('--root') ?? process.cwd();
 const tag = option('--tag');
 

@@ -152,7 +152,7 @@ static class UpdateTests
     static Task Versions() {
         Check(AppVersion.TryParse("v1.2.3", out var v) && v == new Version(1, 2, 3), "tag v1.2.3");
         Check(AppVersion.TryParse("0.28.5", out _), "versão sem v");
-        foreach (var bad in new[] { "1.2", "1.2.3.4", "v1.2.3-beta", "1.2.3+x", "", "x", "v1.2.3 ", "1.2.-3", "99999.0.0" }) Check(!AppVersion.TryParse(bad, out _), "recusa " + bad);
+        foreach (var bad in new[] { "1.2", "1.2.3.4", "v1.2.3-beta", "1.2.3+x", "", "x", "v1.2.3 ", "1.2.3\n", "1.2.-3", "99999.0.0" }) Check(!AppVersion.TryParse(bad, out _), "recusa " + bad);
         Check(AppVersion.TryParse("0.28.10", out var ten) && ten > new Version(0, 28, 9), "comparação numérica, não textual");
         Check(UpdateManifest.Parse(BuildPackage(Path.GetTempPath(), "1.0.0").Manifest).Zip.Name == "StreemuPlay-1.0.0-win-x64.zip", "versao.json válido");
         foreach (var json in new[] { "{}", "[]", "{\"schema\":2}", "x" }) { try { UpdateManifest.Parse(Encoding.UTF8.GetBytes(json)); Check(false, "versao.json inválido aceito"); } catch (InvalidDataException) { } }

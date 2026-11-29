@@ -118,8 +118,11 @@ static class SamsungCertificateTests
             Assert(SamsungCertificates.ExplainError(429, "").Contains("excesso"), "limite de pedidos explicado");
 
             // O assinador da Tizen CLI é Java: o keytool do JDK local precisa abrir o .p12.
-            var keytool = Path.Combine(Environment.GetEnvironmentVariable("STREEMUPLAY_JDK") ?? @"C:\Users\carlo\Documents\Codex\2026-10-23\cim\work\tizen\sdk\jdk", "bin", "keytool.exe");
-            if (File.Exists(keytool)) {
+            var jdk = Environment.GetEnvironmentVariable("STREEMUPLAY_JDK");
+            var keytool = string.IsNullOrWhiteSpace(jdk) ? null : Path.Combine(jdk, "bin", "keytool.exe");
+            if (keytool == null) Console.WriteLine("AVISO: keytool não verificado; defina STREEMUPLAY_JDK para conferir o .p12 com Java.");
+            else {
+                Assert(File.Exists(keytool), "STREEMUPLAY_JDK não tem bin\\keytool.exe");
                 var psi = new System.Diagnostics.ProcessStartInfo(keytool) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
                 foreach (var a in new[] { "-list", "-keystore", certs.AuthorFile, "-storetype", "pkcs12", "-storepass", authorPassword }) psi.ArgumentList.Add(a);
                 using var p = System.Diagnostics.Process.Start(psi)!; var output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd(); p.WaitForExit();

@@ -6,7 +6,7 @@ namespace StreemuPlay;
 // Versões estáveis x.y.z (sem sufixo de pré-lançamento). Comparação numérica, nunca textual.
 public static class AppVersion
 {
-    static readonly Regex Shape = new(@"^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})$", RegexOptions.CultureInvariant);
+    static readonly Regex Shape = new(@"^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})\z", RegexOptions.CultureInvariant);
     public static bool TryParse(string? text, out Version version) {
         version = new Version(0, 0, 0);
         if (text == null || text.Length > 16) return false;

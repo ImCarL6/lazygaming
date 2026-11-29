@@ -74,7 +74,8 @@ function Assert-NoGameForConnectionRepair {
     try { $status = Get-ConnectionStatus } catch { $status = $null }
     if ($status -and ($status.state.environment.active -or @($status.state.games | Where-Object { $_.running -or $_.starting }).Count)) { throw "Existe um jogo aberto. Encerre-o pelo $taskBrand antes de recuperar a conexão." }
     $library = & $taskExe --inspect-library | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0 -or !$library.games) { throw 'Não foi possível conferir os jogos; nenhuma alteração foi feita.' }
+    if ($LASTEXITCODE -ne 0 -or $null -eq $library -or $null -eq $library.games) { # lista vazia e valida
+        throw 'Não foi possível conferir os jogos; nenhuma alteração foi feita.' }
     $paths = @($library.games | ForEach-Object { $_.ProcessPath })
     if (@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $paths -contains $_.ExecutablePath }).Count) { throw 'Existe um jogo aberto. Feche o jogo antes de recuperar a conexão.' }
 }
@@ -102,6 +103,7 @@ try {
     $taskRestarted = $false
     if (!(Test-Connection $taskAddresses)) {
         Assert-NoGameForConnectionRepair
+        $null = New-Item -ItemType Directory -Path (Join-Path $taskRoot 'outputs') -Force
         $taskHosts = @(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe' OR Name='LazyGaming.Host.exe'")
         if (@($taskHosts | Where-Object { $_.ExecutablePath -ne $taskExe }).Count -or $taskHosts.Count -gt 1) { throw 'Há outra instância do auxiliar. Nenhuma foi encerrada.' }
         $taskListeners = @(Get-NetTCPConnection -LocalPort 47831 -State Listen -ErrorAction SilentlyContinue)

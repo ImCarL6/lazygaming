@@ -69,6 +69,8 @@ try {
   let r = run(); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /1\.4\.2/); assert.match(r.stdout, /AVISO.*9\.9\.9/, 'TV divergente so avisa');
   r = run('--tag', 'v1.4.2'); assert.equal(r.status, 0, 'tag certa passa');
   for (const bad of ['1.4.2', 'v1.4.3', 'v1.4', 'v1.4.2-beta', 'V1.4.2', '']) { r = run('--tag', bad); assert.equal(r.status, 1, 'tag recusada: ' + bad); }
+  r = run('--tag'); assert.equal(r.status, 1, 'tag sem valor e erro'); assert.match(r.stderr, /precisa de um valor/);
+  r = spawnSync(process.execPath, ['scripts/Verificar-Versao.mjs', '--tag', '--root', root], {encoding: 'utf8'}); assert.equal(r.status, 1, 'outra opcao nao e valor da tag');
   writeFileSync(join(root, 'src/StreemuPlay.Host/StreemuPlay.Host.csproj'), '<Project><PropertyGroup><Version>x</Version></PropertyGroup></Project>');
   assert.equal(run().status, 1, 'csproj sem versao valida e erro');
   rmSync(join(root, 'tv'), {recursive: true}); writeFileSync(join(root, 'src/StreemuPlay.Host/StreemuPlay.Host.csproj'), '<Project><Version>1.4.2</Version></Project>');
@@ -77,4 +79,13 @@ try {
 // A versao real do repositorio e a do assembly (User-Agents leem o assembly, nao um texto fixo).
 const real = spawnSync(process.execPath, ['scripts/Verificar-Versao.mjs'], {encoding: 'utf8'}); assert.equal(real.status, 0, real.stderr);
 for (const file of ['GameCatalog.cs', 'WallpaperCatalog.cs', 'Update/UpdateChecker.cs']) assert.match(readFileSync('src/StreemuPlay.Host/' + file, 'utf8'), /AppVersion\.CurrentText/, file + ' usa a versao do assembly');
+// O ZIP publico de fontes so leva arquivos versionados, e os binarios nao levam o caminho da maquina.
+const distribute = readFileSync('scripts/Distribuir-PC.ps1', 'utf8');
+assert.match(distribute, /\$sourceFiles = @\(& git -C \$projectRoot -c core\.quotepath=off ls-files --cached\)/, 'fontes: so versionados, sem aspas em nomes com acento');
+assert.match(distribute, /'Directory\.Build\.props'/, 'fontes incluem o Directory.Build.props');
+assert.match(readFileSync('Directory.Build.props', 'utf8'), /<PathMap>/); assert.match(readFileSync('scripts/Publicar-PC.ps1', 'utf8'), /DebugType=none/);
+// Verificar-Pacote.py espera tudo o que Empacotar-TV.ps1 copia.
+const packed = /foreach \(\$name in @\(([^)]+)\)/.exec(readFileSync('scripts/Empacotar-TV.ps1', 'utf8'))[1].match(/'([^']+)'/g);
+const expected = /^expected = \{(.+)\}$/m.exec(readFileSync('scripts/Verificar-Pacote.py', 'utf8').replace(/\r/g, ''))[1];
+for (const name of packed) assert.ok(expected.includes(name), 'Verificar-Pacote.py espera ' + name);
 console.log('PASS: release.yml (sempre rascunho, sem publicar, permissoes minimas, sem evento em run, acoes fixas) e Verificar-Versao.');

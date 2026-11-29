@@ -23,10 +23,20 @@ Copy-Item -LiteralPath (Join-Path $projectRoot 'LICENSE'),(Join-Path $projectRoo
 # Include the matching modifiable sources/build scripts, without Git/private state.
 $sourceStage = Join-Path $root 'StreemuPlay-source'
 New-Item -ItemType Directory -Path $sourceStage | Out-Null
-$sourceFiles = & git -C $projectRoot ls-files --cached --others --exclude-standard
-if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel enumerar as fontes publicas.' }
+# So arquivos versionados: um arquivo local nunca vai para o ZIP publico. Nomes com acento saem em UTF-8 e sem aspas.
+# Um arquivo versionado que falte no disco faz o Copy-Item falhar.
+$consoleEncoding = [Console]::OutputEncoding
+try {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $sourceFiles = @(& git -C $projectRoot -c core.quotepath=off ls-files --cached)
+    if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel enumerar as fontes publicas.' }
+    # tv e SamsungCA entram inteiras no pacote: arquivo novo ainda fora do git para a montagem.
+    $untracked = @(& git -C $projectRoot -c core.quotepath=off ls-files --others --exclude-standard -- tv src)
+    if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel conferir os arquivos fora do git.' }
+} finally { [Console]::OutputEncoding = $consoleEncoding }
+if ($untracked.Count) { throw "Ha arquivos fora do git em tv ou src; versione ou remova antes de empacotar: $($untracked -join ', ')" }
 foreach ($file in $sourceFiles) {
-    if ($file -notmatch '^(src|tests|tv|scripts|docs)/' -and $file -notin @('StreemuPlay.slnx','global.json','requirements-dev.txt','README.md','LICENSE','THIRD_PARTY.md')) { continue }
+    if ($file -notmatch '^(src|tests|tv|scripts|docs)/' -and $file -notin @('StreemuPlay.slnx','Directory.Build.props','global.json','requirements-dev.txt','README.md','LICENSE','THIRD_PARTY.md')) { continue }
     $destination = Join-Path $sourceStage $file
     New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $projectRoot $file) -Destination $destination

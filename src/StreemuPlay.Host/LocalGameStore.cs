@@ -16,7 +16,7 @@ public sealed class LocalGameStore(string directory)
     static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, WriteIndented = true };
     string FilePath => Path.Combine(directory, "library", "local-games.json");
     // Entrada quebrada (nula, sem pasta, caminho inválido) não derruba a leitura nem a importação: fica sem identidade e é preservada no arquivo.
-    static string Identity(LocalGameRegistration? item) {
+    internal static string Identity(LocalGameRegistration? item) {
         if (item == null) return "";
         if (item.Id != null) return item.Id;
         try { return GameLibrary.LocalId(item.WorkingDirectory); }

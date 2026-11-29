@@ -14,7 +14,7 @@ try {
     try { $release = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
 } finally { $archive.Dispose() }
 if ($release.product -ne 'StreemuPlay') { throw 'release.json de outro produto.' }
-if ([string]$release.version -notmatch '^\d{1,4}\.\d{1,4}\.\d{1,4}$') { throw "Versao fora do formato x.y.z: $($release.version)" }
+if ([string]$release.version -notmatch '^\d{1,4}\.\d{1,4}\.\d{1,4}\z') { throw "Versao fora do formato x.y.z: $($release.version)" }
 if (!$release.runtime) { throw 'release.json sem plataforma.' }
 function Describe([string]$path) {
     $item = Get-Item -LiteralPath $path

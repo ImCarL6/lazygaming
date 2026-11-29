@@ -36,6 +36,7 @@ if (!$taskNetworkReady) { throw 'Rede local ainda indisponível. A tarefa tentar
 if (Test-TaskHelperRunning) { exit 0 }
 
 [Diagnostics.Process]::GetCurrentProcess().PriorityClass = [Diagnostics.ProcessPriorityClass]::Normal
+$null = New-Item -ItemType Directory -Path (Join-Path $taskRoot 'outputs') -Force
 $taskProcess = Start-Process -FilePath $taskExecutable -ArgumentList '--lan' -WorkingDirectory $taskDirectory -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $taskRoot 'outputs\autostart-host.log') `
     -RedirectStandardError (Join-Path $taskRoot 'outputs\autostart-host-error.log')

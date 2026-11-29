@@ -29,7 +29,7 @@ Set-Content -LiteralPath (Join-Path $stage 'install.cmd') -Encoding Ascii -Value
     '"%PS%" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0Instalar-StreemuPlay.ps1"'
 $target = Join-Path $root ("StreemuPlay-Setup-$version.exe")
 $sed = Join-Path $root 'setup.sed'
-Set-Content -LiteralPath $sed -Encoding Ascii -Value @"
+$sedText = @"
 [Version]
 Class=IEXPRESS
 SEDVersion=3
@@ -74,6 +74,12 @@ SourceFiles0=$stage\
 %FILE2%=
 %FILE3%=
 "@
+# O IExpress usa a pagina de codigo ANSI do Windows. Caminho que nao cabe nela falha aqui, em vez de virar "?".
+$ansi = [int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage').ACP
+$encoding = [Text.Encoding]::GetEncoding($ansi, [Text.EncoderFallback]::ExceptionFallback, [Text.DecoderFallback]::ExceptionFallback)
+try { $sedBytes = $encoding.GetBytes($sedText + "`r`n") }
+catch [Text.EncoderFallbackException] { throw "O caminho '$root' tem letras que o IExpress nao aceita neste Windows. Use outra pasta." }
+[IO.File]::WriteAllBytes($sed, $sedBytes)
 if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force }
 $process = Start-Process -FilePath $iexpress -ArgumentList '/N', '/Q', $sed -Wait -PassThru
 if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $target)) { throw "IExpress falhou (código $($process.ExitCode))." }

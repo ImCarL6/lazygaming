@@ -407,7 +407,7 @@ public sealed class GameService(GameLibrary library, IGamePlatform platform, IGa
             foreach (var p in found)
             {
                 if (force) platform.ForceClose(p);
-                else if (!platform.RequestClose(p)) throw new InvalidOperationException("O jogo não aceitou fechar pela janela. Saia pelo menu do jogo ou confirme o encerramento forçado.");
+                else if (!platform.RequestClose(p)) throw new CloseRefusedException("O jogo não aceitou fechar pela janela. Saia pelo menu do jogo ou confirme o encerramento forçado.");
             }
             if (starting == id) starting = null;
             if (nextGame != null) switchUntil = DateTime.UtcNow.AddSeconds(60);
@@ -415,6 +415,9 @@ public sealed class GameService(GameLibrary library, IGamePlatform platform, IGa
         finally { gate.Release(); }
     }
 }
+
+// Única falha do encerramento em que a tela pode oferecer o encerramento forçado.
+public sealed class CloseRefusedException(string message) : InvalidOperationException(message) { public const string Code = "close-refused"; }
 
 // Simulação explícita e isolada para testes: nunca executa ou encerra um processo.
 public sealed class SimulatedGames : IGamePlatform

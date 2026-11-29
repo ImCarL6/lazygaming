@@ -155,7 +155,7 @@ async function request(url, options, timeout) {
   var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); }, timeout || 5000);
   try {
     var response = await fetch(url, Object.assign({}, options, { signal: controller.signal }));
-    var text = await response.text(), data; try { data = JSON.parse(text); } catch (_) { throw Error('O PC não respondeu corretamente (HTTP ' + response.status + '). Tente novamente após reconectar.'); } if (!response.ok) throw Error(data.error || 'Não foi possível conectar ao PC.'); return data;
+    var text = await response.text(), data; try { data = JSON.parse(text); } catch (_) { throw Error('O PC não respondeu corretamente (HTTP ' + response.status + '). Tente novamente após reconectar.'); } if (!response.ok) { var refused = Error(data.error || 'Não foi possível conectar ao PC.'); refused.status = response.status; refused.code = data.code; throw refused; } return data;
   } catch (e) {
     if (e.name === 'AbortError' || e instanceof TypeError) {
       var offline = Error('O PC não respondeu. Tentando reconectar automaticamente…'); offline.retryable = true; throw offline;
@@ -181,7 +181,7 @@ async function api(path, payload) {
   var method = payload === undefined ? 'GET' : 'POST', body = payload === undefined ? '' : JSON.stringify(payload);
   var time = Date.now().toString(), nonce = SPCrypto.nonce();
   // O seletor nativo espera a escolha humana; cinco segundos não são uma falha de conexão.
-  if (desktop) return request(base + path, { method: method, headers: { 'Content-Type': 'application/json' }, body: body || undefined }, path === '/api/hub/pick' ? 600000 : /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/(displays|hub\/setup)$/.test(path) ? 15000 : /start$/.test(path) ? 30000 : 5000);
+  if (desktop) return request(base + path, { method: method, headers: { 'Content-Type': 'application/json' }, body: body || undefined }, path === '/api/hub/pick' ? 600000 : /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/(displays|hub\/setup)$/.test(path) ? 15000 : /api\/hub\/(scan|settings)$/.test(path) ? 30000 : /start$/.test(path) ? 30000 : 5000);
   return request(base + path, { method: method, headers: { 'Content-Type': 'application/json', 'X-SP-Time': time, 'X-SP-Nonce': nonce,
     'X-SP-Signature': SPCrypto.hmac(session.key, method + '\n' + path + '\n' + time + '\n' + nonce + '\n' + body) }, body: body || undefined }, /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/displays$/.test(path) ? 15000 : /\/(start|move-to-tv)$/.test(path) ? 30000 : 5000);
 }
@@ -209,13 +209,16 @@ function ask(title, text, accept) {
 async function stop(game, nextGame, mode) {
   try { await api('/api/games/' + game.id + '/stop', { force: false, nextGame: nextGame || null, mode: mode || null }); }
   catch (e) {
+    // Só a recusa do próprio jogo leva a forçar. O 409 sozinho não basta: o PC também o usa para outros erros.
+    // Um PC antigo não manda o código; nele vale a mensagem dessa recusa.
+    if (e.status !== 409 || e.code !== 'close-refused' && (e.code || e.message.indexOf('O jogo não aceitou fechar') !== 0)) throw e;
     if (!await ask('Forçar encerramento?', e.message + ' O progresso não salvo pode ser perdido.', 'Encerrar mesmo assim')) return false;
     await api('/api/games/' + game.id + '/stop', { force: true, confirm: 'LOSE_UNSAVED_PROGRESS', nextGame: nextGame || null, mode: mode || null });
   }
   for (var i = 0; i < 15; i++) {
     var state = await api('/api/status');
     var current = state.state.games.find(function (g) { return g.id === game.id; });
-    if (!current.running && !current.starting) return true;
+    if (!current || !current.running && !current.starting) return true;
     await new Promise(function (resolve) { setTimeout(resolve, 1000); });
   }
   message('O jogo ainda está aberto. Saia pelo menu do jogo e tente novamente.'); return false;

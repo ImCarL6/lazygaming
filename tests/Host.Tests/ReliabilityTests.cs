@@ -225,6 +225,8 @@ static class ReliabilityTests
     {
         static string Describe((int Status, string Message)? m) => m == null ? "relança" : m.Value.Status.ToString();
         Check(Describe(RequestErrors.Map(new InvalidOperationException("Escolha um jogo."), false, true)) == "409" && RequestErrors.Map(new InvalidOperationException("Escolha um jogo."), false, true)!.Value.Message == "Escolha um jogo.", "regra de negócio: 409 com a mensagem de sempre");
+        Check(Describe(RequestErrors.Map(new CloseRefusedException("x"), false, true)) == "409" && RequestErrors.Code(new CloseRefusedException("x")) == "close-refused"
+            && RequestErrors.Code(new InvalidOperationException("x")) == null, "só a recusa do jogo leva o código que permite forçar");
         Check(Describe(RequestErrors.Map(new ArgumentException("x"), false, true)) == "409", "argumento inválido continua 409");
         Check(Describe(RequestErrors.Map(new IOException("em uso"), false, true)) == "409" && RequestErrors.Map(new IOException("em uso"), false, true)!.Value.Message.Contains("arquivos"), "arquivo em uso fora do /api/hub também é 409 com texto");
         Check(Describe(RequestErrors.Map(new UnauthorizedAccessException(), true, true)) == "409", "hub: sem permissão continua 409");

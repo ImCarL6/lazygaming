@@ -192,7 +192,7 @@ public sealed class PcHub(GameLibrary library, GameService games, Func<Task> enr
             await Index(() => {
                 var path = Path.Combine(library.Directory, "library", "local-games.json");
                 var entries = LibraryJson.Read<List<LocalGameRegistration>>(path, () => []);
-                var item = entries.SingleOrDefault(e => (e.Id ?? GameLibrary.LocalId(e.WorkingDirectory)) == request.Id) ?? throw new InvalidOperationException("Cadastro local não encontrado.");
+                var item = entries.SingleOrDefault(e => LocalGameStore.Identity(e) is { Length: > 0 } id && id == request.Id) ?? throw new InvalidOperationException("Cadastro local não encontrado.");
                 var artRoot = Path.Combine(library.Directory, "library"); var images = item.Metadata.Artwork!;
                 var updated = item with { Executable = request.Executable, WorkingDirectory = Path.GetDirectoryName(request.Executable) ?? "", Id = null,
                     ContentPath = string.IsNullOrWhiteSpace(request.ContentPath) ? null : request.ContentPath,

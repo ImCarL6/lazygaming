@@ -10,7 +10,8 @@ foreach ($required in @('moonlight-wasm.js','moonlight-wasm.js.mem','moonlight-w
 }
 Push-Location $projectRoot
 try {
-    $publishArgs = @('publish', 'src/StreemuPlay.Host', '-c', 'Release', '--self-contained', $SelfContained.IsPresent.ToString().ToLowerInvariant(), '-o', $target, '-m:1', '-p:UseSharedCompilation=false')
+    $publishArgs = @('publish', 'src/StreemuPlay.Host', '-c', 'Release', '--self-contained', $SelfContained.IsPresent.ToString().ToLowerInvariant(), '-o', $target, '-m:1', '-p:UseSharedCompilation=false',
+        '-p:DebugType=none', '-p:DebugSymbols=false') # sem .pdb: o pacote publico nao leva caminhos desta maquina
     if ($SelfContained) { $publishArgs += @('-r', $RuntimeIdentifier) }
     dotnet @publishArgs
     if ($LASTEXITCODE -ne 0) { throw 'Falha ao publicar o PC.' }

@@ -37,6 +37,7 @@ try {
     foreach ($bad in @(
         @{ n = 'outro produto'; r = @{ product = 'Outro'; version = '1.2.3'; runtime = 'win-x64'; files = @() } },
         @{ n = 'versao com sufixo'; r = @{ product = 'StreemuPlay'; version = '1.2.3-beta'; runtime = 'win-x64'; files = @() } },
+        @{ n = 'versao com quebra de linha'; r = @{ product = 'StreemuPlay'; version = "1.2.3`n"; runtime = 'win-x64'; files = @() } },
         @{ n = 'versao curta'; r = @{ product = 'StreemuPlay'; version = '1.2'; runtime = 'win-x64'; files = @() } },
         @{ n = 'sem plataforma'; r = @{ product = 'StreemuPlay'; version = '1.2.3'; files = @() } },
         @{ n = 'sem release.json'; r = $null })) {
