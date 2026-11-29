@@ -668,14 +668,13 @@ app.MapPost("/api/hub/update", (HttpContext ctx) => {
     pcPreferences.Update(c => c with { AutoUpdate = enabled });
     return Results.Ok(UpdateSnapshot());
 });
-app.MapPost("/api/hub/update/check", async (HttpContext ctx) => {
-    var status = updater == null ? (UpdateStatus)UpdateSnapshot() : await updater.Check(true, ctx.RequestAborted);
-    return Results.Json(status);
+// A consulta e o download seguem com o token da vida do app: a Central desistir do pedido (30 s) não cancela nada.
+app.MapPost("/api/hub/update/check", async () => {
+    try { return Results.Json(updater == null ? UpdateSnapshot() : await updater.Check(true, app.Lifetime.ApplicationStopping)); }
+    catch (OperationCanceledException) { return Results.Json(UpdateSnapshot()); }
 });
-app.MapPost("/api/hub/update/apply", async (HttpContext ctx) => {
-    var status = updater == null ? (UpdateStatus)UpdateSnapshot() : await updater.Apply(true, ctx.RequestAborted);
-    return Results.Json(status);
-});
+// Responde na hora com o trabalho em andamento; a Central acompanha o progresso por /api/hub/update.
+app.MapPost("/api/hub/update/apply", () => Results.Json(updater == null ? UpdateSnapshot() : updater.StartApply(app.Lifetime.ApplicationStopping)));
 app.MapPost("/api/hub/update/ack", () => { updater?.AcknowledgeNotice(); return Results.Ok(UpdateSnapshot()); });
 TvInstaller.Status PreviewTv() => new("installed", [new("tv", "ok", "TV de teste (prévia)"), new("developer", "ok", "Modo desenvolvedor com o endereço deste PC"),
     new("tools", "ok", "Ferramentas Tizen e perfil de teste"), new("access", "ok", "Acesso de desenvolvimento confirmado"), new("app", "ok", Brand.Name + " " + tvInstaller.BundledVersion + " instalado na TV")],

@@ -441,7 +441,7 @@ function streemuRender(info) {
 let updateInfo = null;
 function updateRender(info) {
   updateInfo = info; if (!info) return;
-  const busy = ['checking', 'downloading', 'installing'].includes(info.state);
+  const busy = info.working || ['checking', 'downloading', 'installing'].includes(info.state);
   $('updateVersion').textContent = 'Versão instalada: ' + info.version;
   $('updateAuto').checked = !!info.enabled;
   const latest = info.latest;
@@ -454,7 +454,10 @@ function updateRender(info) {
   else if (info.state === 'failed') { status = latest ? 'Não foi possível atualizar para a versão ' + latest + '.' : 'Não foi possível procurar atualização.'; note = info.reason || ''; }
   else if (latest && info.portable) { status = 'Há uma versão nova: ' + latest + '.'; note = 'Esta é uma cópia portátil. Baixe a versão nova e substitua os arquivos manualmente.'; }
   else if (latest) { status = 'Há uma versão nova: ' + latest + '.'; note = info.enabled ? 'Ela será instalada sozinha quando o PC estiver livre.' : 'A atualização automática está desligada. Use Atualizar agora quando quiser.'; }
-  else { status = 'Você está na versão mais recente.'; note = info.reason || ''; }
+  // "Mais recente" só com consulta bem-sucedida (o PC diz em upToDate); sem consulta, sem release ou com erro, texto neutro.
+  else if (info.upToDate) { status = 'Você está na versão mais recente.'; note = info.reason || ''; }
+  else if (!info.lastChecked) { status = 'Ainda não procuramos uma versão nova.'; note = info.reason || 'Use Procurar agora para conferir.'; }
+  else { status = 'Não foi possível confirmar se há versão nova.'; note = info.reason || 'Use Procurar agora para tentar de novo.'; }
   $('updateStatus').textContent = status; $('updateNote').textContent = note;
   $('updateCheck').disabled = busy; $('updateApply').hidden = !info.canApply; $('updateApply').disabled = busy;
   // O aviso é entregue uma vez (o PC apaga depois do ack); a tela o mantém até a página ser recarregada.
@@ -465,7 +468,18 @@ function updateRender(info) {
 }
 let updateNoticeAcked = false, updateShownNotice = null;
 async function updateRefresh() { updateRender(await api('/api/hub/update')); }
-async function updateAct(path, body = {}) { updateRender(await api(path, body)); }
+async function updateAct(path, body = {}) {
+  try { updateRender(await api(path, body)); }
+  catch (error) { updateRefresh().catch(() => {}); throw error; }   // o pedido pode ter demorado; o PC segue trabalhando e o estado real vem do próximo refresh
+}
+// Acompanha consulta, download e instalação no PC (um pedido por vez, mesmo com outra operação da Central em andamento).
+let updatePolling = false;
+async function updatePoll() {
+  if (updatePolling || offline || view !== 'system' || document.visibilityState !== 'visible') return;
+  if (!(updateInfo?.working || ['checking', 'downloading', 'installing'].includes(updateInfo?.state))) return;
+  updatePolling = true;
+  try { await updateRefresh(); } catch (_) {} finally { updatePolling = false; }
+}
 async function streemuRefresh() { streemuRender(await api('/api/hub/streemu')); }
 async function streemuAct(path) { streemuRender(await api(path, {})); }
 async function system() {
@@ -608,5 +622,5 @@ setInterval(() => { if (!offline && !working && snapshot && !$('gameDialog').ope
 setInterval(() => { if (!offline && setupPending && !working && !finishing && document.visibilityState === 'visible') refreshSetup().catch(error => { if(!offline)$('setupError').textContent = error.message; }); },2000);
 setInterval(refreshController,750);
 // Enquanto espera a permissão no Streemu, acompanha o pedido (sem janela aberta ou fora da aba, não consulta).
-setInterval(() => { if (!offline && !working && view === 'system' && ['checking', 'downloading', 'installing'].includes(updateInfo?.state) && document.visibilityState === 'visible') updateRefresh().catch(() => {}); }, 1500);
+setInterval(updatePoll, 1500);
 setInterval(() => { if (!offline && !working && view === 'system' && streemuInfo?.estado === 'pareando' && document.visibilityState === 'visible') streemuRefresh().catch(() => {}); }, 1000);

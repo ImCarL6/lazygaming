@@ -24,7 +24,7 @@ public sealed class UpdateHttp
     // Segue até 4 redirecionamentos, todos para hosts permitidos. A resposta final vem com os cabeçalhos lidos; quem chama descarta.
     public async Task<HttpResponseMessage> Send(Uri url, string? etag, CancellationToken ct) {
         for (var hop = 0; hop < 5; hop++) {
-            if (!source.Allows(url)) throw new InvalidOperationException("Endereço não permitido.");
+            if (!source.Allows(url)) throw new InvalidDataException("Endereço não permitido.");
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.UserAgent.ParseAdd(UserAgent);
             request.Headers.Accept.ParseAdd("application/vnd.github+json, application/octet-stream, application/json");
@@ -32,12 +32,12 @@ public sealed class UpdateHttp
             var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308) {
                 var next = response.Headers.Location; response.Dispose();
-                if (next == null) throw new InvalidOperationException("Redirecionamento inválido.");
+                if (next == null) throw new InvalidDataException("Redirecionamento inválido.");
                 url = next.IsAbsoluteUri ? next : new Uri(url, next); continue;
             }
             return response;
         }
-        throw new InvalidOperationException("Redirecionamentos demais.");
+        throw new InvalidDataException("Redirecionamentos demais.");
     }
 
     public async Task<byte[]> Bytes(Uri url, long max, TimeSpan timeout, CancellationToken ct) {

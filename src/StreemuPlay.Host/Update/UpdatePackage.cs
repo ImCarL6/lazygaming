@@ -37,18 +37,25 @@ public static class UpdatePackage
             await using (var input = await response.Content.ReadAsStreamAsync(cts.Token))
             await using (var output = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 81920, FileOptions.WriteThrough)) {
                 var buffer = new byte[81920]; int n;
-                while ((n = await input.ReadAsync(buffer, cts.Token)) > 0) {
+                while ((n = await ReadNetwork(input, buffer, cts.Token)) > 0) {
                     total += n;
                     if (total > expected.Size) throw new InvalidDataException("O pacote é maior que o informado.");
                     hash.AppendData(buffer, 0, n); await output.WriteAsync(buffer.AsMemory(0, n), cts.Token);
                 }
                 await output.FlushAsync(cts.Token);
             }
+            // Queda de conexão estoura na leitura (ReadNetwork, rede). Resposta que terminou limpa com tamanho diferente do versao.json é conteúdo errado.
             if (total != expected.Size) throw new InvalidDataException("O pacote veio incompleto.");
             if (!string.Equals(Convert.ToHexStringLower(hash.GetHashAndReset()), expected.Sha256, StringComparison.Ordinal)) throw new InvalidDataException("O pacote não confere com o SHA-256 informado.");
             File.Move(part, zip, true);
             return zip;
         } finally { try { if (File.Exists(part)) File.Delete(part); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+
+    // Queda no meio da leitura vira falha de rede; erro de escrita no disco (IOException do FileStream) continua sendo de disco.
+    static async Task<int> ReadNetwork(Stream input, byte[] buffer, CancellationToken ct) {
+        try { return await input.ReadAsync(buffer, ct); }
+        catch (IOException e) { throw new HttpRequestException("A conexão caiu durante o download.", e); }
     }
 
     // Nome de entrada aceito: relativo, sem "..", sem unidade/ADS, sem barra inicial, sem nomes que o Windows reinterpreta.
@@ -101,12 +108,15 @@ public static class UpdatePackage
             var limited = new MemoryStream(); var cap = new byte[81920]; int got;
             while ((got = stream.Read(cap, 0, cap.Length)) > 0) { limited.Write(cap, 0, got); if (limited.Length > MaxReleaseJsonBytes) throw new InvalidDataException("release.json grande demais."); }
             limited.Position = 0;
-            using var doc = JsonDocument.Parse(limited); var root = doc.RootElement;
-            string Str(string n) => root.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : throw new InvalidDataException("release.json incompleto.");
-            product = Str("product"); version = Str("version"); rid = Str("runtime");
-            if (!root.TryGetProperty("files", out var array) || array.ValueKind != JsonValueKind.Array) throw new InvalidDataException("release.json sem lista de arquivos.");
-            foreach (var f in array.EnumerateArray())
-                listed.Add(new(f.GetProperty("path").GetString() ?? "", (f.GetProperty("sha256").GetString() ?? "").ToLowerInvariant()));
+            try {
+                using var doc = JsonDocument.Parse(limited); var root = doc.RootElement;
+                string Str(string n) => root.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : throw new InvalidDataException("release.json incompleto.");
+                product = Str("product"); version = Str("version"); rid = Str("runtime");
+                if (!root.TryGetProperty("files", out var array) || array.ValueKind != JsonValueKind.Array) throw new InvalidDataException("release.json sem lista de arquivos.");
+                foreach (var f in array.EnumerateArray())
+                    listed.Add(new(f.GetProperty("path").GetString() ?? "", (f.GetProperty("sha256").GetString() ?? "").ToLowerInvariant()));
+            }
+            catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException) { throw new InvalidDataException("release.json inválido.", e); }
         }
         if (product != "StreemuPlay" || version != offer.Text || rid != runtime) throw new InvalidDataException("release.json de outro produto, versão ou plataforma.");
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

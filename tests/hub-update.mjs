@@ -51,12 +51,20 @@ await flush();
 assert.equal($('connection').textContent,'Pronto','script completo iniciou: ' + $('notice').textContent);
 
 // Seção Atualizações da Central: interruptor, versão, estados e botões.
-const base = {enabled:true,version:'0.28.5',state:'idle',latest:null,reason:null,blockers:[],portable:false,lastChecked:null,notice:null,canApply:false};
+const base = {enabled:true,version:'0.28.5',state:'idle',latest:null,reason:null,blockers:[],portable:false,lastChecked:null,notice:null,canApply:false,working:false,upToDate:false};
 function estado(info) { ctx.updateRender({...base,...info}); return { versao: $('updateVersion').textContent, status: $('updateStatus').textContent, nota: $('updateNote').textContent,
   aviso: $('updateNotice').hidden ? null : $('updateNotice').textContent, ligado: $('updateAuto').checked, procurar: !$('updateCheck').disabled, atualizar: !$('updateApply').hidden && !$('updateApply').disabled }; }
 
+// Texto honesto: "mais recente" só com consulta bem-sucedida (upToDate); antes da primeira consulta, sem release ou com erro, texto neutro.
 let e = estado({});
-assert.equal(e.versao,'Versão instalada: 0.28.5'); assert.match(e.status,/mais recente/); assert.equal(e.ligado,true); assert.equal(e.procurar,true); assert.equal(e.atualizar,false);
+assert.equal(e.versao,'Versão instalada: 0.28.5'); assert.doesNotMatch(e.status,/mais recente/,'antes da primeira consulta não afirma'); assert.match(e.status,/Ainda não procuramos/); assert.match(e.nota,/Procurar agora/);
+assert.equal(e.ligado,true); assert.equal(e.procurar,true); assert.equal(e.atualizar,false);
+e = estado({lastChecked:'2030-01-01T12:00:00Z'});
+assert.doesNotMatch(e.status,/mais recente/,'consulta sem confirmação (sem release ou erro) não afirma'); assert.match(e.status,/Não foi possível confirmar/);
+e = estado({lastChecked:'2030-01-01T12:00:00Z',reason:'Sem conexão com o servidor de atualizações.'}); assert.match(e.nota,/Sem conexão/,'o motivo aparece');
+e = estado({lastChecked:'2030-01-01T12:00:00Z',upToDate:true}); assert.match(e.status,/mais recente/,'consulta bem-sucedida sem versão nova afirma'); assert.equal(e.nota,'');
+e = estado({state:'ready',latest:'0.29.0',canApply:false,working:true});
+assert.equal(e.procurar,false,'trabalho em andamento desliga Procurar'); assert.equal(e.atualizar,false,'e Atualizar');
 e = estado({enabled:false});
 assert.equal(e.ligado,false,'interruptor reflete o desligado');
 e = estado({state:'available',latest:'0.29.0',canApply:true});
@@ -75,6 +83,38 @@ e = estado({state:'failed',reason:'Sem conexão com o servidor de atualizações
 assert.match(e.status,/procurar/); assert.match(e.nota,/Sem conexão/);
 e = estado({state:'available',latest:'0.29.0',portable:true,canApply:false});
 assert.match(e.nota,/portátil/); assert.equal(e.atualizar,false,'cópia portátil só recebe aviso');
+
+// Atualizar agora responde na hora (o download segue no PC): a Central acompanha o progresso mesmo com outra operação em andamento
+// e continua ao reabrir a aba.
+vm.runInContext("view = 'system'", ctx);
+requests.length = 0; let progress = {...base,state:'downloading',latest:'0.29.0',working:true,canApply:false};
+reply = async (path) => path === '/api/hub/update/apply' ? response({...progress}) : response({...progress});
+await $('updateApply').onclick(); await flush();
+assert.equal(requests.at(-1).path,'/api/hub/update/apply'); assert.match($('updateStatus').textContent,/Baixando/,'resposta imediata mostra o download'); assert.equal($('updateCheck').disabled,true);
+requests.length = 0; vm.runInContext('working = true', ctx);
+await ctx.updatePoll(); assert.deepEqual(requests.map(r => r.path),['/api/hub/update'],'acompanha mesmo com outra operação da Central em andamento (working)');
+vm.runInContext('working = false', ctx);
+progress = {...base,state:'ready',latest:'0.29.0',working:true};
+await ctx.updatePoll(); assert.match($('updateStatus').textContent,/pronta para instalar/); requests.length = 0;
+await ctx.updatePoll(); assert.equal(requests.length,1,'working sem fase transitória também continua acompanhando');
+progress = {...base,state:'installing',latest:'0.29.0',working:false};
+await ctx.updatePoll(); requests.length = 0; await ctx.updatePoll(); assert.equal(requests.length,1,'installing continua acompanhando');
+progress = {...base,state:'idle',latest:'0.29.0',upToDate:false};
+await ctx.updatePoll(); requests.length = 0; await ctx.updatePoll(); assert.equal(requests.length,0,'parado, não consulta o PC à toa');
+// Sem sobreposição: um pedido de acompanhamento por vez.
+progress = {...base,state:'downloading',latest:'0.29.0',working:true}; await ctx.updateRefresh(); requests.length = 0;
+let finish; reply = () => new Promise(resolve => finish = () => resolve(response({...progress})));
+const first = ctx.updatePoll(); const second = ctx.updatePoll(); await flush();
+assert.equal(requests.length,1,'acompanhamento não se sobrepõe'); finish(); await first; await second;
+// Reabrir a aba lê o estado de novo e retoma o acompanhamento.
+reply = async () => response({...progress}); await ctx.updateRefresh(); requests.length = 0; await ctx.updatePoll();
+assert.equal(requests.length,1,'depois de reabrir a aba o acompanhamento continua');
+vm.runInContext("view = 'library'", ctx); requests.length = 0; await ctx.updatePoll(); assert.equal(requests.length,0,'fora da aba Sistema não consulta');
+vm.runInContext("view = 'system'", ctx);
+// Pedido que falha (ex.: a Central desistiu): o estado real vem de uma nova leitura.
+requests.length = 0; reply = async (path) => path === '/api/hub/update/apply' ? response({error:'demorou'},500) : response({...progress});
+await $('updateApply').onclick(); await flush();
+assert.deepEqual(requests.map(r => r.path),['/api/hub/update/apply','/api/hub/update'],'após falha relê o estado do PC'); assert.match($('updateStatus').textContent,/Baixando/);
 
 // Aviso único: aparece, é confirmado ao PC uma vez e continua na tela até recarregar.
 requests.length = 0; reply = async () => response({...base});

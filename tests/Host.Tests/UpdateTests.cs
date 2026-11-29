@@ -98,7 +98,8 @@ static class UpdateTests
         public bool Auto = true, Game, Session, DisplayVerification, Live, Launcher, Tv, Pairing, TvInstalling, Capturing;
         public DateTime Now = new(2030, 1, 1, 12, 0, 0, DateTimeKind.Utc);
         public string Data = "";
-        public Action? BeforeAction;
+        public Action? BeforeAction, OnShutdown;
+        public Func<Action, Task>? ExclusiveOverride;
         public static Rig Create(string data, TestPackage? package, string current = "0.28.5", bool portable = false, Func<bool>? auto = null, TimeSpan? manualCooldown = null) {
             var rig = new Rig { Data = data };
             if (package != null) rig.Server.Serve(package);
@@ -107,8 +108,8 @@ static class UpdateTests
                 DataDirectory = data, Current = Version.Parse(current), Source = rig.Server.Source(), AutoEnabled = auto ?? (() => rig.Auto),
                 InstallDirectory = install, RunningDirectory = portable ? Path.Combine(data, "Portatil") : install,
                 Clock = () => rig.Now, Jitter = () => 0, MaxJitter = TimeSpan.FromMinutes(10), ManualCooldown = manualCooldown ?? TimeSpan.Zero,
-                Exclusive = action => { rig.BeforeAction?.Invoke(); action(); return Task.CompletedTask; },
-                Shutdown = () => rig.Shutdowns++, Starter = new Recorder(rig.Started), Pid = 4242,
+                Exclusive = action => { rig.BeforeAction?.Invoke(); if (rig.ExclusiveOverride != null) return rig.ExclusiveOverride(action); action(); return Task.CompletedTask; },
+                Shutdown = () => { rig.Shutdowns++; rig.OnShutdown?.Invoke(); }, Starter = new Recorder(rig.Started), Pid = 4242,
                 Signals = new UpdateIdleSignals { GameRunning = () => rig.Game, SessionActive = () => rig.Session, DisplayVerification = () => rig.DisplayVerification,
                     LiveOn = () => rig.Live, LauncherOpen = () => rig.Launcher, TvClientActive = () => rig.Tv, Pairing = () => rig.Pairing,
                     TvInstalling = () => rig.TvInstalling, Capturing = () => rig.Capturing }
@@ -138,6 +139,12 @@ static class UpdateTests
             await Gates(root);
             await Policy(root);
             await Results(root);
+            await Background(root);
+            await Shutdowns(root);
+            await Faults(root);
+            await Cancellation(root);
+            await Truth(root);
+            await Files(root);
         } finally { try { Directory.Delete(root, true); } catch (IOException) { } }
         Console.WriteLine("PASS: atualização automática (busca, conferência, ociosidade, falhas, desligado e cópia portátil).");
     }
@@ -429,5 +436,314 @@ static class UpdateTests
         UpdateService.WriteHealth(data, "0.29.0", 77);
         using var health = JsonDocument.Parse(File.ReadAllText(UpdateService.HealthPath(data)));
         Check(health.RootElement.GetProperty("version").GetString() == "0.29.0" && health.RootElement.GetProperty("pid").GetInt32() == 77, "arquivo de saúde gravado pelo host");
+    }
+
+    // --- Atualização em segundo plano, encerramento, falhas que contam ou não, cancelamento, verdade do estado e arquivos ---
+    static async Task Within(Task task) {
+        if (await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(30))) != task) throw new Exception("tempo esgotado esperando o trabalho em segundo plano");
+        await task;
+    }
+    static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    // Segura a resposta dos caminhos escolhidos até o teste liberar (sem sleeps: tudo por sinal).
+    static void Hold(Rig rig, Func<string, bool> match, TaskCompletionSource entered, TaskCompletionSource release) {
+        var normal = rig.Server.Handler;
+        rig.Server.Handler = (path, headers) => { if (match(path)) { entered.TrySetResult(); release.Task.Wait(TimeSpan.FromSeconds(30)); } return normal(path, headers); };
+    }
+    static int StateFailures(string data) {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(data, "updates", "state.json")));
+        return doc.RootElement.GetProperty("Failures").EnumerateObject().Sum(p => p.Value.GetInt32());
+    }
+    static void WriteResult(string data, string status, DateTime at, string to = "0.29.0", string? reason = "motivo de teste") =>
+        File.WriteAllText(UpdateService.ResultPath(data), JsonSerializer.Serialize(new { status, from = "0.28.5", to, reason, atUtc = at, counted = false }));
+
+    static async Task Background(string root) {
+        var package = BuildPackage(root, "0.29.0");
+        // Dois cliques e o laço com o download parado: um download, um instalador, resposta imediata mostrando o trabalho.
+        using (var rig = Rig.Create(Path.Combine(root, "bg-um"), package)) {
+            await rig.Service.Check(true);
+            var entered = Signal(); var release = Signal(); Hold(rig, p => p.EndsWith(".zip"), entered, release);
+            var first = rig.Service.StartApply(CancellationToken.None);
+            Check(first.State == "downloading" && first.Working && !first.CanApply, "StartApply responde na hora com o download em andamento: " + first.State);
+            await Within(entered.Task);
+            var second = rig.Service.StartApply(CancellationToken.None);
+            Check(second.State == "downloading" && second.Working, "segundo clique mostra o estado real: " + second.State);
+            await rig.Service.Tick(CancellationToken.None);
+            var manual = await rig.Service.Apply(true); var check = await rig.Service.Check(true);
+            Check(manual.State == "downloading" && check.State == "downloading", "Apply e Check com tudo ocupado mostram o estado real");
+            Check(rig.Server.ZipRequests == 1, "clique duplo e laço não geram segundo download");
+            release.SetResult(); await Within(rig.Service.Idle);
+            var s = rig.Service.Status();
+            Check(rig.Server.ZipRequests == 1 && rig.Started.Count == 1 && rig.Shutdowns == 1 && s.State == "installing" && !s.CanApply, "um download, um instalador: " + s.State + " " + s.Reason);
+        }
+        // O token da vida do app cancela o download sem contar falha, e libera para um novo pedido.
+        using (var rig = Rig.Create(Path.Combine(root, "bg-cancela"), package)) {
+            await rig.Service.Check(true);
+            var entered = Signal(); var release = Signal(); Hold(rig, p => p.EndsWith(".zip"), entered, release);
+            using var life = new CancellationTokenSource();
+            rig.Service.StartApply(life.Token); await Within(entered.Task);
+            life.Cancel(); release.SetResult(); await Within(rig.Service.Idle);
+            var s = rig.Service.Status();
+            Check(s.State == "available" && !s.Working && rig.Service.FailuresOf("0.29.0") == 0 && rig.Started.Count == 0, "encerramento do app cancela sem falha: " + s.State);
+            rig.Service.StartApply(CancellationToken.None); await Within(rig.Service.Idle);
+            Check(rig.Started.Count == 1 && rig.Server.ZipRequests == 2, "depois do cancelamento, novo pedido baixa e instala");
+        }
+        // Exceção inesperada em segundo plano: failed com mensagem, nada preso, e o pedido seguinte funciona.
+        using (var rig = Rig.Create(Path.Combine(root, "bg-erro"), package)) {
+            await rig.Service.Check(true);
+            rig.ExclusiveOverride = _ => throw new NotSupportedException("falha de teste");
+            rig.Service.StartApply(CancellationToken.None); await Within(rig.Service.Idle);
+            var s = rig.Service.Status();
+            Check(s.State == "failed" && !string.IsNullOrEmpty(s.Reason) && !s.Working && rig.Started.Count == 0 && rig.Shutdowns == 0, "exceção inesperada vira failed: " + s.State);
+            rig.ExclusiveOverride = null; rig.Service.StartApply(CancellationToken.None); await Within(rig.Service.Idle);
+            Check(rig.Service.Status().State == "installing" && rig.Started.Count == 1, "depois da falha o trabalho foi liberado");
+        }
+        // Reiniciou: sem oferta em memória, "Atualizar agora" consulta antes e segue no mesmo trabalho.
+        var data = Path.Combine(root, "bg-reinicio");
+        using (var rig = Rig.Create(data, package)) await rig.Service.Check(true);
+        using (var rig = Rig.Create(data, package)) {
+            var s = rig.Service.Status();
+            Check(s.Latest == "0.29.0" && s.State == "available" && s.CanApply, "depois de reiniciar a versão conhecida pode ser instalada: " + s.State);
+            s = rig.Service.StartApply(CancellationToken.None);
+            Check(s.State == "checking" && s.Working, "mostra que está consultando: " + s.State);
+            await Within(rig.Service.Idle);
+            Check(rig.Service.Status().State == "installing" && rig.Started.Count == 1 && rig.Server.ZipRequests == 1, "consultou, baixou e entregou ao instalador no mesmo trabalho");
+        }
+        // Consulta que falha mostra o motivo.
+        using (var rig = Rig.Create(data, package)) {
+            rig.Server.Handler = (_, _) => (500, [], null);
+            rig.Service.StartApply(CancellationToken.None); await Within(rig.Service.Idle);
+            var s = rig.Service.Status();
+            Check(s.State == "failed" && s.Reason!.Contains("500") && rig.Started.Count == 0, "consulta que falha mostra o motivo: " + s.Reason);
+        }
+        // Cópia portátil: responde na hora, sem trabalho.
+        using (var rig = Rig.Create(Path.Combine(root, "bg-portatil"), package, portable: true)) {
+            await rig.Service.Check(true);
+            var s = rig.Service.StartApply(CancellationToken.None);
+            Check(!s.Working && s.Reason!.Contains("portátil") && rig.Server.ZipRequests == 0, "portátil não baixa");
+            Check(rig.Service.Idle.IsCompleted, "portátil não inicia trabalho");
+        }
+        // O instalador desistiu sem trocar nada e o host seguiu aberto: sai de "installing", espera e só tenta de novo depois.
+        using (var rig = Rig.Create(Path.Combine(root, "u4"), package)) {
+            await rig.Service.Check(true); await rig.Service.Apply(true);
+            Check(rig.Service.Status().State == "installing" && rig.Started.Count == 1, "instalador entregue");
+            WriteResult(rig.Data, "aborted", rig.Now.AddMinutes(-1));
+            Check(rig.Service.Status().State == "installing", "resultado antigo (de antes deste envio) é ignorado");
+            WriteResult(rig.Data, "failed", rig.Now.AddSeconds(5));
+            Check(rig.Service.Status().State == "installing", "só 'aborted' libera (nos outros o instalador mexeu na pasta ou reabriu o app)");
+            WriteResult(rig.Data, "aborted", rig.Now.AddSeconds(5), reason: "O programa não fechou a tempo; nada foi alterado.");
+            var s = rig.Service.Status();
+            Check(s.State == "failed" && s.Reason!.Contains("nada foi alterado") && !File.Exists(UpdateService.ResultPath(rig.Data)), "aborted deste envio libera com o motivo: " + s.State);
+            await rig.Service.Tick(CancellationToken.None);
+            Check(rig.Started.Count == 1, "automático não repete na hora");
+            rig.Now = rig.Now.AddMinutes(31); await rig.Service.Tick(CancellationToken.None);
+            Check(rig.Started.Count == 2 && rig.Service.Status().State == "installing" && rig.Service.FailuresOf("0.29.0") == 0, "depois da espera tenta de novo, sem contar falha");
+        }
+    }
+
+    static async Task Shutdowns(string root) {
+        var package = BuildPackage(root, "0.29.0");
+        // Shutdown chama Dispose na mesma pilha, com o trabalho em curso: termina sem exceção e fica installing.
+        foreach (var background in new[] { false, true }) {
+            using var rig = Rig.Create(Path.Combine(root, "sd-" + background), package);
+            rig.OnShutdown = () => rig.Service.Dispose();
+            await rig.Service.Check(true);
+            if (background) { rig.Service.StartApply(CancellationToken.None); await Within(rig.Service.Idle); } else await rig.Service.Apply(true);
+            var s = rig.Service.Status();
+            Check(s.State == "installing" && rig.Started.Count == 1 && rig.Shutdowns == 1, "Shutdown = Dispose termina e fica installing: " + s.State + " " + s.Reason);
+            rig.Service.Dispose();
+            var before = rig.Server.Requests;
+            await rig.Service.Check(true); await rig.Service.Apply(true); await rig.Service.Tick(CancellationToken.None); rig.Service.StartApply(CancellationToken.None);
+            Check(rig.Server.Requests == before && rig.Started.Count == 1 && rig.Service.Status().State == "installing", "depois de descartado e instalando, nada novo começa");
+            rig.Service.Start(TimeSpan.Zero);
+        }
+        using (var rig = Rig.Create(Path.Combine(root, "sd-laco"), package)) {
+            rig.Service.Start(TimeSpan.FromHours(1)); rig.Service.Start(TimeSpan.FromHours(1));
+            rig.Service.Dispose(); rig.Service.Dispose();
+        }
+        // Erro DEPOIS de o instalador iniciar (Exclusive, Shutdown ou tipo inesperado) nunca muda "installing" nem inicia outro.
+        var late = new (string, Exception)[] { ("jogo", new InvalidOperationException("Encerre o jogo antes de atualizar a biblioteca.")), ("io", new IOException("falha de teste")), ("tipo", new NotSupportedException("falha de teste")) };
+        foreach (var (name, error) in late) {
+            using var rig = Rig.Create(Path.Combine(root, "depois-" + name), package);
+            rig.ExclusiveOverride = async action => { action(); await Task.Yield(); throw error; };
+            await rig.Service.Check(true); var s = await rig.Service.Apply(true);
+            Check(s.State == "installing" && s.Reason == null && rig.Started.Count == 1 && rig.Shutdowns == 1, "erro depois da ação (" + name + ") não desfaz installing: " + s.State + " " + s.Reason);
+            var before = rig.Server.Requests;
+            await rig.Service.Check(true); await rig.Service.Apply(true); await rig.Service.Tick(CancellationToken.None); rig.Service.StartApply(CancellationToken.None);
+            Check(rig.Started.Count == 1 && rig.Server.Requests == before && rig.Service.Status().State == "installing", "installing não inicia nada nem troca a fase (" + name + ")");
+        }
+        using (var rig = Rig.Create(Path.Combine(root, "depois-shutdown"), package)) {
+            rig.OnShutdown = () => throw new InvalidOperationException("parar falhou");
+            await rig.Service.Check(true); var s = await rig.Service.Apply(true);
+            Check(s.State == "installing" && rig.Started.Count == 1, "Shutdown que lança não desfaz installing: " + s.State);
+        }
+        // Antes da ação o erro de "jogo" continua sendo trava: o instalador não foi iniciado.
+        using (var rig = Rig.Create(Path.Combine(root, "antes-jogo"), package)) {
+            rig.ExclusiveOverride = _ => throw new InvalidOperationException("Encerre o jogo antes de atualizar a biblioteca.");
+            await rig.Service.Check(true); var s = await rig.Service.Apply(true);
+            Check(s.State == "ready" && s.Blockers.Length == 1 && rig.Started.Count == 0, "erro de jogo antes da ação vira trava: " + s.State);
+        }
+    }
+
+    sealed class CountingExploder : IUpdateProcessStarter { public int Calls; public void Start(System.Diagnostics.ProcessStartInfo info) { Calls++; throw new System.ComponentModel.Win32Exception("falha de teste"); } }
+
+    static async Task Faults(string root) {
+        var package = BuildPackage(root, "0.29.0");
+        // Erro de rede repetido: não conta em Failures (nem no state.json), mas a espera cresce; manual ignora a espera.
+        using (var rig = Rig.Create(Path.Combine(root, "rede"), package)) {
+            var normal = rig.Server.Handler;
+            rig.Server.Handler = (path, h) => path.EndsWith(".zip") ? (500, [], null) : normal(path, h);
+            await rig.Service.Tick(CancellationToken.None);
+            var s = rig.Service.Status();
+            Check(s.State == "failed" && s.Reason!.Contains("conexão") && rig.Service.FailuresOf("0.29.0") == 0 && StateFailures(rig.Data) == 0 && rig.Server.ZipRequests == 1, "erro de rede não conta: " + s.Reason);
+            await rig.Service.Tick(CancellationToken.None); Check(rig.Server.ZipRequests == 1, "respeita a espera");
+            rig.Now = rig.Now.AddMinutes(31); await rig.Service.Tick(CancellationToken.None); Check(rig.Server.ZipRequests == 2, "depois da espera tenta de novo");
+            rig.Now = rig.Now.AddMinutes(31); await rig.Service.Tick(CancellationToken.None); Check(rig.Server.ZipRequests == 2, "a espera cresceu");
+            rig.Now = rig.Now.AddMinutes(30); await rig.Service.Tick(CancellationToken.None); Check(rig.Server.ZipRequests == 3 && rig.Service.FailuresOf("0.29.0") == 0, "terceira tentativa, ainda sem contar");
+            await rig.Service.Apply(true); Check(rig.Server.ZipRequests == 4, "manual ignora a espera");
+            rig.Server.Handler = normal; rig.Now = rig.Now.AddHours(5); await rig.Service.Tick(CancellationToken.None);
+            Check(rig.Started.Count == 1 && rig.Service.Status().State == "installing", "voltou a rede: instala sozinho: " + rig.Service.Status().State);
+        }
+        // Queda no meio do download (conexão cortada com o tamanho prometido): rede, não integridade.
+        using (var rig = Rig.Create(Path.Combine(root, "queda"), package)) {
+            var drop = new TcpListener(IPAddress.Loopback, 0); drop.Start(); var port = ((IPEndPoint)drop.LocalEndpoint).Port;
+            try {
+                _ = Task.Run(async () => {
+                    try {
+                        while (true) {
+                            using var client = await drop.AcceptTcpClientAsync(); var stream = client.GetStream();
+                            await stream.ReadAsync(new byte[4096]);
+                            await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {package.Zip.Length}\r\nConnection: close\r\n\r\n"));
+                            await stream.WriteAsync(package.Zip.AsMemory(0, package.Zip.Length / 2));
+                        }
+                    } catch { }
+                });
+                var normal = rig.Server.Handler;
+                rig.Server.Handler = (path, h) => path.EndsWith(".zip") ? (302, [], new() { ["Location"] = $"http://127.0.0.1:{port}/dl/" + package.ZipName }) : normal(path, h);
+                await rig.Service.Check(true); var s = await rig.Service.Apply(true);
+                Check(s.State == "failed" && s.Reason!.Contains("conexão") && rig.Service.FailuresOf("0.29.0") == 0, "queda de conexão é rede e não conta: " + s.State + " " + s.Reason);
+            } finally { drop.Stop(); }
+        }
+        // Disco ou permissão: mensagem própria, não conta.
+        using (var rig = Rig.Create(Path.Combine(root, "disco"), package)) {
+            File.WriteAllText(Path.Combine(rig.Data, "updates", "0.29.0"), "ocupa o lugar da pasta");
+            await rig.Service.Check(true); var s = await rig.Service.Apply(true);
+            Check(s.State == "failed" && s.Reason!.Contains("disco") && rig.Service.FailuresOf("0.29.0") == 0, "disco tem mensagem própria e não conta: " + s.Reason);
+        }
+        // Hash errado conta.
+        using (var rig = Rig.Create(Path.Combine(root, "hash"), BuildPackage(root, "0.29.0", manifestSha: new string('d', 64)))) {
+            await rig.Service.Tick(CancellationToken.None);
+            Check(rig.Service.FailuresOf("0.29.0") == 1 && StateFailures(rig.Data) == 1, "hash errado conta");
+        }
+        // Falha ao iniciar o instalador no automático: espera, sem contar e sem repetir a cada minuto.
+        using (var rig = Rig.Create(Path.Combine(root, "starter"), package)) {
+            rig.Service.Dispose(); var exploder = new CountingExploder();
+            rig.Service = new UpdateService(new UpdateOptions { DataDirectory = rig.Data, Current = new Version(0, 28, 5), AutoEnabled = () => true, Signals = new UpdateIdleSignals(), Source = rig.Server.Source(),
+                InstallDirectory = rig.Data, RunningDirectory = rig.Data, Starter = exploder, Clock = () => rig.Now, Jitter = () => 0, MaxJitter = TimeSpan.FromMinutes(10), ManualCooldown = TimeSpan.Zero });
+            await rig.Service.Tick(CancellationToken.None); await rig.Service.Tick(CancellationToken.None);
+            Check(exploder.Calls == 1 && rig.Service.Status().State == "failed" && rig.Service.FailuresOf("0.29.0") == 0, "falha ao iniciar espera em vez de repetir: " + exploder.Calls);
+            rig.Now = rig.Now.AddMinutes(31); await rig.Service.Tick(CancellationToken.None);
+            Check(exploder.Calls == 2, "depois da espera tenta de novo");
+        }
+        // Reverify que acusa mudança no pacote conta (integridade) e também espera no automático.
+        using (var rig = Rig.Create(Path.Combine(root, "reverify"), package)) {
+            var calls = 0;
+            rig.BeforeAction = () => { if (calls++ == 0) File.AppendAllBytes(Path.Combine(rig.Data, "updates", "0.29.0", package.ZipName), [1, 2, 3]); };
+            await rig.Service.Tick(CancellationToken.None); await rig.Service.Tick(CancellationToken.None);
+            Check(calls == 1 && rig.Started.Count == 0 && rig.Service.FailuresOf("0.29.0") == 1, "Reverify falhando conta uma vez e espera: " + calls);
+            rig.Now = rig.Now.AddMinutes(31); await rig.Service.Tick(CancellationToken.None);
+            Check(rig.Started.Count == 1 && rig.Server.ZipRequests == 2, "depois da espera baixa de novo e instala");
+        }
+    }
+
+    static async Task Cancellation(string root) {
+        var package = BuildPackage(root, "0.29.0");
+        // Cancelar a consulta manual sai de "checking".
+        using (var rig = Rig.Create(Path.Combine(root, "cancela-consulta"), package)) {
+            var entered = Signal(); var release = Signal(); Hold(rig, p => p == "/latest", entered, release);
+            using var cts = new CancellationTokenSource();
+            var pending = rig.Service.Check(true, cts.Token); await Within(entered.Task);
+            var s = rig.Service.Status(); Check(s.State == "checking" && s.Working, "consultando");
+            cts.Cancel(); release.SetResult();
+            try { await Within(pending); Check(false, "consulta cancelada devia lançar"); } catch (OperationCanceledException) { }
+            s = rig.Service.Status(); Check(s.State == "idle" && !s.Working && s.Reason == null, "cancelar sai de checking: " + s.State);
+            Check((await rig.Service.Check(true)).Latest == "0.29.0", "nada ficou preso: consulta seguinte funciona");
+        }
+        // Um estado "pronto, esperando" útil não se perde por causa de uma consulta cancelada.
+        using (var rig = Rig.Create(Path.Combine(root, "cancela-pronto"), package)) {
+            await rig.Service.Check(true); rig.Game = true; var ready = await rig.Service.Apply(true);
+            Check(ready.State == "ready" && ready.Blockers.Length == 1, "pronto e esperando o jogo");
+            var entered = Signal(); var release = Signal(); Hold(rig, p => p == "/latest", entered, release);
+            using var cts = new CancellationTokenSource();
+            var pending = rig.Service.Check(true, cts.Token); await Within(entered.Task);
+            cts.Cancel(); release.SetResult();
+            try { await Within(pending); } catch (OperationCanceledException) { }
+            var s = rig.Service.Status(); Check(s.State == "ready" && s.Blockers.Length == 1 && !s.Working, "cancelar devolve o estado de antes: " + s.State);
+        }
+    }
+
+    static async Task Truth(string root) {
+        var package = BuildPackage(root, "0.29.0");
+        // "Versão mais recente" só com consulta bem-sucedida: antes da consulta, com 404 ou com erro não há prova.
+        using (var rig = Rig.Create(Path.Combine(root, "verdade-igual"), package, "0.29.0")) {
+            Check(!rig.Service.Status().UpToDate, "antes de consultar não afirma");
+            var s = await rig.Service.Check(true); Check(s.UpToDate && s.Latest == null, "consulta bem-sucedida sem versão nova afirma");
+            rig.Server.Handler = (_, _) => (500, [], null);
+            rig.Now = rig.Now.AddHours(7); s = await rig.Service.Check(true);
+            Check(!s.UpToDate && s.State == "failed", "depois de um erro deixa de afirmar");
+        }
+        using (var rig = Rig.Create(Path.Combine(root, "verdade-404"), null)) {
+            var s = await rig.Service.Check(true); Check(!s.UpToDate && s.LastChecked != null, "404 não prova versão mais recente");
+        }
+        // NoRelease limpa versão conhecida, oferta e pacote.
+        using (var rig = Rig.Create(Path.Combine(root, "sem-release"), package)) {
+            await rig.Service.Check(true); rig.Game = true; await rig.Service.Apply(true);
+            Check(rig.Service.Status().State == "ready", "pacote guardado");
+            rig.Server.Handler = (_, _) => (404, [], null); rig.Game = false;
+            var s = await rig.Service.Check(true);
+            Check(s.Latest == null && s.State == "idle" && !s.CanApply && !s.UpToDate, "NoRelease limpa a versão conhecida: " + s.State + " " + s.Latest);
+            using (var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(rig.Data, "updates", "state.json"))))
+                Check(doc.RootElement.GetProperty("LatestVersion").ValueKind == JsonValueKind.Null, "state.json também limpou LatestVersion");
+            s = await rig.Service.Apply(true);
+            Check(rig.Started.Count == 0 && s.Reason == "Nenhuma atualização para instalar.", "sem oferta nem pacote guardado não instala: " + s.Reason);
+        }
+        // Automático ocupado não baixa; manual ocupado baixa.
+        using (var rig = Rig.Create(Path.Combine(root, "auto-ocupado"), package)) {
+            rig.Game = true;
+            await rig.Service.Tick(CancellationToken.None);
+            var s = rig.Service.Status();
+            Check(rig.Server.ZipRequests == 0 && s.State == "available", "automático ocupado não baixa: " + s.State);
+            await rig.Service.Apply(true); Check(rig.Server.ZipRequests == 1 && rig.Service.Status().State == "ready", "manual ocupado baixa");
+            await rig.Service.Tick(CancellationToken.None); Check(rig.Started.Count == 0 && rig.Server.ZipRequests == 1, "automático segue esperando");
+            rig.Game = false; await rig.Service.Tick(CancellationToken.None); Check(rig.Started.Count == 1, "livre, o automático instala o que já foi baixado");
+        }
+    }
+
+    static async Task Files(string root) {
+        var package = BuildPackage(root, "0.29.0");
+        // state.json com null e valores absurdos não derruba nem trava.
+        var data = Path.Combine(root, "estado-nulo"); Directory.CreateDirectory(Path.Combine(data, "updates"));
+        File.WriteAllText(Path.Combine(data, "updates", "state.json"), "{\"Failures\":null,\"ErrorStreak\":-7,\"NextCheckUtc\":\"2099-01-01T00:00:00Z\",\"Etag\":null}");
+        using (var rig = Rig.Create(data, package)) {
+            Check(rig.Service.FailuresOf("0.29.0") == 0, "Failures null vira vazio");
+            await rig.Service.Check(false); Check(rig.Server.Requests == 2, "consulta de novo mesmo com NextCheckUtc absurdo");
+            await rig.Service.Apply(false); Check(rig.Started.Count == 1, "e atualiza");
+        }
+        data = Path.Combine(root, "estado-negativo"); Directory.CreateDirectory(Path.Combine(data, "updates"));
+        File.WriteAllText(Path.Combine(data, "updates", "state.json"), "{\"Failures\":{\"0.29.0\":-3}}");
+        using (var rig = Rig.Create(data, package)) Check(rig.Service.FailuresOf("0.29.0") == 0, "falhas negativas viram zero");
+        // O aviso confirmado apaga o resultado e a cópia .bak; um .bak sozinho nunca traz o aviso de volta.
+        data = Path.Combine(root, "bak"); Directory.CreateDirectory(Path.Combine(data, "updates"));
+        WriteResult(data, "ok", DateTime.UtcNow);
+        using (var rig = Rig.Create(data, null)) {
+            Check(rig.Service.Status().Notice != null && File.Exists(UpdateService.ResultPath(data) + ".bak"), "a gravação do resultado deixa .bak");
+            rig.Service.AcknowledgeNotice();
+            Check(!File.Exists(UpdateService.ResultPath(data)) && !File.Exists(UpdateService.ResultPath(data) + ".bak"), "confirmar apaga o resultado e o .bak");
+        }
+        using (var rig = Rig.Create(data, null)) Check(rig.Service.Status().Notice == null, "reabrir não traz o aviso de volta");
+        File.WriteAllText(UpdateService.ResultPath(data) + ".bak", JsonSerializer.Serialize(new { status = "failed", from = "0.28.5", to = "0.29.0", reason = "velho", atUtc = DateTime.UtcNow, counted = false }));
+        using (var rig = Rig.Create(data, null)) {
+            Check(rig.Service.Status().Notice == null && rig.Service.FailuresOf("0.29.0") == 0, ".bak sozinho não faz o aviso voltar nem conta falha");
+            Check(!File.Exists(UpdateService.ResultPath(data) + ".bak"), ".bak sobrando é removido");
+        }
     }
 }
