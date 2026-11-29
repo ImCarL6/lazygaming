@@ -9,13 +9,13 @@ import { once } from 'node:events';
 // Vetores independentes também validam o fallback HMAC usado no HTTP da TV.
 vm.runInThisContext(readFileSync('tv/crypto.js', 'utf8'));
 for (const text of ['', 'abc', 'TV — áudio e ação', 'x'.repeat(1000)]) {
-  assert.equal(LGCrypto.sha(text), createHash('sha256').update(text).digest('hex'));
+  assert.equal(SPCrypto.sha(text), createHash('sha256').update(text).digest('hex'));
   const key = randomBytes(32).toString('hex');
-  assert.equal(LGCrypto.hmac(key, text), createHmac('sha256', Buffer.from(key, 'hex')).update(text).digest('hex'));
+  assert.equal(SPCrypto.hmac(key, text), createHmac('sha256', Buffer.from(key, 'hex')).update(text).digest('hex'));
 }
 const port = 47983, base = `http://127.0.0.1:${port}`;
-const host = spawn('dotnet', [path.resolve('src/LazyGaming.Host/bin/Debug/net10.0-windows/LazyGaming.Host.dll'), '--test'], {
-  env: { ...process.env, LAZYGAMING_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe']
+const host = spawn('dotnet', [path.resolve('src/StreemuPlay.Host/bin/Debug/net10.0-windows/StreemuPlay.Host.dll'), '--test'], {
+  env: { ...process.env, STREEMUPLAY_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe']
 });
 let output = ''; host.stdout.on('data', c => output += c); host.stderr.on('data', c => output += c);
 let key, identity;
@@ -27,9 +27,9 @@ async function call(route, payload, headers = {}) {
   return { status: response.status, data };
 }
 function signed(route, payload, overrides = {}) {
-  const time = overrides['X-LG-Time'] || String(Date.now()), nonce = randomBytes(16).toString('hex'), body = payload === undefined ? '' : JSON.stringify(payload);
+  const time = overrides['X-SP-Time'] || String(Date.now()), nonce = randomBytes(16).toString('hex'), body = payload === undefined ? '' : JSON.stringify(payload);
   const method = payload === undefined ? 'GET' : 'POST';
-  return { 'X-LG-Time': time, 'X-LG-Nonce': nonce, 'X-LG-Signature': createHmac('sha256', Buffer.from(key, 'hex'))
+  return { 'X-SP-Time': time, 'X-SP-Nonce': nonce, 'X-SP-Signature': createHmac('sha256', Buffer.from(key, 'hex'))
     .update(`${method}\n${route}\n${time}\n${nonce}\n${body}`).digest('hex'), ...overrides };
 }
 const api = (route, payload) => call(route, payload, signed(route, payload));
@@ -87,7 +87,7 @@ try {
     assert.equal(reply.status, 200, route);
     assert.equal(typeof reply.data?.ok, 'boolean', route + ' devolve o resultado em JSON, não corpo vazio');
   }
-  assert.equal((await call('/api/status', undefined, signed('/api/status', undefined, { 'X-LG-Time': '1' }))).status, 401);
+  assert.equal((await call('/api/status', undefined, signed('/api/status', undefined, { 'X-SP-Time': '1' }))).status, 401);
   assert.equal((await call('/api/games/wilds/stop', { force: true }, signed('/api/games/wilds/stop', { force: false }))).status, 401, 'corpo adulterado rejeitado');
   assert.equal((await call('/desktop-session', {token:'invalid'}, {Origin:base})).status, 403);
   assert.equal((await call('/desktop-session')).status, 401);

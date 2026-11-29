@@ -1,6 +1,6 @@
 ﻿param(
-    [string]$TizenCli = $env:LAZYGAMING_TIZEN_CLI,
-    [string]$SigningProfile = $env:LAZYGAMING_TIZEN_PROFILE,
+    [string]$TizenCli = $env:STREEMUPLAY_TIZEN_CLI,
+    [string]$SigningProfile = $env:STREEMUPLAY_TIZEN_PROFILE,
     [string]$OutputDirectory,
     [switch]$StageOnly
 )
@@ -27,4 +27,4 @@ Copy-Item -LiteralPath (Join-Path $projectRoot 'LICENSE'),(Join-Path $projectRoo
 if ($StageOnly) { Write-Output "Staging sem assinatura: $stage"; return }
 & $TizenCli package -t wgt -s $SigningProfile -o $outputDir -- $stage
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao empacotar/assinar.' }
-Get-FileHash -LiteralPath (Join-Path $outputDir 'LazyGaming.wgt') -Algorithm SHA256
+Get-FileHash -LiteralPath (Join-Path $outputDir 'StreemuPlay.wgt') -Algorithm SHA256

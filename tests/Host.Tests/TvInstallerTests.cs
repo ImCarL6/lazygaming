@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 
 // Instalação automática do app da TV sem TV real: cada condição e cada falha com executor falso.
 static class TvInstallerTests
@@ -33,7 +33,7 @@ static class TvInstallerTests
         foreach (System.Text.RegularExpressions.Match script in System.Text.RegularExpressions.Regex.Matches(index, "<script src=\"([^\"$:/]+)\""))
             Assert(TvInstaller.Files.Contains(script.Groups[1].Value), "dependência real da UI incluída no pacote TV: " + script.Groups[1].Value);
         Assert(TvInstaller.InstalledVersion(Applist) == "0.17.0", "versão instalada lida do bloco certo");
-        Assert(TvInstaller.InstalledVersion(Applist.Replace("LazyGame01.LazyGaming", "Outro.App")) == null, "sem app LazyGaming não há versão");
+        Assert(TvInstaller.InstalledVersion(Applist.Replace("LazyGame01.LazyGaming", "Outro.App")) == null, "sem app StreemuPlay não há versão");
         Assert(TvInstaller.Newer("0.27.0", "0.17.0") && !TvInstaller.Newer("0.27.0", "0.27.0") && !TvInstaller.Newer("0.27.0", "0.30.0") && TvInstaller.Newer("0.27.0", null), "comparação de versões");
         var tv = TvInstaller.ParseInfo("192.168.0.14", Info)!;
         Assert(tv.DeveloperMode && tv.DeveloperIp == "192.168.0.10" && tv.Model == "UN58CU7700GXZD" && tv.Name == "[TV] Sala", "API 8001 lida");
@@ -44,7 +44,7 @@ static class TvInstallerTests
         Assert(TvInstaller.Subnets([System.Net.IPAddress.Parse("192.168.0.10"), System.Net.IPAddress.Parse("26.1.2.3")]).Count() == 253, "varre só a sub-rede privada, sem o próprio PC");
         Assert(TvInstaller.ExplainInstall("Install failed. author signature mismatch").Contains("assinatura"), "erro de assinatura explicado");
 
-        var root = Path.Combine(Path.GetTempPath(), "lg-tvinst-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "sp-tvinst-" + Guid.NewGuid().ToString("N"));
         try {
             // Ferramentas no layout padrão e no layout histórico.
             var studio = Path.Combine(root, "tizen-studio");
@@ -80,7 +80,7 @@ static class TvInstallerTests
             var runner = new FakeRunner((file, args) => {
                 if (args[0] == "connect") return new(0, "connected to 192.168.0.14:26101", false);
                 if (args.Contains("vd_applist")) return new(0, Applist.Replace("0.17.0", installedVersion), false);
-                if (args[0] == "package") { var o = args[args.ToList().IndexOf("-o") + 1]; packagedInvite = File.ReadAllText(Path.Combine(args[^1], "pairing.js")); File.WriteAllText(Path.Combine(o, "LazyGaming.wgt"), "wgt"); return new(0, "Package File Location: x", false); }
+                if (args[0] == "package") { var o = args[args.ToList().IndexOf("-o") + 1]; packagedInvite = File.ReadAllText(Path.Combine(args[^1], "pairing.js")); File.WriteAllText(Path.Combine(o, "StreemuPlay.wgt"), "wgt"); return new(0, "Package File Location: x", false); }
                 if (args[0] == "install") { installedVersion = "0.27.0"; return new(0, "Installing...\ninstall completed", false); }
                 return new(0, "", false);
             });
@@ -92,9 +92,9 @@ static class TvInstallerTests
             runner.Calls.Clear();
             s = await Make(runner, located).Check(true, false, null, default);
             Assert(s.Phase == "installed" && s.InstalledVersion == "0.27.0", "instalou e confirmou: " + s.Phase + " " + s.Message);
-            Assert(runner.Calls.Any(c => c.StartsWith("tizen.bat package -t wgt -s Meu -o ")) && runner.Calls.Any(c => c == "tizen.bat install -n LazyGaming.wgt -s 192.168.0.14:26101 -- " + runner.Calls.First(x => x.Contains("install -n")).Split(" -- ")[1]), "argumentos fixos de empacotar/instalar");
+            Assert(runner.Calls.Any(c => c.StartsWith("tizen.bat package -t wgt -s Meu -o ")) && runner.Calls.Any(c => c == "tizen.bat install -n StreemuPlay.wgt -s 192.168.0.14:26101 -- " + runner.Calls.First(x => x.Contains("install -n")).Split(" -- ")[1]), "argumentos fixos de empacotar/instalar");
             Assert(runner.Calls.Any(c => c == "tizen.bat run -p LazyGame01.LazyGaming -s 192.168.0.14:26101"), "abre o app depois de instalar");
-            Assert(packagedInvite == "window.LG_BOOTSTRAP = {\"identity\":\"pc1\",\"invite\":\"abc\"};\n", "convite de pareamento embutido só no pacote instalado: " + packagedInvite);
+            Assert(packagedInvite == "window.SP_BOOTSTRAP = {\"identity\":\"pc1\",\"invite\":\"abc\"};\n", "convite de pareamento embutido só no pacote instalado: " + packagedInvite);
             Assert(File.ReadAllText(Path.Combine(bundle, "pairing.js")) == "x", "convite não altera os arquivos do PC");
             Assert(!runner.Calls.Any(c => c.Contains("uninstall")), "nunca desinstala");
             Assert(!Directory.EnumerateDirectories(root, "tv-install-*").Any(), "pasta temporária removida");
@@ -121,7 +121,7 @@ static class TvInstallerTests
             var failing = new FakeRunner((file, args) => {
                 if (args[0] == "connect") return new(0, "connected to", false);
                 if (args.Contains("vd_applist")) return new(0, Applist, false);
-                if (args[0] == "package") { var o = args[args.ToList().IndexOf("-o") + 1]; File.WriteAllText(Path.Combine(o, "LazyGaming.wgt"), "wgt"); return new(0, "", false); }
+                if (args[0] == "package") { var o = args[args.ToList().IndexOf("-o") + 1]; File.WriteAllText(Path.Combine(o, "StreemuPlay.wgt"), "wgt"); return new(0, "", false); }
                 if (args[0] == "install") return new(1, "install failed[118, -12] Check certificate error : author signature", false);
                 return new(0, "", false);
             });
@@ -170,7 +170,7 @@ static class TvInstallerTests
             for (int i = 0; i < 200 && download.Current.Phase is "idle" or "downloading" or "verifying"; i++) await Task.Delay(20);
             Assert(download.Current.Phase == "failed" && !opened && !File.Exists(download.File), "download incompleto recusado: " + download.Current.Phase);
             Assert(TizenStudioDownload.Url.StartsWith("https://download.tizen.org/"), "origem oficial fixa em HTTPS");
-            var official = Path.Combine(Path.GetTempPath(), "lg-tizen-dl", "web-cli_Tizen_Studio_6.1_windows-64.exe");
+            var official = Path.Combine(Path.GetTempPath(), "sp-tizen-dl", "web-cli_Tizen_Studio_6.1_windows-64.exe");
             if (File.Exists(official)) Assert(Authenticode.SignedBySamsung(official), "instalador oficial com assinatura Samsung válida");
             var unsigned = Path.Combine(root, "nao-assinado.exe"); File.WriteAllText(unsigned, "x");
             Assert(!Authenticode.SignedBySamsung(unsigned), "arquivo sem assinatura recusado");

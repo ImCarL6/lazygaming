@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Net;
@@ -20,7 +20,7 @@ static class WallpaperTests
         Console.WriteLine(JsonSerializer.Serialize(new { steamImages = steam.Images.Count(i => i.Source == "Steam"), count = steam.Images.Length, steam.Warnings }));
     }
     public static async Task Run() {
-        var root = Path.Combine(Path.GetTempPath(), "lg-wallpapers-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "sp-wallpapers-" + Guid.NewGuid().ToString("N"));
         try {
             var handler = new ImagesHttp(); using var client = new HttpClient(handler); var catalog = new WallpaperCatalog(root, client);
             var result = await catalog.Search("Adventure", "123");

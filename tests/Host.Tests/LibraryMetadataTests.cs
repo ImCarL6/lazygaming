@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Net;
 using System.Text.Json;
 
@@ -7,7 +7,7 @@ static class LibraryMetadataTests
     static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
     public static async Task Run()
     {
-        var root = Path.Combine(Path.GetTempPath(), "lg-catalog-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "sp-catalog-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try {
             var folder = Path.Combine(root, "New Adventure"); Directory.CreateDirectory(Path.Combine(folder, "bin"));

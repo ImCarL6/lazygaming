@@ -26,14 +26,14 @@ await f.context.showHdmi(); assert.equal(f.state.selected, 2); assert.equal(f.st
 assert.equal(f.reports[0].stage, 'source-selected');
 f = fixture([{ type: 'HDMI', number: 1 }, { type: 'HDMI', number: 2 }]);
 await f.context.showHdmi(); assert.equal(f.state.hidden, 0); assert.equal(f.elements.hdmiSection.hidden, false);
-f.storage.set('lazygaming-hdmi', '2'); await f.context.showHdmi(); assert.equal(f.state.selected, 2);
+f.storage.set('streemuplay-hdmi', '2'); await f.context.showHdmi(); assert.equal(f.state.selected, 2);
 f = fixture([{ type: 'HDMI', number: 1 }], true);
 await f.context.showHdmi(); assert.equal(f.state.hidden, 0); assert.equal(f.reports[0].stage, 'switch-error');
 assert.match(f.state.message, /não foi concluída/);
-f = fixture([{ type: 'HDMI', number: 2 }]); f.storage.set('lazygaming-hdmi', '1');
+f = fixture([{ type: 'HDMI', number: 2 }]); f.storage.set('streemuplay-hdmi', '1');
 await f.context.showHdmi(); assert.equal(f.state.selected, null, 'não trocar para Fire Stick quando o HDMI do PC estiver ausente');
 console.log('PASS: HDMI único automático, escolha persistida, selecionar HDMI antes de abrir tv-viewer e falha sem falso sucesso.');
-f = fixture([{ type: 'HDMI', number: 2 }]); f.storage.set('lazygaming-hdmi', '1');
+f = fixture([{ type: 'HDMI', number: 2 }]); f.storage.set('streemuplay-hdmi', '1');
 let probes = 0;
 f.context.setTimeout = (done, ms) => setTimeout(done, ms === 400 ? 0 : ms);
 f.context.tizen.systeminfo.getPropertyValue = (_, done) => done({ connected: ++probes < 3 ? [{ type: 'HDMI', number: 2 }] : [{ type: 'HDMI', number: 1 }, { type: 'HDMI', number: 2 }] });

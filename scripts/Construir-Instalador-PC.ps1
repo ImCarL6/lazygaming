@@ -1,5 +1,5 @@
 param([string]$Archive)
-# Gera LazyGaming-Setup-<versão>.exe (IExpress, incluso no Windows) a partir do ZIP de Distribuir-PC.ps1.
+# Gera StreemuPlay-Setup-<versão>.exe (IExpress, incluso no Windows) a partir do ZIP de Distribuir-PC.ps1.
 # Sem download de ferramentas; o .exe não é assinado digitalmente (o Windows SmartScreen pode avisar).
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -11,14 +11,14 @@ $Archive = [IO.Path]::GetFullPath($Archive)
 if (!(Test-Path -LiteralPath $Archive)) { throw "Pacote não encontrado: $Archive" }
 $iexpress = Join-Path $env:WINDIR 'System32\iexpress.exe'
 if (!(Test-Path -LiteralPath $iexpress)) { throw 'IExpress não disponível neste Windows.' }
-$version = ([IO.Path]::GetFileNameWithoutExtension($Archive) -replace '^LazyGaming-', '' -replace '-win-x64$', '')
+$version = ([IO.Path]::GetFileNameWithoutExtension($Archive) -replace '^StreemuPlay-', '' -replace '-win-x64$', '')
 $root = Split-Path -Parent $Archive
 $stage = Join-Path $root 'setup-stage'
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage | Out-Null
-Copy-Item -LiteralPath $Archive -Destination (Join-Path $stage 'LazyGaming.zip')
+Copy-Item -LiteralPath $Archive -Destination (Join-Path $stage 'StreemuPlay.zip')
 # Scripts executados pelo Windows PowerShell 5.1 precisam de BOM; as fontes do repositório ficam sem BOM.
-foreach ($script in 'Instalar-LazyGaming.ps1', 'Desinstalar-LazyGaming.ps1') {
+foreach ($script in 'Instalar-StreemuPlay.ps1', 'Desinstalar-StreemuPlay.ps1') {
     $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $script), [Text.UTF8Encoding]::new($false, $true))
     [IO.File]::WriteAllText((Join-Path $stage $script), $text, [Text.UTF8Encoding]::new($true))
 }
@@ -26,8 +26,8 @@ foreach ($script in 'Instalar-LazyGaming.ps1', 'Desinstalar-LazyGaming.ps1') {
 Set-Content -LiteralPath (Join-Path $stage 'install.cmd') -Encoding Ascii -Value '@echo off',
     'set "PS=%SystemRoot%\Sysnative\WindowsPowerShell\v1.0\powershell.exe"',
     'if not exist "%PS%" set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"',
-    '"%PS%" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0Instalar-LazyGaming.ps1"'
-$target = Join-Path $root ("LazyGaming-Setup-$version.exe")
+    '"%PS%" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0Instalar-StreemuPlay.ps1"'
+$target = Join-Path $root ("StreemuPlay-Setup-$version.exe")
 $sed = Join-Path $root 'setup.sed'
 Set-Content -LiteralPath $sed -Encoding Ascii -Value @"
 [Version]
@@ -53,19 +53,19 @@ AdminQuietInstCmd=%AdminQuietInstCmd%
 UserQuietInstCmd=%UserQuietInstCmd%
 SourceFiles=SourceFiles
 [Strings]
-InstallPrompt=Instalar o LazyGaming $version para este usuario?
+InstallPrompt=Instalar o StreemuPlay $version para este usuario?
 DisplayLicense=
 FinishMessage=
 TargetName=$target
-FriendlyName=LazyGaming $version
+FriendlyName=StreemuPlay $version
 AppLaunched=cmd /c install.cmd
 PostInstallCmd=<None>
 AdminQuietInstCmd=cmd /c install.cmd
 UserQuietInstCmd=cmd /c install.cmd
-FILE0="LazyGaming.zip"
-FILE1="Instalar-LazyGaming.ps1"
+FILE0="StreemuPlay.zip"
+FILE1="Instalar-StreemuPlay.ps1"
 FILE2="install.cmd"
-FILE3="Desinstalar-LazyGaming.ps1"
+FILE3="Desinstalar-StreemuPlay.ps1"
 [SourceFiles]
 SourceFiles0=$stage\
 [SourceFiles0]

@@ -1,10 +1,10 @@
-/* global LGCrypto, webapis */
+/* global SPCrypto, webapis */
 'use strict';
 var $ = function (id) { return document.getElementById(id); };
-var saved; try { saved = JSON.parse(localStorage.getItem('lazygaming') || 'null'); } catch (_) { saved = null; }
+var saved; try { saved = JSON.parse(localStorage.getItem('streemuplay') || 'null'); } catch (_) { saved = null; }
 var base = saved ? saved.base : location.protocol === 'http:' ? location.origin : '';
 var libraryOpened = false, session = saved, busy = false, connected = false, needsPair = false, lastState = null, selectedAudio = '', previousFocus;
-var recoveryLink; try { recoveryLink = JSON.parse(localStorage.getItem('lazygaming-recovery') || 'null'); } catch (_) { recoveryLink = null; }
+var recoveryLink; try { recoveryLink = JSON.parse(localStorage.getItem('streemuplay-recovery') || 'null'); } catch (_) { recoveryLink = null; }
 var recoveryEnrolled = false;
 var mouseEnabled = true;
 var setupParentOptions = false;
@@ -12,7 +12,7 @@ var presentationMode = 'cable';
 var presentationCache = {}, presentationRequests = {}, presentationOrigin = '', presentationEpoch = 0;
 var transportTicket = 0, connectionPolling = false;
 var desktop = localStorage.getItem('desktop-client') === 'true', syncRevision = -1, selectionTimer, selectionDirty = false, applyingSync = false, saveSelectionTimer;
-var inputClient = LGCrypto.nonce();
+var inputClient = SPCrypto.nonce();
 var proofAt = 0, lastNavigationAt = 0;
 var libraryGames = [], artworkMap = {}, selectedGameId = localStorage.getItem('selected-game') || '', heroTicket = 0, heroSlot = 0, heroTimer, heroUrl = '';
 $('address').value = base;
@@ -62,16 +62,16 @@ function focusControl(element) {
   }
   if (element.dataset && element.dataset.id) selectGame(element.dataset.id, true);
 }
-function message(s) { LGNotices.show($('message'), s); }
+function message(s) { SPNotices.show($('message'), s); }
 // Tela única de primeira conexão na TV (estilo do primeiro uso do PC); com o PC já conectado, o painel continua compacto.
 var autoSearched = false;
 function setupStatus(text) { if ($('setupStatus')) $('setupStatus').textContent = text || ''; }
 // Pareamento sem código: o PC que instalou o app deixou um convite de uso único (identidade + endereços + ficha).
 // Só envia a ficha a um PC que se identifica com a mesma identidade; falhou, cai na tela de código.
 async function autoPair() {
-  var boot = typeof window !== 'undefined' && window.LG_BOOTSTRAP;
+  var boot = typeof window !== 'undefined' && window.SP_BOOTSTRAP;
   if (!boot || !boot.invite || !boot.identity || !boot.addresses || !boot.addresses.length) return false;
-  $('setup').classList.add('auto'); setupStatus('Conectando ao ' + LGBrand.name + ' do PC…');
+  $('setup').classList.add('auto'); setupStatus('Conectando ao ' + SPBrand.name + ' do PC…');
   try {
     for (var i = 0; i < 6; i++) {
       for (var j = 0; j < boot.addresses.length; j++) {
@@ -95,30 +95,30 @@ function syncSetupLook() {
   var setup = $('setup'); if (!setup) return;
   var first = !desktop && !connected && !setup.hidden;
   setup.classList.toggle('first-connect', first);
-  if (first && !session && !autoSearched && !busy && !$('address').value && !setup.classList.contains('auto') && typeof LGPlatform !== 'undefined' && LGPlatform.tv.networkIp()) {
+  if (first && !session && !autoSearched && !busy && !$('address').value && !setup.classList.contains('auto') && typeof SPPlatform !== 'undefined' && SPPlatform.tv.networkIp()) {
     autoSearched = true; setTimeout(function () { if (!connected && !$('setup').hidden && !$('setup').classList.contains('auto')) $('find').click(); }, 300);
   }
 }
 if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined' && $('setup')) new MutationObserver(syncSetupLook).observe($('setup'), { attributes: true, attributeFilter: ['hidden'] });
 if (typeof document !== 'undefined' && $('setup')) setTimeout(syncSetupLook, 0);
-function persist() { if (session) { session.base = base; localStorage.setItem('lazygaming', JSON.stringify(session)); } }
+function persist() { if (session) { session.base = base; localStorage.setItem('streemuplay', JSON.stringify(session)); } }
 function updateRecovery() { if ($('recoverConnection')) $('recoverConnection').hidden = local || desktop || !recoveryLink; }
 async function enrollRecovery() {
   if (local || desktop || recoveryEnrolled) return;
   var result = await api('/api/recovery/enroll', { id: recoveryLink && recoveryLink.id || null });
   if (!result || !/^[a-f0-9]{32}$/.test(result.id) || !/^[a-f0-9]{64}$/.test(result.key)) throw Error('Não foi possível preparar a recuperação nesta TV.');
   recoveryLink = { id: result.id, key: result.key, base: base };
-  localStorage.setItem('lazygaming-recovery', JSON.stringify(recoveryLink)); recoveryEnrolled = true; updateRecovery();
+  localStorage.setItem('streemuplay-recovery', JSON.stringify(recoveryLink)); recoveryEnrolled = true; updateRecovery();
 }
 async function recoveryProof(target, timeout) {
-  var challenge = LGCrypto.nonce(), id = recoveryLink.id;
+  var challenge = SPCrypto.nonce(), id = recoveryLink.id;
   var result = await request(target + '/api/recovery/discover?id=' + encodeURIComponent(id) + '&challenge=' + challenge, {}, timeout);
-  if (!result.available || result.proof !== LGCrypto.hmac(recoveryLink.key, 'recovery-discover\n' + challenge + '\n' + result.identity + '\n' + id)) throw Error('O PC não confirmou o vínculo de recuperação desta TV.');
+  if (!result.available || result.proof !== SPCrypto.hmac(recoveryLink.key, 'recovery-discover\n' + challenge + '\n' + result.identity + '\n' + id)) throw Error('O PC não confirmou o vínculo de recuperação desta TV.');
   return result;
 }
 async function findRecoveryPc() {
   var target; try { target = normalize($('address').value || recoveryLink.base || base); await recoveryProof(target); return target; } catch (_) { }
-  var ip = LGPlatform.tv.networkIp();
+  var ip = SPPlatform.tv.networkIp();
   if (!ip) { try { ip = new URL(recoveryLink.base || base).hostname; } catch (_) { } }
   if (!/^192\.168\.\d{1,3}\.\d{1,3}$/.test(ip)) throw Error('Informe o endereço local do PC para recuperar a conexão.');
   var prefix = ip.split('.').slice(0,3).join('.') + '.', next = 1, found = null;
@@ -135,14 +135,14 @@ async function recoverConnection() {
   message('Reconhecendo o PC…'); var target = await findRecoveryPc();
   // Nenhum segredo/comando é enviado antes da prova de posse do vínculo.
   await recoveryProof(target);
-  var body = JSON.stringify({ id: recoveryLink.id }), time = Date.now().toString(), nonce = LGCrypto.nonce();
+  var body = JSON.stringify({ id: recoveryLink.id }), time = Date.now().toString(), nonce = SPCrypto.nonce();
   var result = await request(target + '/api/recovery/restore', { method: 'POST', headers: {
-    'Content-Type': 'application/json', 'X-LG-Time': time, 'X-LG-Nonce': nonce,
-    'X-LG-Signature': LGCrypto.hmac(recoveryLink.key, 'POST\n/api/recovery/restore\n' + time + '\n' + nonce + '\n' + body)
+    'Content-Type': 'application/json', 'X-SP-Time': time, 'X-SP-Nonce': nonce,
+    'X-SP-Signature': SPCrypto.hmac(recoveryLink.key, 'POST\n/api/recovery/restore\n' + time + '\n' + nonce + '\n' + body)
   }, body: body });
-  if (!result || !/^[a-f0-9]{64}$/.test(result.key) || result.proof !== LGCrypto.hmac(recoveryLink.key, 'recovery-restored\n' + nonce + '\n' + result.identity + '\n' + result.key)) throw Error('O PC não confirmou a recuperação.');
+  if (!result || !/^[a-f0-9]{64}$/.test(result.key) || result.proof !== SPCrypto.hmac(recoveryLink.key, 'recovery-restored\n' + nonce + '\n' + result.identity + '\n' + result.key)) throw Error('O PC não confirmou a recuperação.');
   base = target; session = { identity: result.identity, key: result.key }; proofAt = 0; needsPair = false;
-  $('address').value = target; persist(); recoveryLink.base = target; localStorage.setItem('lazygaming-recovery', JSON.stringify(recoveryLink));
+  $('address').value = target; persist(); recoveryLink.base = target; localStorage.setItem('streemuplay-recovery', JSON.stringify(recoveryLink));
   await connect(); message('PC conectado.');
 }
 function normalize(text) {
@@ -165,9 +165,9 @@ async function request(url, options, timeout) {
   finally { clearTimeout(timer); }
 }
 async function proof(target, timeout) {
-  var challenge = LGCrypto.nonce();
+  var challenge = SPCrypto.nonce();
   var data = await request(target + '/api/discover?challenge=' + challenge, {}, timeout);
-  if (!session || data.identity !== session.identity || data.proof !== LGCrypto.hmac(session.key, 'discover\n' + challenge + '\n' + session.identity)) {
+  if (!session || data.identity !== session.identity || data.proof !== SPCrypto.hmac(session.key, 'discover\n' + challenge + '\n' + session.identity)) {
     needsPair = true;
     connected = false; updateRecovery();
     $('setup').hidden = false;
@@ -179,11 +179,11 @@ async function proof(target, timeout) {
 async function api(path, payload) {
   if (!desktop && Date.now() - proofAt > 15000) { await proof(base); proofAt = Date.now(); }
   var method = payload === undefined ? 'GET' : 'POST', body = payload === undefined ? '' : JSON.stringify(payload);
-  var time = Date.now().toString(), nonce = LGCrypto.nonce();
+  var time = Date.now().toString(), nonce = SPCrypto.nonce();
   // O seletor nativo espera a escolha humana; cinco segundos não são uma falha de conexão.
   if (desktop) return request(base + path, { method: method, headers: { 'Content-Type': 'application/json' }, body: body || undefined }, path === '/api/hub/pick' ? 600000 : /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/(displays|hub\/setup)$/.test(path) ? 15000 : /start$/.test(path) ? 30000 : 5000);
-  return request(base + path, { method: method, headers: { 'Content-Type': 'application/json', 'X-LG-Time': time, 'X-LG-Nonce': nonce,
-    'X-LG-Signature': LGCrypto.hmac(session.key, method + '\n' + path + '\n' + time + '\n' + nonce + '\n' + body) }, body: body || undefined }, /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/displays$/.test(path) ? 15000 : /\/(start|move-to-tv)$/.test(path) ? 30000 : 5000);
+  return request(base + path, { method: method, headers: { 'Content-Type': 'application/json', 'X-SP-Time': time, 'X-SP-Nonce': nonce,
+    'X-SP-Signature': SPCrypto.hmac(session.key, method + '\n' + path + '\n' + time + '\n' + nonce + '\n' + body) }, body: body || undefined }, /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/displays$/.test(path) ? 15000 : /\/(start|move-to-tv)$/.test(path) ? 30000 : 5000);
 }
 function button(text, action, className) {
   var b = document.createElement('button'); b.textContent = text; if (className) b.className = className;
@@ -192,7 +192,7 @@ function button(text, action, className) {
 async function run(action) {
   if (busy) return; busy = true; message('');
   try { await action(); } catch (e) {
-    if (typeof LGDiagnostics !== 'undefined') LGDiagnostics.report('action-failed', e);
+    if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('action-failed', e);
     if (e.retryable) { connected = false; $('connection').textContent = 'Reconectando ao PC…'; updateLiveBackground(); }
     message(e.message);
   }
@@ -223,7 +223,7 @@ async function stop(game, nextGame, mode) {
 async function play(game) {
   var choice = null;
   var mode = await choosePresentation(game, function (value) { choice = value; }); if (!mode) return;
-  if (mode === 'stream' && window.LGStream) await window.LGStream.prepare();
+  if (mode === 'stream' && window.SPStream) await window.SPStream.prepare();
   var state = await api('/api/status'), other = state.state.games.find(function (g) { return g.id !== game.id && (g.running || g.starting); });
   if (other) {
     if (state.state.environment && state.state.environment.mode && state.state.environment.mode !== mode) throw Error(desktop ? 'Há uma transmissão ativa para a TV. Troque o jogo pelo app da TV.' : 'Mantenha o mesmo modo Cabo/Stream para trocar de jogo nesta sessão.');
@@ -238,13 +238,13 @@ async function play(game) {
 async function reportStreamClient() {
   if (desktop || local || typeof tizen === 'undefined') return;
   var installed = false;
-  installed = LGPlatform.tv.appInstalled('MoonLightS.MoonlightWasm');
+  installed = SPPlatform.tv.appInstalled('MoonLightS.MoonlightWasm');
   await api('/api/stream/client', { installed: installed });
 }
 async function showStream() {
-  if (desktop || local || typeof tizen === 'undefined') { message('Continue a transmissão pelo ' + LGBrand.name + ' na TV.'); return; }
-  if (!window.LGStream) throw Error('Motor de transmissão indisponível.');
-  await window.LGStream.start();
+  if (desktop || local || typeof tizen === 'undefined') { message('Continue a transmissão pelo ' + SPBrand.name + ' na TV.'); return; }
+  if (!window.SPStream) throw Error('Motor de transmissão indisponível.');
+  await window.SPStream.start();
 }
 async function choosePresentation(game, onChoice) {
   var previous = controllerFocus || document.activeElement, ticket = ++transportTicket, navigationAt = lastNavigationAt;
@@ -645,13 +645,13 @@ async function refresh() {
   if (result.displays) renderDisplays(result.displays);
   if (!connected && !desktop && !libraryOpened) { libraryOpened = true; prepareLauncherSounds(); setTimeout(playLauncherOpen, 350); }
   connected = true; needsPair = false; syncSetupLook();
-  if (typeof LGDiagnostics !== 'undefined') LGDiagnostics.flush();
+  if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.flush();
   if (typeof streemuRefresh === 'function') streemuRefresh();
   $('connection').textContent = result.preview ? 'Prévia no PC' : result.simulation ? 'Simulação de testes' : 'PC conectado';
   $('setup').hidden = true; $('library').hidden = false;
   updateLiveBackground();
   var environmentNote = result.state.environment && result.state.environment.note || '';
-  LGNotices.changed('game-status', result.state.startError || environmentNote, $('message'));
+  SPNotices.changed('game-status', result.state.startError || environmentNote, $('message'));
   renderPadGlyphs(result.controller);
   if ($('volumeButton') && desktop && !volumeChecked) { volumeChecked = true; loadVolume(false); }
   if (result.controller) {
@@ -664,32 +664,32 @@ async function refresh() {
 }
 var liveBackground;
 function updateLiveBackground() {
-  var eligible = (desktop || (!local && typeof tizen !== 'undefined')) && presentationMode !== 'stream' && !(window.LGStream && window.LGStream.active);
-  if (!liveBackground && eligible) liveBackground = desktop ? LGPlatform.desktop.background(document.documentElement, $('liveGameFrame'), inputClient) : LGPlatform.tv.background(document.documentElement);
+  var eligible = (desktop || (!local && typeof tizen !== 'undefined')) && presentationMode !== 'stream' && !(window.SPStream && window.SPStream.active);
+  if (!liveBackground && eligible) liveBackground = desktop ? SPPlatform.desktop.background(document.documentElement, $('liveGameFrame'), inputClient) : SPPlatform.tv.background(document.documentElement);
   $('liveBackgroundSection').hidden = !eligible;
   if (!liveBackground) return;
   if (!eligible && !desktop && liveBackground.suspend) { liveBackground.suspend(); return; }
   var enabled = localStorage.getItem('live-game-background') !== 'false';
   $('liveBackgroundToggle').textContent = 'Jogo ao fundo: ' + (enabled ? 'ligado' : 'desligado');
-  liveBackground.update(libraryGames.some(function (g) { return g.running; }), enabled && eligible, !document.hidden && connected, localStorage.getItem('lazygaming-hdmi'));
+  liveBackground.update(libraryGames.some(function (g) { return g.running; }), enabled && eligible, !document.hidden && connected, localStorage.getItem('streemuplay-hdmi'));
 }
 document.addEventListener('visibilitychange', updateLiveBackground);
-function videoSources() { return LGPlatform.tv.sources(); }
+function videoSources() { return SPPlatform.tv.sources(); }
 async function probeTv() {
   if (local) return;
   try {
-    var sources = await videoSources(), current = LGPlatform.tv.currentSource();
-    if (!localStorage.getItem('lazygaming-hdmi') && current.type === 'HDMI' && sources.some(function (s) { return s.number === current.number; }))
-      localStorage.setItem('lazygaming-hdmi', current.number);
+    var sources = await videoSources(), current = SPPlatform.tv.currentSource();
+    if (!localStorage.getItem('streemuplay-hdmi') && current.type === 'HDMI' && sources.some(function (s) { return s.number === current.number; }))
+      localStorage.setItem('streemuplay-hdmi', current.number);
     if (sources.length > 1) {
       $('hdmiOptions').textContent = ''; $('hdmiSection').hidden = false;
       sources.forEach(function (source) {
         $('hdmiOptions').appendChild(button('HDMI ' + source.number, async function () {
-          localStorage.setItem('lazygaming-hdmi', source.number); await probeTv(); message('Entrada do PC selecionada: HDMI ' + source.number);
-        }, Number(localStorage.getItem('lazygaming-hdmi')) === source.number ? 'current' : ''));
+          localStorage.setItem('streemuplay-hdmi', source.number); await probeTv(); message('Entrada do PC selecionada: HDMI ' + source.number);
+        }, Number(localStorage.getItem('streemuplay-hdmi')) === source.number ? 'current' : ''));
       });
     }
-    await api('/api/tv', { stage: 'probe', version: '0.15.2', library: libraryGames.length, coversLoaded: Array.from($('games').querySelectorAll('img')).filter(function (i) { return i.complete && i.naturalWidth > 0; }).length, viewport: [innerWidth, innerHeight], hdmi: sources.map(function (s) { return s.number; }), current: { type: current.type, number: current.number }, selected: Number(localStorage.getItem('lazygaming-hdmi')) });
+    await api('/api/tv', { stage: 'probe', version: '0.15.2', library: libraryGames.length, coversLoaded: Array.from($('games').querySelectorAll('img')).filter(function (i) { return i.complete && i.naturalWidth > 0; }).length, viewport: [innerWidth, innerHeight], hdmi: sources.map(function (s) { return s.number; }), current: { type: current.type, number: current.number }, selected: Number(localStorage.getItem('streemuplay-hdmi')) });
   }
   catch (e) { try { await api('/api/tv', { stage: 'probe-error', error: e.name + ': ' + e.message }); } catch (_) { } }
 }
@@ -698,7 +698,7 @@ async function showHdmi() {
   if (local) { message('TV preparada. A troca de entrada é executada pelo app na TV.'); return; }
   try {
     var sources = await videoSources(), selected = null;
-    var remembered = Number(localStorage.getItem('lazygaming-hdmi'));
+    var remembered = Number(localStorage.getItem('streemuplay-hdmi'));
     if (remembered) {
       selected = sources.find(function (s) { return s.number === remembered; });
       // Após habilitar display inativo, a TV pode demorar a anunciar o sinal.
@@ -713,18 +713,18 @@ async function showHdmi() {
       $('hdmiOptions').textContent = ''; $('hdmiSection').hidden = false;
       sources.forEach(function (source) {
         $('hdmiOptions').appendChild(button('HDMI ' + source.number, async function () {
-          localStorage.setItem('lazygaming-hdmi', source.number); $('hdmiSection').hidden = true; await showHdmi();
+          localStorage.setItem('streemuplay-hdmi', source.number); $('hdmiSection').hidden = true; await showHdmi();
         }));
       });
       $('options').hidden = false; message('Selecione a entrada HDMI em que o PC está conectado.'); focusControl($('hdmiOptions').querySelector('button')); return;
     }
-    localStorage.setItem('lazygaming-hdmi', selected.number);
-    await LGPlatform.tv.selectSource(selected);
+    localStorage.setItem('streemuplay-hdmi', selected.number);
+    await SPPlatform.tv.selectSource(selected);
     await api('/api/tv', { stage: 'source-selected', hdmi: selected.number });
     // hide() pode devolver a Home, mantendo HDMI apenas na prévia do Smart Hub.
     // Trazer o viewer da entrada para frente usa o aplicativo normal da TV.
     await api('/api/tv', { stage: 'viewer-launch-requested', hdmi: selected.number });
-    await LGPlatform.tv.openViewer();
+    await SPPlatform.tv.openViewer();
     await api('/api/tv', { stage: 'viewer-launched', hdmi: selected.number });
   } catch (e) {
     try { await api('/api/tv', { stage: 'switch-error', error: e.name + ': ' + e.message }); } catch (_) { }
@@ -755,7 +755,7 @@ updateRecovery();
 $('refresh').onclick = function () { run(async function () { await refresh(); await refreshAudio(); }); };
 $('rescan').onclick = function () { run(async function () { message('Buscando jogos instalados…'); var result = await api('/api/library/refresh', {}); await refresh(); message(result.count + ' jogos na biblioteca.'); }); };
 if ($('openPcHub')) $('openPcHub').onclick = function () { run(async function () { await api('/api/hub/launch', {}); message('Central aberta no navegador do PC.'); }); };
-$('settings').onclick = function () { if (!connected) { $('setup').hidden = false; focusControl($('find')); } else { $('options').hidden = false; focusControl(typeof window !== 'undefined' && window.LGStream && window.LGStream.active ? $('streamAuto') : $('closeOptions')); run(refreshAudio); } };
+$('settings').onclick = function () { if (!connected) { $('setup').hidden = false; focusControl($('find')); } else { $('options').hidden = false; focusControl(typeof window !== 'undefined' && window.SPStream && window.SPStream.active ? $('streamAuto') : $('closeOptions')); run(refreshAudio); } };
 $('streamShortcut').onclick = function () { $('options').classList.add('stream-only'); $('options').hidden = false; focusControl($('streamAuto')); };
 var openAllSettings = $('settings').onclick;
 $('settings').onclick = function () { $('options').classList.remove('stream-only'); openAllSettings(); };
@@ -791,7 +791,7 @@ $('heroStop').onclick = function () { run(async function () {
   if (await stop(game)) { await refresh(); focusControl($('heroPlay')); }
 }); };
 $('find').onclick = function () { run(async function () {
-  var ip = LGPlatform.tv.networkIp();
+  var ip = SPPlatform.tv.networkIp();
   if (!ip) { try { ip = new URL(normalize($('address').value)).hostname; } catch (_) { } }
   if (!/^192\.168\.\d{1,3}\.\d{1,3}$/.test(ip)) throw Error('Informe uma vez o endereço local do PC para buscar na mesma faixa de rede.');
   var prefix = ip.split('.').slice(0, 3).join('.') + '.', next = 1, found = null;
@@ -806,7 +806,7 @@ $('find').onclick = function () { run(async function () {
     }
   }
   await Promise.all(Array.from({ length: 12 }, worker));
-  if (!found) { $('setup').classList.add('manual'); throw Error('PC não encontrado. Confira o ' + LGBrand.name + ' no PC, a rede e o Firewall, ou informe o endereço.'); }
+  if (!found) { $('setup').classList.add('manual'); throw Error('PC não encontrado. Confira o ' + SPBrand.name + ' no PC, a rede e o Firewall, ou informe o endereço.'); }
   base = found; $('address').value = base;
   if (session) await connect(); else { message('PC encontrado. Digite o código mostrado nele.'); focusControl($('code')); }
 }); };
@@ -843,8 +843,8 @@ function handleRemoteNavigation(event) {
   if (event.keyCode === 10009 || event.key === 'Escape') {
     event.preventDefault();
     if (event.repeat) return;
-    if ($('firstRun') && !$('firstRun').hidden) { if (window.LGFirstRun) window.LGFirstRun.back(); return; }
-    if ($('advanced') && !$('advanced').hidden) { if (window.LGAdvanced) window.LGAdvanced.close(); return; }
+    if ($('firstRun') && !$('firstRun').hidden) { if (window.SPFirstRun) window.SPFirstRun.back(); return; }
+    if ($('advanced') && !$('advanced').hidden) { if (window.SPAdvanced) window.SPAdvanced.close(); return; }
     if ($('streemuDialog') && !$('streemuDialog').hidden) $('streemuBack').click();
     else if ($('transport') && !$('transport').hidden) $('cancelTransport').click();
     else if (!$('modal').hidden) $('cancel').click();
@@ -859,11 +859,11 @@ function handleRemoteNavigation(event) {
     else if (!$('options').hidden) { $('options').hidden = true; focusSelectedGame(); }
     else if (active && active.id === 'gameSettings') focusSelectedGame();
     else if (active && ['heroPlay','heroStop','moveToTv','streemuCast','streamShortcut','settings','returnGame'].indexOf(active.id) !== -1) focusSelectedGame();
-    else if (typeof window !== 'undefined' && window.LGStream && window.LGStream.active) window.LGStream.fullscreen();
+    else if (typeof window !== 'undefined' && window.SPStream && window.SPStream.active) window.SPStream.fullscreen();
     else if (desktop) { suppressBackSound = true; api('/api/launcher/hide', {}).catch(function (e) { message(e.message); }); }
     else if (typeof tizen !== 'undefined' && !local) {
       if (libraryGames.some(function (g) { return g.running; })) run(presentationMode === 'stream' ? showStream : showHdmi);
-      else LGPlatform.tv.exit();
+      else SPPlatform.tv.exit();
     }
     else { $('options').hidden = false; focusControl($('closeOptions')); run(refreshAudio); }
     return;
@@ -933,7 +933,7 @@ function playLauncherOpen() {
 }
 if (typeof window !== 'undefined' && window.chrome && window.chrome.webview) window.chrome.webview.addEventListener('message', function (event) {
   if (event.data && /^(launcher-shown|launcher-hidden)$/.test(event.data.type)) {
-    LGNotices.clearAll();
+    SPNotices.clearAll();
     if (event.data.type === 'launcher-shown') requestAnimationFrame(playLauncherOpen);
   }
 });
@@ -1124,7 +1124,7 @@ document.addEventListener('focusin', function (event) {
 });
 function pollConnection() {
   if (!session || document.hidden || busy || needsPair || connectionPolling) return;
-  if (typeof window !== 'undefined' && window.LGStream && window.LGStream.active && !window.LGStream.menuVisible) return;
+  if (typeof window !== 'undefined' && window.SPStream && window.SPStream.active && !window.SPStream.menuVisible) return;
   if (!connected) {
     if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
     run(desktop ? refresh : connect); // Recupera também a falha inicial, mesmo com a tela Conexão visível.
@@ -1148,27 +1148,27 @@ async function initialize() {
   var token = new URLSearchParams(location.hash.slice(1)).get('desktop');
   if (local && (token || desktop)) {
     try {
-      await request(location.origin + '/desktop-session', token ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LG-Client': inputClient }, body: JSON.stringify({ token: token }) } : { headers: { 'X-LG-Client': inputClient } }, 15000);
+      await request(location.origin + '/desktop-session', token ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SP-Client': inputClient }, body: JSON.stringify({ token: token }) } : { headers: { 'X-SP-Client': inputClient } }, 15000);
       desktop = true; localStorage.setItem('desktop-client', 'true'); session = { desktop: true }; base = location.origin;
       if ($('pcHubSection')) $('pcHubSection').hidden = false;
       $('streamShortcut').hidden = true; $('streamSettings').hidden = true; if ($('advancedEntry')) $('advancedEntry').hidden = false;
       document.documentElement.classList.add('controller-navigation', 'desktop-launcher'); prepareLauncherSounds(); renderPadGlyphs(null);
-      history.replaceState(null, '', location.pathname); document.title = LGBrand.name + ' — PC';
+      history.replaceState(null, '', location.pathname); document.title = SPBrand.name + ' — PC';
       var back = button('Ocultar launcher', function () { return api('/api/launcher/hide', {}); }); back.id = 'returnGame'; $('dockActions').appendChild(back);
     } catch (_) {
       desktop = false; localStorage.removeItem('desktop-client');
       // Janela nativa do PC sem sessão: o host reabre com token novo em vez de deixar a tela de conexão da TV.
-      try { if (window.LGNativeDesktop && window.LGNativeDesktop.sessionLost) window.LGNativeDesktop.sessionLost(); } catch (__) { }
+      try { if (window.SPNativeDesktop && window.SPNativeDesktop.sessionLost) window.SPNativeDesktop.sessionLost(); } catch (__) { }
     }
   }
   if (session && desktop) (async function () {
     // Primeiro uso no próprio launcher; a biblioteca carrega depois (ou direto, se já configurado).
     if (document.readyState === 'loading') await new Promise(function (resolve) { document.addEventListener('DOMContentLoaded', resolve, { once: true }); });
-    if (window.LGFirstRun) { try { await window.LGFirstRun.start(); } catch (_) { $('firstRun').hidden = true; } }
+    if (window.SPFirstRun) { try { await window.SPFirstRun.start(); } catch (_) { $('firstRun').hidden = true; } }
     run(async function () { await refresh(); focusSelectedGame(); });
   })();
   else if (session) run(connect);
-  else if (!local && window.LG_BOOTSTRAP) autoPair().then(function (ok) { if (!ok) { syncSetupLook(); focusControl($('code')); } }).catch(function (e) { message(e.message); });
+  else if (!local && window.SP_BOOTSTRAP) autoPair().then(function (ok) { if (!ok) { syncSetupLook(); focusControl($('code')); } }).catch(function (e) { message(e.message); });
   else focusControl(local ? $('newCode') : $('code'));
   syncLauncher();
 }

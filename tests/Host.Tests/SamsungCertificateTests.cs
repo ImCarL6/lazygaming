@@ -3,7 +3,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using LazyGaming;
+using StreemuPlay;
 
 // Certificado Samsung sem rede real: servidor Samsung falso que assina os pedidos com uma CA de teste.
 static class SamsungCertificateTests
@@ -58,7 +58,7 @@ static class SamsungCertificateTests
         Assert(key.KeySize == 2048 && parsed.SubjectName.Name.Contains("CN=TizenSDK"), "RSA 2048 e CN=TizenSDK");
         key.Dispose();
 
-        var root = Path.Combine(Path.GetTempPath(), "lg-samsungcert-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "sp-samsungcert-" + Guid.NewGuid().ToString("N"));
         try {
             var fake = new FakeSamsung();
             var certs = new SamsungCertificates(new HttpClient(fake), root);
@@ -93,7 +93,7 @@ static class SamsungCertificateTests
             Assert(SamsungCertificates.ExplainError(429, "").Contains("excesso"), "limite de pedidos explicado");
 
             // O assinador da Tizen CLI é Java: o keytool do JDK local precisa abrir o .p12.
-            var keytool = Path.Combine(Environment.GetEnvironmentVariable("LAZYGAMING_JDK") ?? @"C:\Users\carlo\Documents\Codex\2026-10-23\cim\work\tizen\sdk\jdk", "bin", "keytool.exe");
+            var keytool = Path.Combine(Environment.GetEnvironmentVariable("STREEMUPLAY_JDK") ?? @"C:\Users\carlo\Documents\Codex\2026-10-23\cim\work\tizen\sdk\jdk", "bin", "keytool.exe");
             if (File.Exists(keytool)) {
                 var psi = new System.Diagnostics.ProcessStartInfo(keytool) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
                 foreach (var a in new[] { "-list", "-keystore", certs.AuthorFile, "-storetype", "pkcs12", "-storepass", authorPassword }) psi.ArgumentList.Add(a);

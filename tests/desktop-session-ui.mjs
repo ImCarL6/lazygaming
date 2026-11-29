@@ -12,11 +12,11 @@ function fixture({fail,native,token}){
  const context={URLSearchParams,Promise,Error,local:true,desktop:!token,session:null,base:'',inputClient:'c'.repeat(32),
   location:{hash:token?'#desktop='+token:'',origin:'http://127.0.0.1:47831',pathname:'/'},
   localStorage:{setItem(){},removeItem:k=>calls.removed.push(k)},history:{replaceState(){}},document:{title:'',documentElement:{classList:{add(){}}},readyState:'complete'},
-  window:native?{LGNativeDesktop:{sessionLost:()=>{calls.lost++;}}}:{},
-  LGBrand:{name:'T'},$:()=>node,button:()=>node,api:async()=>({}),run(){},syncLauncher(){},prepareLauncherSounds(){},renderPadGlyphs(){},focusControl(){},message(){},
+  window:native?{SPNativeDesktop:{sessionLost:()=>{calls.lost++;}}}:{},
+  SPBrand:{name:'T'},$:()=>node,button:()=>node,api:async()=>({}),run(){},syncLauncher(){},prepareLauncherSounds(){},renderPadGlyphs(){},focusControl(){},message(){},
   autoPair:async()=>true,syncSetupLook(){},connect(){},refresh(){},focusSelectedGame(){},
   request:async(url,options,timeout)=>{calls.requests.push({url,timeout});if(fail)throw Error('timeout');return{accepted:true};}};
- vm.createContext(context);vm.runInContext(initialize.replace(/\n\s*if \(window\.LGFirstRun\)[^\n]*/,''),context);
+ vm.createContext(context);vm.runInContext(initialize.replace(/\n\s*if \(window\.SPFirstRun\)[^\n]*/,''),context);
  return{context,calls};
 }
 let f=fixture({fail:true,native:true,token:'abc'});await f.context.initialize();

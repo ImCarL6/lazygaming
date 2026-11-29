@@ -1,6 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
-using LazyGaming;
+using StreemuPlay;
 
 if (!args.Contains("--legacy-dpi")) Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 if (args.Contains("--verify-scale")) { await LauncherScaleFixture.Run(args.Contains("--legacy-dpi")); return; }
@@ -21,12 +21,12 @@ builder.Logging.ClearProviders(); builder.WebHost.UseUrls("http://127.0.0.1:4783
 var app = builder.Build();
 app.MapGet("/", () => Results.Content("""
 <!doctype html><html style="background:transparent"><head><meta charset="utf-8"></head><body style="margin:0;font:28px Segoe UI;color:white;height:100vh;background:linear-gradient(90deg,#070c16d9,#080e1880 45%,#090e1820 80%),linear-gradient(0deg,#0a101be6,transparent 55%,#060a1280)">
-<p style="padding:36px">LazyGaming — composição nativa</p><p style="padding:36px">Menu HTML sobre superfície GPU do Windows</p>
-<script>chrome.webview.addEventListener('message',e=>{document.body.dataset.active=e.data.active});LGNativeDesktop.background(true);</script>
+<p style="padding:36px">StreemuPlay — composição nativa</p><p style="padding:36px">Menu HTML sobre superfície GPU do Windows</p>
+<script>chrome.webview.addEventListener('message',e=>{document.body.dataset.active=e.data.active});SPNativeDesktop.background(true);</script>
 </body></html>
 """, "text/html"));
 await app.StartAsync();
-using var desktop = new NativeDesktop(Path.Combine(Path.GetTempPath(), "lazygaming-native-fixture"), new("http://127.0.0.1:47834"), () => handle);
+using var desktop = new NativeDesktop(Path.Combine(Path.GetTempPath(), "streemuplay-native-fixture"), new("http://127.0.0.1:47834"), () => handle);
 await desktop.Open("http://127.0.0.1:47834/");
 await desktop.Show(Screen.PrimaryScreen!.Bounds);
 await Task.Delay(1500);
@@ -40,7 +40,7 @@ sealed class Pattern : Form {
     readonly System.Windows.Forms.Timer timer = new() { Interval = 16 };
     int tick;
     public Pattern() {
-        Text = "LazyGaming native source fixture"; FormBorderStyle = FormBorderStyle.None;
+        Text = "StreemuPlay native source fixture"; FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual; Bounds = Screen.PrimaryScreen!.Bounds; BackColor = Color.FromArgb(28, 95, 110); DoubleBuffered = true;
         timer.Tick += (_, _) => { tick++; Invalidate(); }; timer.Start();
     }

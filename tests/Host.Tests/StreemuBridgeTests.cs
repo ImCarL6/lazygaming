@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 
 // Ponte com o Streemu, etapas P1 e P2. Nada aqui toca registro, pipes, processos, monitores ou áudio reais.
 static class StreemuBridgeTests

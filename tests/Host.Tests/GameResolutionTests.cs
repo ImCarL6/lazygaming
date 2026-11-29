@@ -1,11 +1,11 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Drawing;
 
 static class GameResolutionTests
 {
     static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     public static void Run() {
-        var root = Path.Combine(Path.GetTempPath(), "lg-video-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
+        var root = Path.Combine(Path.GetTempPath(), "sp-video-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
         try {
             var path = Path.Combine(root, "settings.jkr");
             var original = "return {[\"WINDOW\"]={[\"screenmode\"]=\"Borderless\",[\"selected_display\"]=2,[\"vsync\"]=1,[\"DISPLAYS\"]={[1]={[\"w\"]=4096,},},},[\"QUEUED_CHANGE\"]={},[\"SOUND\"]={[\"volume\"]=50,},[\"language\"]=\"pt_BR\",[\"note\"]=\"brace } and \\\"quotes\\\"\",}";

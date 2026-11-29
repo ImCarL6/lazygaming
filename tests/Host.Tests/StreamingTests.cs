@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Text.Json;
 
 static class StreamingTests
@@ -6,7 +6,7 @@ static class StreamingTests
     static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     public static void Run()
     {
-        var optionsFolder = Path.Combine(Path.GetTempPath(), "lg-windowed-profile-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(optionsFolder);
+        var optionsFolder = Path.Combine(Path.GetTempPath(), "sp-windowed-profile-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(optionsFolder);
         var options = "DisplayMode = Borderless\r\nMonitor = 1\r\nResolution = 800x600\r\nWindowPosition = {\"x\":-1920,\"y\":0}\r\nWindowMaximized = false\r\nShadows = 3\r\n";
         var optionsPath = Path.Combine(optionsFolder, "options.ini"); File.WriteAllText(optionsPath, options);
         File.WriteAllText(Path.Combine(optionsFolder, "SDL3.dll"), "fixture");
@@ -20,7 +20,7 @@ static class StreamingTests
         Check(File.ReadAllText(optionsPath) == options.Replace("Shadows = 3", "Shadows = 1"), "restaurar apresentação original após várias preparações sem desfazer outras opções gráficas");
         Check(WindowedOptionsProfile.Configure(options + "DisplayMode = Windowed\r\n", new(0,0,3840,2160)) == null && WindowedOptionsProfile.Configure("DisplayMode = Borderless", new(0,0,3840,2160)) == null, "formato duplicado ou parcial não é alterado por inferência");
         Directory.Delete(optionsFolder, true);
-        var sharedFolder = Path.Combine(Path.GetTempPath(), "lg-shared-stream-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(sharedFolder);
+        var sharedFolder = Path.Combine(Path.GetTempPath(), "sp-shared-stream-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(sharedFolder);
         var controls = new StreamControls(sharedFolder);
         Check(!controls.Online, "preferências salvas não provam presença da TV");
         var preferences = new StreamPreferences(Bitrate: 10, Adaptive: false);
@@ -108,7 +108,7 @@ static class StreamingTests
         transport.Restore(); Check(!transport.Active && cable.Restorations == 1, "finalizar Stream restaura sessão");
         transport.Prepare(); Check(cable.Preparations == 2, "Cabo mantém preparação existente");
         transport.Restore(); Check(cable.Restorations == 2, "Cabo mantém restauração existente");
-        var folder = Path.Combine(Path.GetTempPath(), "lg-stream-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder);
+        var folder = Path.Combine(Path.GetTempPath(), "sp-stream-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder);
         new TransportEnvironment(new SimulatedEnvironment(), folder).Prepare("stream");
         var recovered = new TransportEnvironment(new SimulatedEnvironment(), folder);
         Check(recovered.Active && JsonSerializer.Serialize(recovered.Status).Contains("stream"), "reinício mantém transporte sem assumir HDMI");

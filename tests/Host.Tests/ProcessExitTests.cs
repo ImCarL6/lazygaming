@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Diagnostics;
 
 static class ProcessExitTests

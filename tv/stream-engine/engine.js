@@ -1,4 +1,4 @@
-/* LazyGaming lifecycle over the pinned Moonlight Tizen 1.19.0 motor. */
+/* StreemuPlay lifecycle over the pinned Moonlight Tizen 1.19.0 motor. */
 'use strict';
 // Upstream protocol diagnostics can include request URLs and certificates. Keep them private.
 console.log = console.info = console.debug = console.warn = console.error = function () {};
@@ -20,15 +20,15 @@ function handleMessage(msg) {
   else if (msg.indexOf('StatMsg: ') === 0 && Date.now() - lastStatsAt >= 1000) { lastStatsAt = Date.now(); emit('stats', msg.slice(9)); }
   else if (msg.indexOf('WarningMsg: ') === 0) emit('warning', msg.slice(12));
 }
-function stored() { try { return JSON.parse(localStorage.getItem('lg-stream-identity') || 'null'); } catch (_) { return null; } }
+function stored() { try { return JSON.parse(localStorage.getItem('sp-stream-identity') || 'null'); } catch (_) { return null; } }
 async function setup(config) {
   phase = "carregar motor"; await initialized;
   configuration = config;
   var identity = stored();
-  if (!identity) { identity = { uid: uniqueid(), cert: await sendMessage('makeCert', []) }; localStorage.setItem('lg-stream-identity', JSON.stringify(identity)); }
+  if (!identity) { identity = { uid: uniqueid(), cert: await sendMessage('makeCert', []) }; localStorage.setItem('sp-stream-identity', JSON.stringify(identity)); }
   await sendMessage('httpInit', [identity.cert.cert, identity.cert.privateKey, identity.uid]);
   host = new NvHTTP(config.address, identity.uid, config.address); host.httpPort = 47989; host.httpsPort = 47984;
-  // Public certificate arrives through the already authenticated LazyGaming channel.
+  // Public certificate arrives through the already authenticated StreemuPlay channel.
   host.ppkstr = config.certificate; host.serverUid = config.serverUid;
   phase = "identificar PC";
   try { await host.refreshServerInfo(); }
@@ -49,7 +49,7 @@ async function setup(config) {
   }
   if (host.ppkstr && host.ppkstr !== config.certificate) throw Error('Identidade do servidor divergente.');
   host.ppkstr = config.certificate; phase = 'verificar certificado'; await host.refreshServerInfo();
-  identity.trustedServerUid = config.serverUid; localStorage.setItem('lg-stream-identity', JSON.stringify(identity));
+  identity.trustedServerUid = config.serverUid; localStorage.setItem('sp-stream-identity', JSON.stringify(identity));
   emit('paired', { certificate: identity.cert.cert });
   return true;
 }

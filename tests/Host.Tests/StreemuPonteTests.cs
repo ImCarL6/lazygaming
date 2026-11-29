@@ -1,7 +1,7 @@
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json.Nodes;
-using LazyGaming;
+using StreemuPlay;
 
 // Ponte com o Streemu, P3 (pareamento) e P4 (canal e comandos). O "Streemu" aqui é um servidor falso num pipe de teste
 // (nunca o pipe real): nada toca o Streemu instalado, o registro nem janelas. A chave de teste é gerada na hora e fica só em pasta temporária.
@@ -125,7 +125,7 @@ static class StreemuPonteTests
     }
 
     static void DpapiStore() {
-        var dir = Path.Combine(Path.GetTempPath(), "lg-ponte-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(Path.GetTempPath(), "sp-ponte-" + Guid.NewGuid().ToString("N"));
         try {
             var file = Path.Combine(dir, "streemu-ponte.dat");
             var store = new DpapiKeyStore(file); var key = NewKey();
@@ -141,7 +141,7 @@ static class StreemuPonteTests
             File.WriteAllBytes(file, [1, 2, 3]);
             Check(store.Read() == null, "arquivo estragado vira não pareado, sem lançar");
             store.Save(key); store.Delete(); Check(store.Read() == null && !File.Exists(file), "apagar");
-            Check(DpapiKeyStore.DefaultPath.EndsWith(Path.Combine("LazyGaming", "streemu-ponte.dat")), "caminho em %LOCALAPPDATA%\\LazyGaming\\streemu-ponte.dat");
+            Check(DpapiKeyStore.DefaultPath.EndsWith(Path.Combine("StreemuPlay", "streemu-ponte.dat")), "caminho em %LOCALAPPDATA%\\StreemuPlay\\streemu-ponte.dat");
         } finally { try { Directory.Delete(dir, true); } catch { } }
     }
 

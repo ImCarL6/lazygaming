@@ -1,19 +1,19 @@
 using System.Drawing;
 using System.Text.Json;
 using System.Windows.Forms;
-using LazyGaming;
+using StreemuPlay;
 
 static class LauncherOpeningFixture
 {
     public static async Task Run()
     {
         static void Check(bool value, string message) { if (!value) throw new Exception(message); }
-        var data = Path.Combine(Path.GetTempPath(), "lg-opening-fixture-" + Guid.NewGuid().ToString("N"));
+        var data = Path.Combine(Path.GetTempPath(), "sp-opening-fixture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(data);
         Form? source = null;
         var ready = new TaskCompletionSource<nint>(TaskCreationOptions.RunContinuationsAsynchronously);
         var ui = new Thread(() => {
-            using var window = new Form { Text = "LazyGaming focus test", StartPosition = FormStartPosition.Manual,
+            using var window = new Form { Text = "StreemuPlay focus test", StartPosition = FormStartPosition.Manual,
                 Bounds = new Rectangle(100, 100, 480, 260) };
             source = window;
             window.Shown += (_, _) => ready.TrySetResult(window.Handle);

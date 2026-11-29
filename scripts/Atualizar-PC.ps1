@@ -1,6 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$InstallationDirectory, [switch]$VerifyOnly)
 $ErrorActionPreference = 'Stop'
-$Brand = 'Streemu Play' # nome exibido; identificadores tecnicos continuam LazyGaming
+$Brand = 'Streemu Play' # nome exibido; identificadores tecnicos continuam StreemuPlay
 # Run from the NEW extracted package. User data stays in LocalAppData.
 $source = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
 $target = [IO.Path]::GetFullPath($InstallationDirectory).TrimEnd('\')
@@ -16,7 +16,7 @@ foreach ($folder in @($source, $target)) {
 function Read-Release([string]$folder) {
     $release = Get-Content -LiteralPath (Join-Path $folder 'release.json') -Raw | ConvertFrom-Json
     $parsedVersion = $null
-    if ($release.product -ne 'LazyGaming' -or !$release.files -or ![version]::TryParse([string]$release.version, [ref]$parsedVersion)) { throw 'Pacote de atualizacao invalido.' }
+    if ($release.product -ne 'StreemuPlay' -or !$release.files -or ![version]::TryParse([string]$release.version, [ref]$parsedVersion)) { throw 'Pacote de atualizacao invalido.' }
     return $release
 }
 function Test-Release([string]$folder, $release) {
@@ -36,7 +36,7 @@ function Test-Release([string]$folder, $release) {
         }
         if ($entry.sha256 -notmatch '^[0-9a-fA-F]{64}$' -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $entry.sha256) { throw "Integridade invalida: $relative" }
     }
-    if (!$seen.ContainsKey((Join-Path $folder 'LazyGaming.Host.exe'))) { throw 'Executavel ausente do pacote.' }
+    if (!$seen.ContainsKey((Join-Path $folder 'StreemuPlay.Host.exe'))) { throw 'Executavel ausente do pacote.' }
 }
 $next = Read-Release $source
 $previous = Read-Release $target
@@ -44,12 +44,12 @@ if ([version]$next.version -le [version]$previous.version) { throw 'A atualizaca
 if ($next.runtime -ne $previous.runtime) { throw 'Use um pacote para a mesma arquitetura da instalacao.' }
 Test-Release $source $next
 if ($VerifyOnly) { Write-Output 'PASS: versao, arquitetura, caminhos e integridade do novo pacote.'; return }
-$data = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'LazyGaming'
+$data = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'StreemuPlay'
 if (Test-Path -LiteralPath (Join-Path $data 'session.json')) { throw 'Encerre o jogo pelo launcher e aguarde a restauracao das telas antes de atualizar.' }
 function Assert-Closed {
-    foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name='LazyGaming.Host.exe'")) {
+    foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe'")) {
         if (!$process.ExecutablePath) { throw "Nao foi possivel conferir o auxiliar aberto. Feche o $Brand antes de atualizar." }
-        if ([IO.Path]::GetFullPath($process.ExecutablePath) -eq (Join-Path $target 'LazyGaming.Host.exe')) { throw "Feche o $Brand antes de atualizar. Nenhum processo foi encerrado." }
+        if ([IO.Path]::GetFullPath($process.ExecutablePath) -eq (Join-Path $target 'StreemuPlay.Host.exe')) { throw "Feche o $Brand antes de atualizar. Nenhum processo foi encerrado." }
     }
 }
 Assert-Closed
@@ -73,7 +73,7 @@ foreach ($path in @($stage,$backup)) { if ((Split-Path -Parent ([IO.Path]::GetFu
 Move-Item -LiteralPath $target -Destination $backup
 try {
     Move-Item -LiteralPath $stage -Destination $target
-    $versionOutput = & (Join-Path $target 'LazyGaming.Host.exe') --package-version | Out-String
+    $versionOutput = & (Join-Path $target 'StreemuPlay.Host.exe') --package-version | Out-String
     if ($LASTEXITCODE -ne 0 -or ([string]$versionOutput).Trim() -ne $next.version) { throw 'O novo executavel nao confirmou a versao.' }
 } catch {
     if (Test-Path -LiteralPath $target) { Move-Item -LiteralPath $target -Destination ($stage + '.failed') }

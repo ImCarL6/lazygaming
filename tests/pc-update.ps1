@@ -1,13 +1,13 @@
 $ErrorActionPreference = 'Stop'
-$root = Join-Path ([IO.Path]::GetTempPath()) ('lg-update-' + [guid]::NewGuid().ToString('N'))
+$root = Join-Path ([IO.Path]::GetTempPath()) ('sp-update-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
 $source = Join-Path $root 'nova versao & [pacote]'
-$target = Join-Path $root ('OneDrive - Equipe Jo' + [char]0x00e3 + 'o\Area de Trabalho\LazyGaming (amigos)')
+$target = Join-Path $root ('OneDrive - Equipe Jo' + [char]0x00e3 + 'o\Area de Trabalho\StreemuPlay (amigos)')
 New-Item -ItemType Directory -Path $source,$target -Force | Out-Null
 function Assert($value, $message) { if (!$value) { throw $message } }
 function Manifest([string]$folder, [string]$version) {
-    @{ product='LazyGaming'; version=$version; runtime='win-x64'; files=@(
-        @{path='LazyGaming.Host.exe';sha256=(Get-FileHash -LiteralPath (Join-Path $folder 'LazyGaming.Host.exe')).Hash},
+    @{ product='StreemuPlay'; version=$version; runtime='win-x64'; files=@(
+        @{path='StreemuPlay.Host.exe';sha256=(Get-FileHash -LiteralPath (Join-Path $folder 'StreemuPlay.Host.exe')).Hash},
         @{path='payload.txt';sha256=(Get-FileHash -LiteralPath (Join-Path $folder 'payload.txt')).Hash}
     ) } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $folder 'release.json') -Encoding UTF8
 }
@@ -23,15 +23,15 @@ function Refused([scriptblock]$action, [string]$message) { $failed=$false; try {
 try {
     # Only redirect the data directory in the fixture copy; never inspect real session/profile.
     $script = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/Atualizar-PC.ps1'))
-    $needle = '$data = Join-Path ([Environment]::GetFolderPath(''LocalApplicationData'')) ''LazyGaming'''
+    $needle = '$data = Join-Path ([Environment]::GetFolderPath(''LocalApplicationData'')) ''StreemuPlay'''
     Assert ($script.Contains($needle)) 'fixture must redirect exactly the data directory'
     [IO.File]::WriteAllText((Join-Path $source 'Atualizar-PC.ps1'), $script.Replace($needle, '$data = Join-Path $PSScriptRoot ''fixture-data'''))
     $cs = Join-Path $root 'Fixture.cs'
     [IO.File]::WriteAllText($cs, 'class Fixture { static void Main(string[] a) { if(a.Length>0 && a[0]=="--hold") { System.Threading.Thread.Sleep(30000); return; } System.Console.WriteLine("0.18.0"); } }')
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    & $compiler /nologo /target:exe ('/out:' + (Join-Path $source 'LazyGaming.Host.exe')) $cs
+    & $compiler /nologo /target:exe ('/out:' + (Join-Path $source 'StreemuPlay.Host.exe')) $cs
     Assert ($LASTEXITCODE -eq 0) 'fixture compile'
-    Copy-Item -LiteralPath (Join-Path $source 'LazyGaming.Host.exe') -Destination $target
+    Copy-Item -LiteralPath (Join-Path $source 'StreemuPlay.Host.exe') -Destination $target
     Set-Content -LiteralPath (Join-Path $source 'payload.txt') -Value 'new'
     Set-Content -LiteralPath (Join-Path $target 'payload.txt') -Value 'old'
     Manifest $source '0.18.0'; Manifest $target '0.17.0'
@@ -44,12 +44,12 @@ try {
     Set-Content -LiteralPath (Join-Path $source 'fixture-data/session.json') -Value '{}'
     Refused { Update } 'pending session must block'
     Remove-Item -LiteralPath (Join-Path $source 'fixture-data/session.json')
-    $fixture = Start-Process -FilePath (Join-Path $target 'LazyGaming.Host.exe') -ArgumentList '--hold' -WindowStyle Hidden -PassThru
+    $fixture = Start-Process -FilePath (Join-Path $target 'StreemuPlay.Host.exe') -ArgumentList '--hold' -WindowStyle Hidden -PassThru
     try { Refused { Update } 'running verified helper must block' }
     finally { if (!$fixture.HasExited) { $fixture.Kill(); $fixture.WaitForExit() }; $fixture.Dispose() }
     Update | Out-Null
     Assert ((Get-Content -LiteralPath (Join-Path $target 'payload.txt')) -eq 'new') 'new payload installed'
-    Assert (@(Get-ChildItem -LiteralPath (Split-Path -Parent $target) -Directory -Filter 'LazyGaming (amigos).backup-*').Count -eq 1) 'previous version retained'
+    Assert (@(Get-ChildItem -LiteralPath (Split-Path -Parent $target) -Directory -Filter 'StreemuPlay (amigos).backup-*').Count -eq 1) 'previous version retained'
     Refused { Update -Verify } 'same version must fail'
     # Trigger the post-swap version failure: valid hashes but an exe claiming the old version.
     Set-Content -LiteralPath (Join-Path $source 'payload.txt') -Value 'next'
@@ -73,6 +73,6 @@ try {
     Write-Output 'PASS: isolated updater integrity/path/session/process guards, cloud-style Unicode paths, safe junction refusal, successful upgrade, backup and rollback.'
 } finally {
     $full = [IO.Path]::GetFullPath($root)
-    if (!$full.StartsWith([IO.Path]::GetTempPath(),[StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $full) -notlike 'lg-update-*') { throw 'Unexpected fixture cleanup path' }
+    if (!$full.StartsWith([IO.Path]::GetTempPath(),[StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $full) -notlike 'sp-update-*') { throw 'Unexpected fixture cleanup path' }
     Remove-Item -LiteralPath $full -Recurse -Force
 }

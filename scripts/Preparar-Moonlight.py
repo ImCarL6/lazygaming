@@ -14,7 +14,7 @@ def adapt_javascript(text):
     end = '\nfunction onWindowLoad() {'
     if text.count(guard) != 1 or text.count(start) != 1 or text.count(end) != 1:
         raise ValueError('Código de deep link/serviço divergente; revisar antes de adaptar.')
-    text = text.replace(guard, 'function handleDeepLink() {\n  // LazyGaming: AppControl independente do serviço opcional de Smart Hub.')
+    text = text.replace(guard, 'function handleDeepLink() {\n  // StreemuPlay: AppControl independente do serviço opcional de Smart Hub.')
     first, last = text.index(start), text.index(end)
     if first >= last:
         raise ValueError('Ordem inesperada das funções do Moonlight.')

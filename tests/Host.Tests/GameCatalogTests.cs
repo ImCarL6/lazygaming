@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Net;
 using System.Text.Json;
 using System.Drawing;
@@ -30,7 +30,7 @@ static class GameCatalogTests
     }
     public static async Task Run()
     {
-        var root = Path.Combine(Path.GetTempPath(), "lg-catalog-tests-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "sp-catalog-tests-" + Guid.NewGuid().ToString("N"));
         try {
             var handler = new CatalogHttp(); using var http = new HttpClient(handler);
             var catalog = new GameCatalog(root, http);

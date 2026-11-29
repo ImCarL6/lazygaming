@@ -5,7 +5,7 @@ let now = 0, next = 0; const tasks = new Map(), events = {};
 const context = {Map, Array, document:{addEventListener:(name,fn)=>events[name]=fn},
   setTimeout:(fn,ms)=>{tasks.set(++next,{fn,at:now+ms});return next;}, clearTimeout:id=>tasks.delete(id)};
 vm.createContext(context); vm.runInContext(readFileSync('tv/notices.js','utf8'), context);
-const notices=context.LGNotices, main={textContent:''}, advanced={textContent:''}, dialog={textContent:''};
+const notices=context.SPNotices, main={textContent:''}, advanced={textContent:''}, dialog={textContent:''};
 function tick(ms) { now+=ms; for(const [id,task] of [...tasks]) if(task.at<=now){tasks.delete(id);task.fn();} }
 notices.show(main,'Preparando a TV e abrindo o jogo…'); tick(2500);
 assert.ok(main.textContent); notices.show(main, main.textContent); tick(300);
@@ -22,7 +22,7 @@ notices.changed('status','Não foi possível abrir o jogo',main); assert.equal(m
 notices.show(main,'Áudio'); notices.clearAll(); notices.show(main,'Novo aviso'); tick(2800); assert.equal(main.textContent,'');
 for(const file of ['tv/index.html','tv/hub.html']) assert.ok(readFileSync(file,'utf8').includes('src="notices.js"'),'ambas as interfaces carregam a mesma política');
 const app=readFileSync('tv/app.js','utf8');
-assert.ok(app.includes("LGNotices.changed('game-status'")); assert.ok(app.includes('launcher-shown|launcher-hidden'));
+assert.ok(app.includes("SPNotices.changed('game-status'")); assert.ok(app.includes('launcher-shown|launcher-hidden'));
 const elements={message:main,connection:{},setup:{},library:{},volumeButton:{}};
 const status={state:{games:[],startError:'Falha de abertura',environment:{mode:'cable',note:''}}};
 Object.assign(context,{$:id=>elements[id],api:async()=>status,renderGames(){},syncSetupLook(){},updateLiveBackground(){},renderPadGlyphs(){},

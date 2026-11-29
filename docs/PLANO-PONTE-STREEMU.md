@@ -6,7 +6,7 @@
 
 - **O launcher se adapta ao Streemu, nunca o contrário.** Opções de FPS, som e privacidade vêm de `capacidades`; nada fixo no código do launcher.
 - **Os dois continuam independentes.** Sem Streemu instalado ou sem pareamento, nada da ponte aparece e nada do launcher muda.
-- **Isolamento:** todo código da ponte fica num lugar só (`src/LazyGaming.Host/Streemu/`), atrás de uma interface pequena (`IStreemuBridge`). O resto do launcher só conhece `Disponivel`, `Pareado`, `EstadoLive`, `Transmitir(...)`, `Encerrar()` e o evento `LiveMudou`. Trocar o transporte ou a versão do contrato mexe só nessa pasta.
+- **Isolamento:** todo código da ponte fica num lugar só (`src/StreemuPlay.Host/Streemu/`), atrás de uma interface pequena (`IStreemuBridge`). O resto do launcher só conhece `Disponivel`, `Pareado`, `EstadoLive`, `Transmitir(...)`, `Encerrar()` e o evento `LiveMudou`. Trocar o transporte ou a versão do contrato mexe só nessa pasta.
 - **Tela e áudio do PC são do Streemu enquanto a live estiver no ar.**
 
 ## Etapas
@@ -33,7 +33,7 @@ Corrige o risco de captura mesmo antes da ponte, inclusive para quem inicia a li
 
 - [x] Central (PcHub): seção **Streemu** com "Conectar ao Streemu" / "Conectado · Desconectar" (e "Streemu não instalado"). `PcHub.StreemuSnapshot` + `/api/hub/streemu*` + `tv/hub.html`/`hub.js`; teste `tests/hub-streemu.mjs`.
 - [x] Gera pedido + código de 6 dígitos, abre `streemu://conectar?v=1&pedido=<id>`, mostra o código na Central e espera no canal.
-- [x] Guarda a chave com DPAPI (`ProtectedData`, `CurrentUser`) em `%LOCALAPPDATA%\LazyGaming\streemu-ponte.dat` (vai para a pasta nova no rebrand). Nunca em log nem no `settings.json`.
+- [x] Guarda a chave com DPAPI (`ProtectedData`, `CurrentUser`) em `%LOCALAPPDATA%\StreemuPlay\streemu-ponte.dat` (vai para a pasta nova no rebrand). Nunca em log nem no `settings.json`.
 - [x] `desconectado` vindo do Streemu (aviso no canal ou "não pareado" no desafio) apaga a chave local; o `nome` enviado no pedido é só apelido ("Streemu Play") e nada depende dele.
 
 ### P4. Canal e comandos (depende da spec aprovada)
@@ -59,7 +59,7 @@ Corrige o risco de captura mesmo antes da ponte, inclusive para quem inicia a li
 - **Privacidade, FPS e som** vêm só de `capacidades`; a TV lembra a última privacidade escolhida (por ser a única que o Streemu não devolve). Hoje o Streemu oferece só "aberta".
 - **O pid vem da sessão de jogo do launcher** (`GameService.RunningPid`: um único processo identificado, o mesmo que o launcher usa para fechar e restaurar), nunca da interface. Jogo sem processo identificado (aberto por `steam://` ou emulador que ainda não apareceu como processo) ou com mais de uma instância: a TV **não oferece Transmitir** até haver um. Falta medir quais jogos reais caem aqui.
 - **D3** abre `streemu://ponte` pelo `IStreemuBridge.Abrir`; o `streemu://` puro traria a janela para a frente.
-- **Nome do launcher na interface:** neste branch não existe constante de marca (`Brand`/`LGBrand`); os textos novos da TV só dizem "Streemu", e o apelido "Streemu Play" fica em `StreemuWire.LauncherName` (C#). Quando a constante chegar, trocar ali.
+- **Nome do launcher na interface:** neste branch não existe constante de marca (`Brand`/`SPBrand`); os textos novos da TV só dizem "Streemu", e o apelido "Streemu Play" fica em `StreemuWire.LauncherName` (C#). Quando a constante chegar, trocar ali.
 
 ### P6. Teste de campo
 
@@ -69,5 +69,5 @@ Corrige o risco de captura mesmo antes da ponte, inclusive para quem inicia a li
 ## Fora deste plano (próximos, separados)
 
 - **Release do launcher:** versão num só lugar (`Directory.Build.props`, lida pelo `tv/config.xml` e pelo UserAgent); juntar `Publicar-PC`/`Distribuir-PC`; escolher um iniciador; workflow por tag com zip, instalador e `versao.json`; scripts de jogos (Pokopia) para `scripts/jogos/`; conferir os `.crt`/`.cer` versionados contra o `*.crt` do `.gitignore`.
-- **Rebrand para `streemu-launcher`:** constante de marca na interface → namespaces/exe `Streemu.Launcher.*` → migrar `%LOCALAPPDATA%\LazyGaming` → id do app da TV por último (exige reinstalar na TV) → checagem do nome antigo no CI.
+- **Rebrand para `streemu-launcher`:** constante de marca na interface → namespaces/exe `Streemu.Launcher.*` → migrar `%LOCALAPPDATA%\StreemuPlay` → id do app da TV por último (exige reinstalar na TV) → checagem do nome antigo no CI.
 - **Git:** trazer `pc-0.23-amigos` (0.28.x) para a `main` (0.17.0) antes de abrir branches da ponte.

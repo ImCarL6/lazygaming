@@ -6,11 +6,11 @@ param()
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot)).TrimEnd('\')
 $taskPrefix = $taskRoot + '\'
-$taskProject = Join-Path $taskRoot 'src\LazyGaming.Host\LazyGaming.Host.csproj'
+$taskProject = Join-Path $taskRoot 'src\StreemuPlay.Host\StreemuPlay.Host.csproj'
 if (!(Test-Path -LiteralPath $taskProject -PathType Leaf) -or
-    !(Test-Path -LiteralPath (Join-Path $taskRoot 'LazyGaming.slnx') -PathType Leaf) -or
+    !(Test-Path -LiteralPath (Join-Path $taskRoot 'StreemuPlay.slnx') -PathType Leaf) -or
     !(Test-Path -LiteralPath (Join-Path $taskRoot '.git'))) {
-    throw 'Nao foi possivel confirmar a raiz do projeto LazyGaming.'
+    throw 'Nao foi possivel confirmar a raiz do projeto StreemuPlay.'
 }
 
 [xml]$taskXml = Get-Content -LiteralPath $taskProject -Raw
@@ -31,8 +31,8 @@ function Add-CleanupTarget([string]$RelativePath, [string]$Group) {
 }
 
 # Materiais recentes e recuperacao ainda util permanecem nos caminhos originais.
-$taskKeepOutputs = @('distribution', 'Sons do LazyGaming', 'Sons do LazyGaming.zip',
-    'exportar-sons-lazygaming.py', 'Restaurar-Tizen-Original.ps1')
+$taskKeepOutputs = @('distribution', 'Sons do StreemuPlay', 'Sons do StreemuPlay.zip',
+    'exportar-sons-streemuplay.py', 'Restaurar-Tizen-Original.ps1')
 $taskOutputRoot = Join-Path $taskRoot 'outputs'
 if (Test-Path -LiteralPath $taskOutputRoot) {
     foreach ($item in Get-ChildItem -LiteralPath $taskOutputRoot -Force) {
@@ -69,10 +69,10 @@ if (Test-Path -LiteralPath $taskDistribution) {
     }
 }
 
-# Nao remove dist inteiro: uma futura publicacao em dist\LazyGaming e preservada.
+# Nao remove dist inteiro: uma futura publicacao em dist\StreemuPlay e preservada.
 Add-CleanupTarget 'dist\lixostream-0.1.12.zip' 'Arquivo antigo de distribuicao'
 Add-CleanupTarget '.codex-remote-attachments' 'Anexos antigos de investigacao'
-foreach ($project in @('src\LazyGaming.Core', 'src\LazyGaming.Host', 'src\LazyGaming.Platform.Windows',
+foreach ($project in @('src\StreemuPlay.Core', 'src\StreemuPlay.Host', 'src\StreemuPlay.Platform.Windows',
     'tests\Core.Tests', 'tests\Host.Tests', 'tests\NativeDesktopFixture')) {
     foreach ($generated in @('bin', 'obj', '__pycache__')) {
         Add-CleanupTarget ($project + '\' + $generated) 'Cache de compilacao regeneravel'
@@ -129,7 +129,7 @@ foreach ($target in $taskTargets) {
             $caHash = (Get-FileHash -LiteralPath $entry.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             $knownCa = $false
             foreach ($caName in @('vd_tizen_dev_author_ca.cer', 'vd_tizen_dev_public2.crt')) {
-                $sourceCa = Join-Path $taskRoot ('src\LazyGaming.Host\SamsungCA\' + $caName)
+                $sourceCa = Join-Path $taskRoot ('src\StreemuPlay.Host\SamsungCA\' + $caName)
                 if ($caHash -eq (Get-FileHash -LiteralPath $sourceCa -Algorithm SHA256).Hash.ToLowerInvariant()) { $knownCa = $true }
             }
             $curlBundle = Join-Path $taskRoot 'outputs\upstream\moonlight-source-1.19.0\wasm\static\curl\ca-bundle.crt'

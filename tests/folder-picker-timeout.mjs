@@ -4,7 +4,7 @@ import vm from 'node:vm';
 
 const source = readFileSync('tv/app.js', 'utf8');
 const requests = [];
-const context = {desktop:true, base:'http://127.0.0.1:47832', LGCrypto:{nonce:()=> 'fixture'},
+const context = {desktop:true, base:'http://127.0.0.1:47832', SPCrypto:{nonce:()=> 'fixture'},
   request:async (url, options, timeout) => { requests.push({url, options, timeout}); return {path:null}; }};
 vm.createContext(context);
 vm.runInContext(source.slice(source.indexOf('async function api('), source.indexOf('function button(')), context);

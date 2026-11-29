@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-internal static class LazyGamingStarter
+internal static class StreemuPlayStarter
 {
     const string Marca = "Streemu Play"; // nome que a pessoa lê
     internal sealed class CheckResult {
@@ -30,21 +30,21 @@ internal static class LazyGamingStarter
                 object value;
                 if (values.TryGetValue("selfContained",out value) && value is bool && (bool)value) return true;
             }
-            var config=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(directory,"LazyGaming.Host.runtimeconfig.json")));
+            var config=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(directory,"StreemuPlay.Host.runtimeconfig.json")));
             var runtime=(Dictionary<string,object>)config["runtimeOptions"];
             return runtime.ContainsKey("includedFrameworks");
         } catch { return false; }
     }
     internal static CheckResult Check(string directory) {
         if (!Environment.Is64BitOperatingSystem) return Failure("Este pacote precisa do Windows de 64 bits.",null);
-        foreach (string name in new[] { "LazyGaming.Host.exe","LazyGaming.Host.dll","LazyGaming.Host.runtimeconfig.json","LazyGaming.Host.deps.json",
+        foreach (string name in new[] { "StreemuPlay.Host.exe","StreemuPlay.Host.dll","StreemuPlay.Host.runtimeconfig.json","StreemuPlay.Host.deps.json",
             "Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","wwwroot/index.html","wwwroot/hub.html" })
             if (!File.Exists(Path.Combine(directory,name))) return Failure("Alguns arquivos do " + Marca + " estão ausentes. Extraia novamente o ZIP completo para uma pasta local.",null);
         bool complete=SelfContained(directory);
         if (complete) foreach(string name in new[]{"hostfxr.dll","hostpolicy.dll","coreclr.dll","System.Private.CoreLib.dll"})
             if(!File.Exists(Path.Combine(directory,name))) return Failure("O pacote que inclui o .NET está incompleto. Extraia novamente o ZIP completo.",null);
         try {
-            var start=new ProcessStartInfo(Path.Combine(directory,"LazyGaming.Host.exe"),"--check-dependencies") {
+            var start=new ProcessStartInfo(Path.Combine(directory,"StreemuPlay.Host.exe"),"--check-dependencies") {
                 WorkingDirectory=directory,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true
             };
             start.EnvironmentVariables["DOTNET_DISABLE_GUI_ERRORS"]="1"; // This child only, never machine/user settings.
@@ -99,7 +99,7 @@ internal static class LazyGamingStarter
         if(!result.Ready) { Explain(result);return 1; }
         string option=Array.IndexOf(args,"--hub")>=0 || !result.WebView2Available?"--open-hub":"--open-launcher";
         try {
-            using(var process=Process.Start(new ProcessStartInfo(Path.Combine(directory,"LazyGaming.Host.exe"),option) {
+            using(var process=Process.Start(new ProcessStartInfo(Path.Combine(directory,"StreemuPlay.Host.exe"),option) {
                 WorkingDirectory=directory,UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden
             })) {
                 if(process.WaitForExit(1000) && process.ExitCode!=0) {

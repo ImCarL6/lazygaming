@@ -1,11 +1,11 @@
-using LazyGaming;
+using StreemuPlay;
 
 // Emulador: uma capa por jogo, arquivos do mesmo jogo viram escolha de idioma; o emulador sozinho não vira jogo.
 static class EmulatorLibraryTests
 {
     static void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
     public static void Run() {
-        var root = Path.Combine(Path.GetTempPath(), "lg-emu-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "sp-emu-" + Guid.NewGuid().ToString("N"));
         try {
             var emu = Path.Combine(root, "PokeDinner-Eglantine-2.5.0", "eglantine.exe"); Directory.CreateDirectory(Path.GetDirectoryName(emu)!); File.WriteAllText(emu, "");
             Directory.CreateDirectory(Path.Combine(root, "NUP"));
@@ -52,7 +52,7 @@ static class EmulatorLibraryTests
     sealed class EncyclopediaHandler : HttpMessageHandler {
         public int ImageRequests;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-            if (!request.Headers.UserAgent.ToString().StartsWith("LazyGaming/", StringComparison.Ordinal))
+            if (!request.Headers.UserAgent.ToString().StartsWith("StreemuPlay/", StringComparison.Ordinal))
                 return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden));
             if (request.RequestUri!.Host == "en.wikipedia.org")
                 return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("""{"query":{"pages":{"1":{"title":"Pokémon Pokopia","index":1,"original":{"source":"https://upload.wikimedia.org/test-cover.png"}}}}}""") });

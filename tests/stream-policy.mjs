@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 const ctx = {}; vm.createContext(ctx); vm.runInContext(readFileSync('tv/stream-policy.js','utf8'),ctx);
-const profile = ctx.LGStreamPolicy.profile;
+const profile = ctx.SPStreamPolicy.profile;
 assert.equal(profile({width:2560,height:1440},{}).width,2560);
 assert.equal(profile({width:2560,height:1440},{}).bitrate,20);
 assert.equal(profile({width:2560,height:1440},{resolution:'3840x2160'}).width,2560,'4K não inventa detalhe de origem1440p');
@@ -10,7 +10,7 @@ assert.equal(profile({width:3840,height:2160},{},{width:1920,height:1080}).heigh
 assert.equal(profile({width:2560,height:1440},{resolution:'1920x1080',fps:30,bitrate:20}).fps,30);
 assert.throws(()=>profile({width:2560,height:1440},{bitrate:150}));
 assert.throws(()=>profile(null,{}));
-const policy = ctx.LGStreamPolicy;
+const policy = ctx.SPStreamPolicy;
 assert.equal(policy.adaptive({}), true);
 assert.equal(policy.adaptive({bitrate:10}), false, 'bitrate manual não é sobrescrito');
 assert.equal(policy.adaptive({adaptive:false}), false);

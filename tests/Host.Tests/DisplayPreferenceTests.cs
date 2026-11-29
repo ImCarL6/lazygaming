@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Diagnostics;
 
 static class DisplayPreferenceTests
@@ -6,7 +6,7 @@ static class DisplayPreferenceTests
     static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     public static async Task Run()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "lg-display-preference-" + Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(Path.GetTempPath(), "sp-display-preference-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var file = Path.Combine(directory, "display-profile.json");
         try {

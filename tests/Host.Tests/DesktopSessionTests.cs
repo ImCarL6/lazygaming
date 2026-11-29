@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 
 // Sessão da janela do PC: o token é de uso único, então a janela que não o trocou por cookie
 // precisa de um token novo e de um endereço que recarregue a página (não só o fragmento).

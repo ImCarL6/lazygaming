@@ -4,8 +4,8 @@ import { X509Certificate } from 'node:crypto';
 // Somente estas duas CAs públicas, identificadas pelo certificado DER. Chaves e
 // certificados pessoais continuam proibidos, inclusive dentro de SamsungCA.
 const publicCa = new Map([
-  ['src/LazyGaming.Host/SamsungCA/vd_tizen_dev_author_ca.cer','5079196a1c32872a8bce74523fc12ad3557e2d87c56fafba7c6d09dced13b710'],
-  ['src/LazyGaming.Host/SamsungCA/vd_tizen_dev_public2.crt','bf18859eb024cc1d63f008dcddd643077b0de53e958f35993ff0088d1a1d31ae']
+  ['src/StreemuPlay.Host/SamsungCA/vd_tizen_dev_author_ca.cer','5079196a1c32872a8bce74523fc12ad3557e2d87c56fafba7c6d09dced13b710'],
+  ['src/StreemuPlay.Host/SamsungCA/vd_tizen_dev_public2.crt','bf18859eb024cc1d63f008dcddd643077b0de53e958f35993ff0088d1a1d31ae']
 ]);
 
 // Inspect the actual Git index, not untracked private data or a different working copy.

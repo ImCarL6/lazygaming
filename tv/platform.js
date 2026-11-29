@@ -1,6 +1,6 @@
 /* Platform effects shared by the Tizen package and the Windows webview.
    No pairing keys, process/window identifiers or commands cross this adapter. */
-var LGPlatform = (function () {
+var SPPlatform = (function () {
   'use strict';
   var tv = {
     networkIp: function () { try { return webapis.network.getIp(); } catch (_) { return ''; } },

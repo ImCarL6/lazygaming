@@ -17,7 +17,7 @@ flowchart LR
     A --> TV
 ```
 
-Separar no projeto derivado: cliente de API; estado e navegação; adaptador da TV; configuração local do PC. Evitar espalhar mudanças de fabricante por todos os arquivos compartilhados. O `LGPlatform` atual oferece referência para IP, fontes HDMI, seleção de entrada, viewer, encerramento e fundo; ainda não é um contrato multiplataforma completo. Revisar também detecção `desktop`, eventos, visibilidade e referências diretas a Tizen/Web APIs nos demais arquivos.
+Separar no projeto derivado: cliente de API; estado e navegação; adaptador da TV; configuração local do PC. Evitar espalhar mudanças de fabricante por todos os arquivos compartilhados. O `SPPlatform` atual oferece referência para IP, fontes HDMI, seleção de entrada, viewer, encerramento e fundo; ainda não é um contrato multiplataforma completo. Revisar também detecção `desktop`, eventos, visibilidade e referências diretas a Tizen/Web APIs nos demais arquivos.
 
 Fundo HDMI sob a biblioteca e troca automática de entrada dependem das APIs da TV real. Quando ausentes, manter fundo por arte e seleção manual de HDMI. Não adicionar streaming para encobrir ausência dessas APIs.
 
@@ -27,13 +27,13 @@ Referências executáveis: `tv/app.js` (`proof`, `api`, recuperação), `tv/cryp
 
 1. Primeiro vínculo: código gerado **no próprio PC** por `/api/local-pairing`; TV envia `POST /api/pair` com `{"code":"..."}`. Resposta contém `identity` e `key` hexadecimal. Código é temporário/de uso único. Parear novamente troca a chave; não usar esse fluxo para um navegador de QA.
 2. Antes de enviar comandos à máquina redescoberta, `GET /api/discover?challenge=...` deve confirmar a mesma identidade e prova `HMAC-SHA256(key, "discover\n" + challenge + "\n" + identity)`. IP/nome sozinhos não identificam PC confiável.
-3. Nos comandos autenticados, assinar a mensagem abaixo usando os bytes da chave hexadecimal. O resultado vai em hexadecimal minúsculo no cabeçalho `X-LG-Signature`.
+3. Nos comandos autenticados, assinar a mensagem abaixo usando os bytes da chave hexadecimal. O resultado vai em hexadecimal minúsculo no cabeçalho `X-SP-Signature`.
 
 ```text
 METHOD + "\n" + PATH_WITH_QUERY + "\n" + TIME + "\n" + NONCE + "\n" + BODY
 ```
 
-`METHOD` é GET/POST em maiúsculas; caminho começa em `/` e inclui a query exatamente enviada. `TIME` é Unix em milissegundos como texto (`X-LG-Time`); `NONCE` é novo por requisição (`X-LG-Nonce`; o cliente de referência gera 16 bytes aleatórios em 32 caracteres hex). `BODY` é o JSON UTF-8 exato transmitido; GET usa texto vazio. Não assinar uma serialização e enviar outra.
+`METHOD` é GET/POST em maiúsculas; caminho começa em `/` e inclui a query exatamente enviada. `TIME` é Unix em milissegundos como texto (`X-SP-Time`); `NONCE` é novo por requisição (`X-SP-Nonce`; o cliente de referência gera 16 bytes aleatórios em 32 caracteres hex). `BODY` é o JSON UTF-8 exato transmitido; GET usa texto vazio. Não assinar uma serialização e enviar outra.
 
 A verificação atual aceita tempo até 30 s de diferença, exige nonce de 16–100 caracteres sem quebra de linha e rejeita reutilização. O cliente deve ter relógio correto e tratar 401 sem repetir comandos com o mesmo nonce. CORS permite os cabeçalhos HMAC, mas não remove a exigência de autenticação.
 
@@ -69,7 +69,7 @@ Erros usuais: 400 para campos inválidos/confirmacão de força ausente, 401 par
 
 ## Persistência e recuperação
 
-Na referência web, o vínculo principal está em `localStorage['lazygaming']` e o independente em `localStorage['lazygaming-recovery']`. HDMI, seleção e outros ajustes têm chaves próprias. No Host, dados ficam em `%LOCALAPPDATA%/LazyGaming`.
+Na referência web, o vínculo principal está em `localStorage['streemuplay']` e o independente em `localStorage['streemuplay-recovery']`. HDMI, seleção e outros ajustes têm chaves próprias. No Host, dados ficam em `%LOCALAPPDATA%/StreemuPlay`.
 
 `POST /api/recovery/enroll` exige HMAC válido da TV na LAN; `GET /api/recovery/discover` e `POST /api/recovery/restore` usam prova própria desse vínculo. Restore gera nova chave principal e prova de resposta; preservar o vínculo independente e validar essa prova. Loopback é recusado em produção para enrolar/restaurar. Não reimplementar só pelo resumo: portar fluxo e testes juntos.
 

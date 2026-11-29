@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric import padding
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--package', type=Path, default=root / 'outputs' / 'LazyGaming.wgt')
+parser.add_argument('--package', type=Path, default=root / 'outputs' / 'StreemuPlay.wgt')
 package = parser.parse_args().package
 namespace = {'ds': 'http://www.w3.org/2000/09/xmldsig#'}
 expected = {'brand.js', 'icon.png', 'marca.png', 'app.js', 'platform.js', 'presentation.js', 'config.xml', 'crypto.js', 'index.html', 'style.css', 'stream.js', 'stream-policy.js', 'author-signature.xml', 'signature1.xml', 'LICENSE', 'THIRD_PARTY.md'}

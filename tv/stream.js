@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   var frame, ready, sequence = 0, pending = {}, active = false, menu = true, configured = false, setupConfig, applying = false, pairedHash = null;
-  var settings; try { settings = JSON.parse(localStorage.getItem('lg-stream-settings') || '{}'); } catch (_) { settings = {}; }
-  var currentProfile, sessionProfile, guard = new LGStreamPolicy.Guard(), reconnecting = false, appliedAuto = false;
+  var settings; try { settings = JSON.parse(localStorage.getItem('sp-stream-settings') || '{}'); } catch (_) { settings = {}; }
+  var currentProfile, sessionProfile, guard = new SPStreamPolicy.Guard(), reconnecting = false, appliedAuto = false;
   var sharedRevision = -1, sharedBusy = false, editing = false, saveTimer;
   var television = !desktop && !local && typeof tizen !== 'undefined';
   async function saveShared(action) {
@@ -26,7 +26,7 @@
       if (state.revision === 0 && television) { await saveShared(); return; }
       if (state.revision !== sharedRevision && !editing && !applying) { settings = state.settings; sharedRevision = state.revision; label(); }
       var status = document.getElementById('streamSharedStatus');
-      status.textContent = state.online ? (state.active ? 'Transmissão ativa na TV' : 'TV conectada') : 'Abra o ' + LGBrand.name + ' na TV para transmitir.';
+      status.textContent = state.online ? (state.active ? 'Transmissão ativa na TV' : 'TV conectada') : 'Abra o ' + SPBrand.name + ' na TV para transmitir.';
       if (!television) { document.getElementById('streamProfile').textContent = state.profile || ''; if (state.notice && !editing) note(state.notice); }
       if (television && state.command && !applying) {
         var completed = state.command.id;
@@ -45,7 +45,7 @@
   function note(text) { var e = document.getElementById('streamNote'); if (e.textContent !== text) e.textContent = text; }
   function profileLabel() { if (currentProfile) document.getElementById('streamProfile').textContent = currentProfile.width + ' × ' + currentProfile.height + ' · ' + currentProfile.fps + ' FPS · ' + currentProfile.bitrate + ' Mbps · ' + currentProfile.codec; }
   function label() {
-    document.getElementById('streamAuto').textContent = 'Qualidade: ' + (LGStreamPolicy.adaptive(settings) ? 'Automática' : 'Manual');
+    document.getElementById('streamAuto').textContent = 'Qualidade: ' + (SPStreamPolicy.adaptive(settings) ? 'Automática' : 'Manual');
     document.getElementById('streamResolution').textContent = 'Resolução: ' + (settings.resolution || 'auto').replace('auto', 'Automática');
     document.getElementById('streamBitrate').textContent = 'Bitrate: ' + (settings.bitrate || 'Automático') + (settings.bitrate ? ' Mbps' : '');
     document.getElementById('streamCodec').textContent = 'Codec: ' + (settings.codec || 'HEVC');
@@ -76,7 +76,7 @@
           if (data.value.ok) task.resolve(); else task.reject(Error(data.value.error));
         } else if (data.type === 'pair') {
           api('/api/stream/pair', { pin: data.value.pin }).catch(function (e) { message(e.message); });
-        } else if (data.type === 'paired') pairedHash = LGCrypto.sha(data.value.certificate);
+        } else if (data.type === 'paired') pairedHash = SPCrypto.sha(data.value.certificate);
         else if (data.type === 'menu') showMenu();
         else if (data.type === 'playing') { active = true; document.body.classList.add('stream-live'); }
         else if (data.type === 'stopped') { active = false; document.body.classList.remove('stream-live', 'stream-fullscreen'); }
@@ -105,10 +105,10 @@
   async function start(override) {
     if (active) { fullscreen(); return; }
     await prepare();
-    var limits = LGPlatform.tv.streamLimits();
+    var limits = SPPlatform.tv.streamLimits();
     var requested = override || sessionProfile;
-    var profile = requested ? LGStreamPolicy.profile(setupConfig.source, { resolution: requested.width + 'x' + requested.height, fps: requested.fps, bitrate: requested.bitrate, codec: requested.codec }, limits) : LGStreamPolicy.profile(setupConfig.source, settings, limits);
-    if (!override) appliedAuto = LGStreamPolicy.adaptive(settings);
+    var profile = requested ? SPStreamPolicy.profile(setupConfig.source, { resolution: requested.width + 'x' + requested.height, fps: requested.fps, bitrate: requested.bitrate, codec: requested.codec }, limits) : SPStreamPolicy.profile(setupConfig.source, settings, limits);
+    if (!override) appliedAuto = SPStreamPolicy.adaptive(settings);
     message('Conectando a transmissão…'); await command('start', profile);
     currentProfile = profile; guard.reset(Date.now()); profileLabel(); note('');
     message(''); fullscreen();
@@ -116,7 +116,7 @@
   async function apply() {
     if (applying) return; applying = true;
     try {
-      localStorage.setItem('lg-stream-settings', JSON.stringify(settings));
+      localStorage.setItem('sp-stream-settings', JSON.stringify(settings));
       sessionProfile = null;
       if (active) { await command('stop'); await start(); showMenu(); document.getElementById('options').hidden = false; focusControl(document.getElementById('streamApply')); }
       else message('Qualidade salva.');
@@ -129,7 +129,7 @@
     label(); changed(); note('Selecione Aplicar qualidade para confirmar.');
   }
   document.getElementById('streamAuto').onclick = function () {
-    var enabled = !LGStreamPolicy.adaptive(settings); settings.adaptive = enabled;
+    var enabled = !SPStreamPolicy.adaptive(settings); settings.adaptive = enabled;
     if (enabled) { settings.bitrate = 0; settings.resolution = 'auto'; }
     else if (!settings.bitrate) settings.bitrate = currentProfile ? currentProfile.bitrate : 20;
     label(); changed(); note('Selecione Aplicar qualidade para confirmar.');
@@ -159,7 +159,7 @@
   document.addEventListener('keydown', function (e) {
     if (active && !menu && (e.keyCode === 10009 || e.keyCode === 27)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) showMenu(); }
   }, true);
-  window.LGStream = { start: start, prepare: prepare, fullscreen: fullscreen, get active() { return active; }, get menuVisible() { return menu; } };
+  window.SPStream = { start: start, prepare: prepare, fullscreen: fullscreen, get active() { return active; }, get menuVisible() { return menu; } };
   document.getElementById('streamSettings').hidden = false;
   document.getElementById('streamTest').textContent = television ? 'Retomar vídeo' : 'Iniciar na TV';
   setInterval(syncShared, 2000);

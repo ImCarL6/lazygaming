@@ -1,9 +1,9 @@
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$scratch = Join-Path $env:TEMP ('lg-install-diagnostics-' + [guid]::NewGuid().ToString('N'))
+$scratch = Join-Path $env:TEMP ('sp-install-diagnostics-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null
 try {
-    $source = [IO.File]::ReadAllText((Join-Path $repo 'scripts/Instalar-LazyGaming.ps1'))
+    $source = [IO.File]::ReadAllText((Join-Path $repo 'scripts/Instalar-StreemuPlay.ps1'))
     $start = $source.IndexOf('function InstallDiagnostic(')
     $end = $source.IndexOf("InstallDiagnostic 'started'")
     . ([ScriptBlock]::Create($source.Substring($start, $end - $start)))
@@ -23,6 +23,6 @@ try {
     Write-Output 'PASS: instalador coleta etapa/codigo de falha, sem dados privados, com rotacao e falha de escrita tolerada.'
 } finally {
     $full = [IO.Path]::GetFullPath($scratch)
-    if (!$full.StartsWith([IO.Path]::GetFullPath($env:TEMP).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($full) -notlike 'lg-install-diagnostics-*') { throw 'Limpeza fora do teste.' }
+    if (!$full.StartsWith([IO.Path]::GetFullPath($env:TEMP).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($full) -notlike 'sp-install-diagnostics-*') { throw 'Limpeza fora do teste.' }
     Remove-Item -LiteralPath $full -Recurse -Force
 }

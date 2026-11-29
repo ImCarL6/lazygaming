@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Threading.Channels;
 
 // Reproduz o uso real: DualSense completo enviando relatórios contínuos (~250 Hz),

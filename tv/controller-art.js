@@ -151,5 +151,5 @@
     play(host, click, ripple, { duration: 4200, iterations: Infinity, easing: 'ease-out' });
     if (reduce) { finger.setAttribute('transform', 'translate(74 55)'); trail.setAttribute('transform', 'translate(74 55)'); cursor.setAttribute('transform', 'translate(238 44)'); }
   }
-  window.LGControllerArt = { render: render, family: family, touchpadDemo: touchpadDemo };
+  window.SPControllerArt = { render: render, family: family, touchpadDemo: touchpadDemo };
 }());

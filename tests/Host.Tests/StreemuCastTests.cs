@@ -1,5 +1,5 @@
 using System.Text.Json;
-using LazyGaming;
+using StreemuPlay;
 
 // P5: a lógica por trás dos endpoints /api/streemu/* (StreemuCast) e o pid vindo da sessão de jogo (GameService.RunningPid).
 static class StreemuCastTests
@@ -139,7 +139,7 @@ static class StreemuCastTests
     }
 
     static async Task SessionPid() {
-        var folder = Path.Combine(Path.GetTempPath(), "lazygaming-cast-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(Path.GetTempPath(), "streemuplay-cast-" + Guid.NewGuid().ToString("N"));
         try {
             var library = new GameLibrary(folder, true);
             var game = library.Games[0];

@@ -1,10 +1,10 @@
 ﻿param([switch]$Silent)
 $ErrorActionPreference = 'Stop'
-$taskBrand = 'Streemu Play' # nome que a pessoa lê; identificadores técnicos continuam LazyGaming
+$taskBrand = 'Streemu Play' # nome que a pessoa lê; identificadores técnicos continuam StreemuPlay
 $taskRoot = Split-Path -Parent $PSScriptRoot
-$taskExe = Join-Path $taskRoot 'dist\LazyGaming\LazyGaming.Host.exe'
-$taskData = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'LazyGaming'
-$taskMutex = New-Object Threading.Mutex($false, 'Local\LazyGaming.ConnectionRepair')
+$taskExe = Join-Path $taskRoot 'dist\StreemuPlay\StreemuPlay.Host.exe'
+$taskData = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'StreemuPlay'
+$taskMutex = New-Object Threading.Mutex($false, 'Local\StreemuPlay.ConnectionRepair')
 $taskLocked = $false
 
 function Get-ConnectionAddresses {
@@ -41,7 +41,7 @@ function Get-ConnectionStatus {
     $time = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString()
     $nonce = [guid]::NewGuid().ToString('N')
     $signature = Get-ConnectionSignature "GET`n/api/status`n$time`n$nonce`n" $pair.Key
-    Read-ConnectionJson 'http://127.0.0.1:47831/api/status' @{'X-LG-Time' = $time; 'X-LG-Nonce' = $nonce; 'X-LG-Signature' = $signature}
+    Read-ConnectionJson 'http://127.0.0.1:47831/api/status' @{'X-SP-Time' = $time; 'X-SP-Nonce' = $nonce; 'X-SP-Signature' = $signature}
 }
 function Test-Connection([string[]]$Addresses) {
     try {
@@ -99,7 +99,7 @@ try {
     $taskRestarted = $false
     if (!(Test-Connection $taskAddresses)) {
         Assert-NoGameForConnectionRepair
-        $taskHosts = @(Get-CimInstance Win32_Process -Filter "Name='LazyGaming.Host.exe'")
+        $taskHosts = @(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe'")
         if (@($taskHosts | Where-Object { $_.ExecutablePath -ne $taskExe }).Count -or $taskHosts.Count -gt 1) { throw 'Há outra instância do auxiliar. Nenhuma foi encerrada.' }
         $taskListeners = @(Get-NetTCPConnection -LocalPort 47831 -State Listen -ErrorAction SilentlyContinue)
         if (@($taskListeners | Where-Object { $_.OwningProcess -notin @($taskHosts.ProcessId) }).Count) { throw "Outro aplicativo está usando a conexão do $taskBrand." }
@@ -110,7 +110,7 @@ try {
             if (!$taskProcess.WaitForExit(10000)) { throw 'O auxiliar ainda não terminou. Aguarde antes de tentar novamente.' }
         }
         # Não instala arquivos, não refaz vínculos nem altera a tarefa de logon.
-        if (@(Get-CimInstance Win32_Process -Filter "Name='LazyGaming.Host.exe'").Count -eq 0) {
+        if (@(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe'").Count -eq 0) {
             $null = Start-Process -FilePath $taskExe -ArgumentList '--lan' -WorkingDirectory (Split-Path $taskExe) -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $taskRoot 'outputs\connection-host.log') -RedirectStandardError (Join-Path $taskRoot 'outputs\connection-host-error.log')
         }
         $taskRestarted = $true

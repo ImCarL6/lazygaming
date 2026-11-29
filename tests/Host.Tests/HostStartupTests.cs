@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 
 static class HostStartupTests
 {
@@ -8,7 +8,7 @@ static class HostStartupTests
         Check(!HostStartup.CanStart(47831,()=>true,()=>false),"occupied listener never permits another helper");
         Check(!HostStartup.CanStart(47831,()=>false,()=>true),"helper still starting never permits duplicate");
         Check(!HostStartup.CanStart(47831,()=>throw new InvalidOperationException(),()=>false),"unknown local state remains conservative");
-        var directory=Path.Combine(Path.GetTempPath(),"lg-instance-"+Guid.NewGuid().ToString("N"));
+        var directory=Path.Combine(Path.GetTempPath(),"sp-instance-"+Guid.NewGuid().ToString("N"));
         try {
             using(var first=HostInstanceLease.Acquire(directory)) {
                 bool refused=false;

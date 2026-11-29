@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 
 if (args.Contains("--verify-wallpapers")) { await WallpaperTests.Run(); return; }
 if (args.Contains("--verify-wallpapers-live")) { await WallpaperTests.Live(); return; }
@@ -125,7 +125,7 @@ using (var dormantBackground = new GameBackground(() => throw new Exception("lau
     Assert(await dormantBackground.Frame() == null, "captura desativada com launcher oculto");
     await dormantBackground.Tick();
 }
-var steamRoots = Path.Combine(Path.GetTempPath(), "lg-steam-roots-" + Guid.NewGuid().ToString("N"));
+var steamRoots = Path.Combine(Path.GetTempPath(), "sp-steam-roots-" + Guid.NewGuid().ToString("N"));
 var realSteam = Path.Combine(steamRoots, "Steam"); var fakeSteam = Path.Combine(steamRoots, "Mycopunk");
 Directory.CreateDirectory(Path.Combine(realSteam, "steamapps")); Directory.CreateDirectory(fakeSteam);
 File.WriteAllText(Path.Combine(realSteam, "steam.exe"), "fixture"); File.WriteAllText(Path.Combine(realSteam, "steamapps", "libraryfolders.vdf"), "fixture");
@@ -167,7 +167,7 @@ var waiting = shared.Wait(0, default); shared.Select("wilds");
 Assert(System.Text.Json.JsonSerializer.Serialize(await waiting).Contains("wilds"), "seleção acorda o outro cliente");
 Assert(ProcessImage.PathOf(Environment.ProcessId) != null, "consultar imagem com acesso limitado");
 Assert(WindowsGames.RuntimeMatches(Environment.ProcessId, Path.GetFileName(ProcessImage.PathOf(Environment.ProcessId)!)), "validar consulta WMI real da linha de comando do runtime");
-var steamFixture = Path.Combine(Path.GetTempPath(), "lazygaming-library-" + Guid.NewGuid().ToString("N"));
+var steamFixture = Path.Combine(Path.GetTempPath(), "streemuplay-library-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(Path.Combine(steamFixture, "steamapps", "common", "Example"));
 File.WriteAllText(Path.Combine(steamFixture, "steamapps", "common", "Example", "Example.exe"), "fixture, never executed");
 File.WriteAllText(Path.Combine(steamFixture, "steamapps", "appmanifest_111.acf"), "\"AppState\" { \"appid\" \"111\" \"name\" \"Example\" \"installdir\" \"Example\" \"StateFlags\" \"4\" }");
@@ -269,7 +269,7 @@ gestures.Update(new(new(1, 100, 100), new(2, 200, 100)), 700);
 Assert(gestures.Update(new(null, null), 800).Count == 0, "dois dedos não clicam sem pressão física");
 gestures.Update(new(new(1, 100, 100), null), 900); gestures.Reset();
 Assert(gestures.Update(new(null, null), 950).Count == 0, "perda de foco/sessão não gera clique pendente");
-var directory = Path.Combine(Path.GetTempPath(), "lazygaming-session-" + Guid.NewGuid().ToString("N"));
+var directory = Path.Combine(Path.GetTempPath(), "streemuplay-session-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(directory);
 var output = new FakeOutput();
 var session = new TvSession(directory, output);
@@ -293,7 +293,7 @@ output.Fail = true;
 try { session.Prepare(); throw new Exception("erro de tela ignorado"); }
 catch (InvalidOperationException) { Assert(!session.Active, "falha de preparação desfaz sessão"); }
 Console.WriteLine("PASS: REFramework fechado/preservação, relatórios USB/BT e gestos sem cliques indevidos; sessão, áudio tardio/reconectado, override manual, restauração e rollback.");
-var monitorDirectory = Path.Combine(Path.GetTempPath(), "lg-monitors-" + Guid.NewGuid().ToString("N"));
+var monitorDirectory = Path.Combine(Path.GetTempPath(), "sp-monitors-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(monitorDirectory);
 var monitorOutput = new FakeOutput(); var monitorSession = new TvSession(monitorDirectory, monitorOutput);
 monitorSession.SetMonitors(true);
@@ -320,7 +320,7 @@ monitorSession.Prepare();
 Assert(monitorOutput.Prepared && !monitorSession.DisplayControls.MonitorsEnabled, "Continuar recupera somente TV sem repetir perfil instável");
 
 foreach (bool enabled in new[] { false, true }) {
-    var streamDirectory = Path.Combine(Path.GetTempPath(), "lg-stream-display-" + Guid.NewGuid().ToString("N"));
+    var streamDirectory = Path.Combine(Path.GetTempPath(), "sp-stream-display-" + Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(streamDirectory);
     var streamOutput = new FakeOutput();
     var streamSession = new TvSession(streamDirectory, streamOutput);

@@ -1,10 +1,10 @@
-using LazyGaming;
+using StreemuPlay;
 
 static class PcSetupTests
 {
     static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     public static void Run() {
-        string root = Path.Combine(Path.GetTempPath(), "lg-pc-setup-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "sp-pc-setup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         foreach (var ip in new[]{"10.1.2.3","172.16.1.2","172.31.255.1","192.168.1.2"}) Check(PrivateNetwork.IsLocal(System.Net.IPAddress.Parse(ip)),"LAN privada aceita");
         foreach (var ip in new[]{"127.0.0.1","172.32.1.2","8.8.8.8","169.254.1.2","::1"}) Check(!PrivateNetwork.IsLocal(System.Net.IPAddress.Parse(ip)),"não expor em rede pública/loopback IPv6");
@@ -40,7 +40,7 @@ static class PcSetupTests
             Check(PcSetup.Effective(new(),PcSetup.Controller("switch-pro")).SwapConfirmBack && PcSetup.Effective(new(ControllerSource:"switch-pro"),PcSetup.Controller(null)).SwapConfirmBack,"Nintendo detected or selected uses A confirm automatically");
             Check(!PcSetup.Effective(new(Controller:new(SwapConfirmBack:true)),PcSetup.Controller("dualsense",true,true)).SwapConfirmBack,"non-Nintendo default confirms with lower button");
             Check(!PcSetup.Effective(new(ConfirmBackOverride:false),PcSetup.Controller("switch-pro")).SwapConfirmBack,"advanced override is explicit");
-            Check(DesktopReopen.Command(@"C:\Apps\LazyGaming\LazyGaming.Host.exe")=="\"C:\\Apps\\LazyGaming\\LazyGaming.Host.exe\" --open-hub","reopen protocol never passes URI input or arbitrary commands");
+            Check(DesktopReopen.Command(@"C:\Apps\StreemuPlay\StreemuPlay.Host.exe")=="\"C:\\Apps\\StreemuPlay\\StreemuPlay.Host.exe\" --open-hub","reopen protocol never passes URI input or arbitrary commands");
             var configured = PcSetup.Complete(new(),new("one","auto","keep"),[monitor],[]);
             Check(configured.SetupCompleted && configured.Controls.LegacyMicrophone,"configuração habilita recursos automáticos e grava destino");
             var shortcut = new ShortcutBinding(PadButtons.Select,"double-tap");

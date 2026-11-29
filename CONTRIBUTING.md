@@ -1,6 +1,6 @@
 # Contribuindo
 
-LazyGaming é o nome do protótipo e deve permanecer nos identificadores técnicos existentes.
+StreemuPlay é o nome do protótipo e deve permanecer nos identificadores técnicos existentes.
 
 ## Organização
 

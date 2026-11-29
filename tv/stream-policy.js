@@ -38,5 +38,5 @@
     if (this.since === null || now - this.since < 6000 || now - this.last < 30000) return null;
     var next = reduce(current); this.reset(now); return next;
   };
-  root.LGStreamPolicy = { profile: profile, adaptive: adaptive, reduce: reduce, Guard: Guard };
+  root.SPStreamPolicy = { profile: profile, adaptive: adaptive, reduce: reduce, Guard: Guard };
 }(typeof window === 'undefined' ? globalThis : window));

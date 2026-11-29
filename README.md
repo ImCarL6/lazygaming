@@ -2,7 +2,7 @@
 
 *Antes chamado LazyGaming.*
 
-**0.28.5 — versão de teste para amigos (Windows x64).** Inclui a galeria de fundos em alta resolução da Central. Instalação por usuário, configuração inicial pelo controle e relatórios automáticos de falhas/estabilidade. Os relatórios ficam em `%LOCALAPPDATA%\LazyGaming\diagnostics`, com ZIPs em `reports`; **Configurações avançadas → Relatórios de problemas** abre a pasta. A coleta é local; compartilhar o ZIP é uma ação do usuário. [Instalação, diagnóstico e limites dos testes](docs/PC-PARA-AMIGOS.md).
+**0.28.5 — versão de teste para amigos (Windows x64).** Inclui a galeria de fundos em alta resolução da Central. Instalação por usuário, configuração inicial pelo controle e relatórios automáticos de falhas/estabilidade. Os relatórios ficam em `%LOCALAPPDATA%\StreemuPlay\diagnostics`, com ZIPs em `reports`; **Configurações avançadas → Relatórios de problemas** abre a pasta. A coleta é local; compartilhar o ZIP é uma ação do usuário. [Instalação, diagnóstico e limites dos testes](docs/PC-PARA-AMIGOS.md).
 
 O Streemu Play é um launcher para escolher, abrir, continuar e encerrar jogos do PC pela TV Samsung ou por uma janela executável no Windows. Biblioteca e interface compartilhadas; DualSense conectado ao PC. HDMI é o caminho principal, com streaming Moonlight integrado como alternativa.
 
@@ -12,7 +12,7 @@ Streemu Play é o nome do produto (antes LazyGaming). Identificadores da soluç�
 
 | Referência | Situação em 28/11/2026 |
 | --- | --- |
-| Fontes | 0.28.5; última pré-release publicada: [v0.28.4](https://github.com/ImCarL6/lazygaming/releases/tag/v0.28.4). |
+| Fontes | 0.28.5; última pré-release publicada: [v0.28.4](https://github.com/Streemu/StreemuPlay/releases/tag/v0.28.4). |
 | Integração | `main` é a linha principal; mudanças entram por branches curtas e pull requests com CI aprovado. |
 | Validação | CI prepara e verifica pacotes; assinatura, instalação e aceite físico são etapas separadas. |
 
@@ -29,17 +29,17 @@ powershell -NoProfile -File scripts/Testar.ps1
 powershell -NoProfile -File scripts/Publicar-PC.ps1
 ```
 
-Instalador para compartilhar (ZIP de distribuição + `LazyGaming-Setup-<versão>.exe` via IExpress do Windows, por usuário, sem assinatura digital):
+Instalador para compartilhar (ZIP de distribuição + `StreemuPlay-Setup-<versão>.exe` via IExpress do Windows, por usuário, sem assinatura digital):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Construir-Instalador-PC.ps1
 ```
 
-O executável fica em `outputs/pc-package/LazyGaming.Host.exe`. Execute com `--lan` para disponibilizar o auxiliar na rede local. Com o auxiliar aberto, `--open-launcher` abre a interface nativa e reutiliza a instância. Os scripts não instalam serviço, tarefa automática, regra de Firewall nem alteram uma instalação existente. Se necessário, permita o executável somente na sua rede privada pelas configurações do Windows.
+O executável fica em `outputs/pc-package/StreemuPlay.Host.exe`. Execute com `--lan` para disponibilizar o auxiliar na rede local. Com o auxiliar aberto, `--open-launcher` abre a interface nativa e reutiliza a instância. Os scripts não instalam serviço, tarefa automática, regra de Firewall nem alteram uma instalação existente. Se necessário, permita o executável somente na sua rede privada pelas configurações do Windows.
 
-O pacote é dependente dos runtimes do Windows listados acima. Para uso local existente, os atalhos `Iniciar-LazyGaming.cmd` e `Abrir-LazyGaming.cmd` usam `dist/LazyGaming`; publicar em outra pasta não atualiza esses atalhos automaticamente.
+O pacote é dependente dos runtimes do Windows listados acima. Para uso local existente, os atalhos `Iniciar-StreemuPlay.cmd` e `Abrir-StreemuPlay.cmd` usam `dist/StreemuPlay`; publicar em outra pasta não atualiza esses atalhos automaticamente.
 
-Abra `Central-LazyGaming.cmd`, execute o auxiliar com `--open-hub` ou use **Configurações → Gerenciar biblioteca e pastas** no launcher PC. A Central abre no navegador do PC, com sessão local independente do controle e do vínculo da TV. O acesso deve ser aberto novamente pelo atalho após reiniciar o auxiliar; não exige novo pareamento.
+Abra `Central-StreemuPlay.cmd`, execute o auxiliar com `--open-hub` ou use **Configurações → Gerenciar biblioteca e pastas** no launcher PC. A Central abre no navegador do PC, com sessão local independente do controle e do vínculo da TV. O acesso deve ser aberto novamente pelo atalho após reiniciar o auxiliar; não exige novo pareamento.
 
 Em **Pastas e busca**, adicione pastas locais, ative ou pause a descoberta Steam e escolha busca automática a cada 1, 5, 15 ou 30 minutos. A rotina procura na pasta escolhida e nas instalações filhas, com deduplicação por instalação/processo; durante um jogo ou abertura pendente, aguarda outra oportunidade. A busca não executa jogos. Pastas indisponíveis e exclusões aparecem no resultado da busca. **Gerenciar** permite conferir arquivos, renomear, ocultar/reexibir e corrigir o caminho de um cadastro local, preservando identidade, ficha e artes. **Adicionar jogo** aceita executável direto, conteúdo Eglantine suportado e imagens locais opcionais, ou uma ficha JSON existente.
 
@@ -64,9 +64,9 @@ powershell -NoProfile -File scripts/Empacotar-TV.ps1 -TizenCli 'C:\tizen-studio\
 python scripts/Verificar-Pacote.py
 ```
 
-`StageOnly` prepara arquivos sem assinatura. A CLI gera `outputs/LazyGaming.wgt`; instalação na TV é uma etapa separada pela CLI Tizen. Atualizações de um app existente devem conservar identidade de aplicação e certificado de autor. Não substitua o certificado de uma instalação já pareada.
+`StageOnly` prepara arquivos sem assinatura. A CLI gera `outputs/StreemuPlay.wgt`; instalação na TV é uma etapa separada pela CLI Tizen. Atualizações de um app existente devem conservar identidade de aplicação e certificado de autor. Não substitua o certificado de uma instalação já pareada.
 
-Para preservar um WGT anterior, use `-OutputDirectory outputs/tizen-0.15.0` no empacotador e `--package outputs/tizen-0.15.0/LazyGaming.wgt` no verificador.
+Para preservar um WGT anterior, use `-OutputDirectory outputs/tizen-0.15.0` no empacotador e `--package outputs/tizen-0.15.0/StreemuPlay.wgt` no verificador.
 
 No primeiro uso, abra `http://127.0.0.1:47831` no PC, gere o código e conecte a TV. Novo pareamento substitui a chave anterior; use **Recuperar conexão** na própria TV para vínculos existentes. O painel PC utiliza autenticação local independente.
 
@@ -84,9 +84,9 @@ Monitores começam em **Ligados** quando não há escolha anterior. O auxiliar g
 
 | Módulo | Responsabilidade |
 | --- | --- |
-| `src/LazyGaming.Core` | Contratos e estado normalizado dos controles, DualSense, gestos, atalhos, repetição e soltura; sem chamadas ao Windows. |
-| `src/LazyGaming.Platform.Windows` | HID compartilhado e saída de mouse Windows; depende apenas do núcleo. |
-| `src/LazyGaming.Host` | Executável Windows, API autenticada, biblioteca, sessão, telas/áudio e WebView2/DWM. |
+| `src/StreemuPlay.Core` | Contratos e estado normalizado dos controles, DualSense, gestos, atalhos, repetição e soltura; sem chamadas ao Windows. |
+| `src/StreemuPlay.Platform.Windows` | HID compartilhado e saída de mouse Windows; depende apenas do núcleo. |
+| `src/StreemuPlay.Host` | Executável Windows, API autenticada, biblioteca, sessão, telas/áudio e WebView2/DWM. |
 | `tv` | Uma interface usada pelo WGT Tizen e pelo executável PC. `platform.js` e `presentation.js` isolam efeitos de plataforma; política de stream separada do motor. |
 | `tests` | Núcleo portátil, integração do auxiliar simulado e regressões da UI. |
 
@@ -99,7 +99,7 @@ Para integrar a base a um projeto já adaptado, use o [guia de migração 0.11.1
 Jogos locais fora da raiz descoberta podem ser cadastrados sem executar o jogo:
 
 ```powershell
-.\LazyGaming.Host.exe --import-local-game 'C:\Fichas\aventura.json'
+.\StreemuPlay.Host.exe --import-local-game 'C:\Fichas\aventura.json'
 ```
 
 O cadastro aceita um executável direto, dentro do diretório de trabalho, sem argumentos. O arquivo JSON contém caminhos da instalação e uma ficha visual independente:
@@ -134,8 +134,8 @@ Ao trocar a pasta de uma instalação local já cadastrada, `--replace-local-gam
 
 As imagens são relativas à pasta da ficha ou caminhos absolutos. O importador copia somente as artes para o armazenamento privado, reduzindo a capa até 480×720 e o fundo até 1600×900, sem ampliação; o ícone vem do executável. Guarda cadastro em `library/local-games.json`, originais reduzidos em `library/imports` e artes servidas em `library/art`, com atribuição. Nenhum arquivo do jogo é copiado ou alterado. Reimportar a mesma instalação atualiza a ficha sem duplicar; o nome personalizado permanece em `library/catalog.json`. As fichas Steam existentes continuam compatíveis.
 
-Depois de importar pela CLI, use **Configurações → Buscar jogos instalados**, aguarde a busca automática ou reinicie o auxiliar, com os jogos fechados. A Central atualiza a biblioteca imediatamente ao salvar. PC/TV recebem a mesma ficha e artes pelo auxiliar; a UI exibe descrição/idioma e permite personalizar o nome. Fichas locais não são associadas à busca Steam. A importação não instala o auxiliar nem atualiza o app da TV. `LAZYGAMING_IMPORT_DATA` permite importar para uma pasta isolada de teste.
+Depois de importar pela CLI, use **Configurações → Buscar jogos instalados**, aguarde a busca automática ou reinicie o auxiliar, com os jogos fechados. A Central atualiza a biblioteca imediatamente ao salvar. PC/TV recebem a mesma ficha e artes pelo auxiliar; a UI exibe descrição/idioma e permite personalizar o nome. Fichas locais não são associadas à busca Steam. A importação não instala o auxiliar nem atualiza o app da TV. `STREEMUPLAY_IMPORT_DATA` permite importar para uma pasta isolada de teste.
 
-Pareamento, recuperação, snapshots e cache ficam em `%LOCALAPPDATA%/LazyGaming`, fora do Git/WGT. Nunca exponha a API à Internet; ela usa HTTP/HMAC em LAN confiável. Encerrar pede confirmação; forçar exige confirmar possível perda de progresso. Telas/áudio são restaurados ao terminar a sessão.
+Pareamento, recuperação, snapshots e cache ficam em `%LOCALAPPDATA%/StreemuPlay`, fora do Git/WGT. Nunca exponha a API à Internet; ela usa HTTP/HMAC em LAN confiável. Encerrar pede confirmação; forçar exige confirmar possível perda de progresso. Telas/áudio são restaurados ao terminar a sessão.
 
 O runtime Moonlight compilado é baixado separadamente da versão oficial 1.19.0 e conferido com SHA-256; não entra no Git. `Obter-Motor.py --wgt caminho/Moonlight.wgt` permite usar uma cópia oficial local. Código GPL-3.0; avisos e condições dos componentes em [THIRD_PARTY.md](THIRD_PARTY.md) e [LICENSE](LICENSE). O CI verifica build/testes e prepara o executável sem instalar ou publicar pacotes binários.

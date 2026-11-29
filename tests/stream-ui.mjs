@@ -20,14 +20,14 @@ const ctx={document,console,URL,Date:class extends Date {static now(){return now
     if(path.endsWith('/controls')) {if(payload){shared.settings=payload.settings;shared.revision++;if(payload.action)shared.command={id:++sequence,action:payload.action};}return {...shared};}
     if(path.endsWith('/report')){if(payload.completed===shared.command?.id)shared.command=null;shared.profile=payload.profile;return shared;}
     return {source:sourceReady ? {width:3840,height:2160} : null};},
-  focusControl:e=>document.activeElement=e,focusSelectedGame(){},message(){},run:f=>f(),LGCrypto:{sha:()=>''}};
+  focusControl:e=>document.activeElement=e,focusSelectedGame(){},message(){},run:f=>f(),SPCrypto:{sha:()=>''}};
 vm.createContext(ctx);vm.runInContext(readFileSync('tv/brand.js','utf8'),ctx);vm.runInContext(readFileSync('tv/platform.js','utf8'),ctx);vm.runInContext(readFileSync('tv/stream-policy.js','utf8'),ctx);
-ctx.LGStreamPolicy=ctx.window.LGStreamPolicy;
+ctx.SPStreamPolicy=ctx.window.SPStreamPolicy;
 vm.runInContext(readFileSync('tv/stream.js','utf8'),ctx);
-await ctx.window.LGStream.prepare();
+await ctx.window.SPStream.prepare();
 assert.equal(calls.filter(c=>c.type==='start').length,0,'preparação aceita TV inativa sem iniciar vídeo ou inventar resolução');
 sourceReady=true;
-await ctx.window.LGStream.start();
+await ctx.window.SPStream.start();
 assert.equal(calls.filter(c=>c.type==='start').length,1);
 event('menu'); elements.options.hidden=false; document.activeElement=elements.streamBitrate;
 now+=31000; event('warning','Slow connection to PC. Reduce your bitrate');
@@ -43,5 +43,5 @@ tick(); await new Promise(r=>setTimeout(r,10));
 assert.equal(calls.filter(c=>c.type==='stop').length,1,'não reconecta sem novo aviso');
 await elements.streamDisconnect.onclick();
 await new Promise(r=>setTimeout(r,10));
-assert.equal(ctx.window.LGStream.active,false);
+assert.equal(ctx.window.SPStream.active,false);
 console.log('PASS: ajuste serializado, sem comandos ao jogo, perfil, menu/foco preservados e desconexão.');

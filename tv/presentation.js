@@ -44,7 +44,7 @@ function TVLiveBackground(tv, root) {
 function DesktopLiveBackground(root, image, client) {
   // No host nativo, o DWM compõe a superfície original atrás do WebView.
   // Confirmação vem do host, que resolve somente a janela verificada do jogo.
-  if (typeof window !== 'undefined' && window.LGNativeDesktop) {
+  if (typeof window !== 'undefined' && window.SPNativeDesktop) {
     var desired = false;
     window.chrome.webview.addEventListener('message', function (event) {
       if (!event.data || event.data.type !== 'background') return;
@@ -55,7 +55,7 @@ function DesktopLiveBackground(root, image, client) {
       desired = !!(running && enabled && visible);
       image.hidden = true;
       if (!desired) root.classList.remove('live-game');
-      window.LGNativeDesktop.background(desired);
+      window.SPNativeDesktop.background(desired);
     };
     return;
   }

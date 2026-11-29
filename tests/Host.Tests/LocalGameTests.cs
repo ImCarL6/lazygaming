@@ -1,4 +1,4 @@
-using LazyGaming;
+using StreemuPlay;
 using System.Drawing;
 using System.Text.Json;
 using System.Buffers.Binary;
@@ -10,7 +10,7 @@ static class LocalGameTests
     static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     public static async Task Run()
     {
-        var root = Path.Combine(Path.GetTempPath(), "lg-local-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "sp-local-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try {
             var installed = Path.Combine(root, "drive-d", "Joguetes", "TotK Recomp"); Directory.CreateDirectory(installed);
