@@ -565,14 +565,44 @@ public static class WindowFocus
 }
 public sealed class ControllerKeys
 {
-    readonly System.Threading.Channels.Channel<(int Key, bool Repeat)> keys = System.Threading.Channels.Channel.CreateBounded<(int Key, bool Repeat)>(new System.Threading.Channels.BoundedChannelOptions(32) { FullMode = System.Threading.Channels.BoundedChannelFullMode.DropOldest });
-    long generated, delivered, lastPoll;
-    public object Status => new { generated = Interlocked.Read(ref generated), delivered = Interlocked.Read(ref delivered), lastPoll = Interlocked.Read(ref lastPoll) };
-    public void Push(int key, bool repeat = false) { Interlocked.Increment(ref generated); keys.Writer.TryWrite((key, repeat)); }
-    public void Clear() { while (keys.Reader.TryRead(out _)) { } }
+    // Limite da fila. Repetição de direção é descartável; confirmar, voltar e os demais botões não.
+    public const int Capacity = 32;
+    readonly object gate = new();
+    readonly LinkedList<(int Key, bool Repeat)> queue = new();
+    TaskCompletionSource? waiter;
+    long generated, delivered, lastPoll, dropped;
+    public object Status => new { generated = Interlocked.Read(ref generated), delivered = Interlocked.Read(ref delivered), dropped = Interlocked.Read(ref dropped), lastPoll = Interlocked.Read(ref lastPoll) };
+    public int Count { get { lock (gate) return queue.Count; } }
+    public void Push(int key, bool repeat = false) {
+        Interlocked.Increment(ref generated);
+        lock (gate) {
+            if (queue.Count >= Capacity) {
+                // Cheia: sai primeiro a repetição mais antiga. Sem nenhuma repetição, uma repetição nova é que se perde;
+                // só um botão novo sem repetição abre vaga descartando o pressionamento mais antigo.
+                var victim = queue.First;
+                while (victim != null && !victim.Value.Repeat) victim = victim.Next;
+                if (victim != null) { queue.Remove(victim); Interlocked.Increment(ref dropped); }
+                else if (repeat) { Interlocked.Increment(ref dropped); return; }
+                else { queue.RemoveFirst(); Interlocked.Increment(ref dropped); }
+            }
+            queue.AddLast((key, repeat));
+            waiter?.TrySetResult(); waiter = null;
+        }
+    }
+    public void Clear() { lock (gate) queue.Clear(); }
     public async Task<object> Take(CancellationToken cancel) {
         Interlocked.Exchange(ref lastPoll, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel); timeout.CancelAfter(20000);
-        try { var input = await keys.Reader.ReadAsync(timeout.Token); Interlocked.Increment(ref delivered); return new { key = input.Key, repeat = input.Repeat }; } catch (OperationCanceledException) { return new { key = 0, repeat = false }; }
+        try {
+            for (;;) {
+                Task wait;
+                lock (gate) {
+                    if (queue.First is { } head) { queue.RemoveFirst(); Interlocked.Increment(ref delivered); return new { key = head.Value.Key, repeat = head.Value.Repeat }; }
+                    waiter ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    wait = waiter.Task;
+                }
+                await wait.WaitAsync(timeout.Token);
+            }
+        } catch (OperationCanceledException) { return new { key = 0, repeat = false }; }
     }
 }

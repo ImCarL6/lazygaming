@@ -150,6 +150,33 @@ navReport[5] = 8; nav.Update(navReport,630,true); navReport[5] = 4;
 Assert(nav.Update(navReport,640,true).SequenceEqual([40]) && nav.Repeated.Count == 0, "segundo toque após soltar é novo");
 var queuedKeys = new ControllerKeys(); queuedKeys.Push(40, true);
 Assert(System.Text.Json.JsonSerializer.Serialize(await queuedKeys.Take(CancellationToken.None)).Contains("\"repeat\":true"), "fila preserva repetição até o frontend");
+// Fila cheia: repetição é descartável; confirmar, voltar e as ações novas não se perdem por causa dela.
+async Task<List<int>> DrainKeys(ControllerKeys keys) {
+    var result = new List<int>();
+    while (keys.Count > 0) result.Add(System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(await keys.Take(CancellationToken.None))).RootElement.GetProperty("key").GetInt32());
+    return result;
+}
+var fullKeys = new ControllerKeys();
+for (int i = 0; i < ControllerKeys.Capacity; i++) fullKeys.Push(40, true);
+fullKeys.Push(13); fullKeys.Push(10009); fullKeys.Push(1007);
+var drained = await DrainKeys(fullKeys);
+Assert(drained.Count == ControllerKeys.Capacity && drained.TakeLast(3).SequenceEqual([13, 10009, 1007]), "fila cheia de repetições ainda entrega confirmar, voltar e concluir, e nada passa de 32");
+var repeatsOnly = new ControllerKeys();
+for (int i = 0; i < ControllerKeys.Capacity; i++) repeatsOnly.Push(i % 2 == 0 ? 37 : 39, true);
+repeatsOnly.Push(40, true);
+Assert(repeatsOnly.Count == ControllerKeys.Capacity, "repetição nova não aumenta a fila cheia");
+var buttonsOnly = new ControllerKeys();
+buttonsOnly.Push(13); for (int i = 1; i < ControllerKeys.Capacity; i++) buttonsOnly.Push(1002);
+buttonsOnly.Push(1004, true);
+var kept = await DrainKeys(buttonsOnly);
+Assert(kept.Count == ControllerKeys.Capacity && kept[0] == 13 && !kept.Contains(1004), "repetição nova não derruba botão já enfileirado");
+buttonsOnly.Push(13); for (int i = 0; i < ControllerKeys.Capacity; i++) buttonsOnly.Push(1007);
+var newest = await DrainKeys(buttonsOnly);
+Assert(newest.Count == ControllerKeys.Capacity && newest.All(k => k == 1007), "sem repetição para descartar, o pressionamento mais antigo cede lugar ao novo");
+var orderKeys = new ControllerKeys(); orderKeys.Push(40); orderKeys.Push(40, true); orderKeys.Push(13); orderKeys.Push(38);
+Assert((await DrainKeys(orderKeys)).SequenceEqual([40, 40, 13, 38]), "fila mantém a ordem de chegada");
+var pendingTake = new ControllerKeys(); var waitingKey = pendingTake.Take(CancellationToken.None); pendingTake.Push(1003);
+Assert(System.Text.Json.JsonSerializer.Serialize(await waitingKey.WaitAsync(TimeSpan.FromSeconds(2))).Contains("1003"), "espera longa acorda com a tecla nova");
 navReport[5] = 0x28; Assert(nav.Update(navReport,400,true).SequenceEqual([13]), "X confirma");
 Assert(nav.Update(navReport,500,true).Count == 0 && nav.Update(navReport,600,false).Count == 0, "confirmação não repete nem atua fora do painel");
 var basic = new byte[78]; basic[0] = 1; basic[6] = 0x30;

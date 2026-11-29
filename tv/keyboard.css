@@ -1,0 +1,57 @@
+/* Teclado virtual e componentes do controle (lista, liga/desliga, ajuste, confirmação, rodapé). Só no launcher do PC:
+   carregado sob demanda junto com keyboard.js; a TV nunca recebe este arquivo. */
+.kb-root,.ui-confirm{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:#050a12e8;padding:2vh 2vw}
+.kb-root[hidden],.ui-confirm[hidden]{display:none}
+.kb-box{width:min(1180px,96vw);max-height:96vh;display:flex;flex-direction:column;gap:10px;background:#121c2af7;border:1px solid #8c9daf40;border-radius:22px;padding:22px 28px;box-shadow:0 28px 100px #000a}
+.kb-title{margin:0;font-size:24px;font-weight:500;color:#c7d4df}
+.kb-field{position:relative;min-height:62px;max-height:30vh;overflow:auto;white-space:pre;border:1px solid #607587;border-radius:10px;background:#0a121e;padding:13px 18px;font-size:30px;line-height:1.35;scrollbar-width:none}
+.kb-field.multiline{white-space:pre-wrap;overflow-wrap:anywhere;min-height:120px}
+.kb-field::-webkit-scrollbar{display:none}
+.kb-caret{display:inline-block;width:3px;height:1.1em;margin:0 1px;vertical-align:text-bottom;background:var(--accent);animation:kb-blink 1.05s steps(1) infinite}
+.kb-placeholder{color:#6f8196;position:absolute;left:18px;top:13px;pointer-events:none}
+.kb-placeholder[hidden]{display:none}
+.kb-meta{display:flex;gap:18px;align-items:baseline;min-height:24px;font-size:16px;color:var(--muted)}
+.kb-meta .kb-state{flex:1}.kb-meta .kb-error{color:#ffb4bf;flex:1}.kb-count{font-variant-numeric:tabular-nums}.kb-count.near-limit{color:#ffd9a0}
+.kb-sugg{display:flex;gap:10px}.kb-sugg[hidden],.kb-results[hidden]{display:none}
+.kb-chip,.kb-result{min-height:50px;padding:8px 18px;border-radius:12px;font-size:20px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kb-chip{flex:1 1 0;min-width:0;border-radius:999px;text-align:center}
+.kb-results{display:flex;flex-direction:column;gap:6px;max-height:26vh;overflow-y:auto;scrollbar-width:none}
+.kb-results::-webkit-scrollbar{display:none}
+.kb-result{width:100%;flex:none}
+.kb-grid{display:flex;flex-direction:column;gap:8px}
+.kb-row{display:flex;gap:8px}
+.kb-key{flex:1 1 0;min-width:0;min-height:clamp(54px,8vh,84px);padding:6px;font-size:clamp(22px,3vh,32px);text-align:center;border-radius:12px;display:flex;align-items:center;justify-content:center}
+.kb-key.action{font-size:clamp(16px,2.2vh,22px);background:#192737}
+.kb-key.on{border-color:var(--accent);background:#2a2845;box-shadow:inset 0 0 0 1px var(--accent)}
+.kb-key.locked:after{content:"●";margin-left:8px;font-size:.55em;color:var(--accent)}
+.kb-key.done{background:#25384b;border-color:#647b94;font-weight:600}
+.kb-key.kb-focus,.kb-chip.kb-focus,.kb-result.kb-focus{background:var(--focus-fill);color:var(--focus-text);border-color:var(--focus-fill);outline:3px solid var(--focus-ring);outline-offset:3px;box-shadow:0 0 0 7px #08121ecc;z-index:1}
+.kb-key.on.kb-focus{box-shadow:0 0 0 7px #08121ecc}
+@keyframes kb-blink{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.kb-caret{animation:none}}
+
+.ui-footer{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:4px;padding-top:12px;border-top:1px solid #a9b9c12b;color:#aebccc;font-size:15px}
+.ui-hint{display:inline-flex;align-items:center;gap:9px;min-height:40px;padding:4px 10px;border:0;background:transparent;border-radius:10px;font-size:15px;color:#c3d0dc}
+.ui-hint:hover:not(:disabled){background:#304359}
+.ui-hint-glyph{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px}
+.ui-hint-glyph svg{width:28px;height:28px}
+.ui-hint-glyph:empty{display:none}
+
+.ui-confirm-box{width:min(720px,92vw);background:#121c2af7;border:1px solid #8c9daf40;border-radius:22px;padding:28px 32px;box-shadow:0 28px 100px #000a}
+.ui-confirm-title{margin:0 0 10px;font-size:28px;font-weight:500}.ui-confirm-message{margin:0 0 22px;font-size:19px;line-height:1.5;color:#c3d0dc}
+.ui-confirm-actions{display:flex;gap:14px;justify-content:flex-end}
+.ui-confirm-actions button{min-width:200px}.ui-confirm-yes.danger{border-color:#a55868;background:#4a2630}
+.ui-confirm button.controller-focused,.ui-confirm button:focus,.ui-confirm button:focus-visible{background:var(--focus-fill);color:var(--focus-text);border-color:var(--focus-fill);outline:3px solid var(--focus-ring);outline-offset:3px}
+
+.ui-list{display:flex;flex-direction:column;gap:7px;overflow-y:auto;max-height:100%;scrollbar-width:none}.ui-list::-webkit-scrollbar{display:none}
+.ui-option,.ui-toggle,.ui-stepper{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:54px;text-align:left;font-size:19px}
+.ui-option-hint,.ui-toggle-state{color:var(--muted);font-size:16px}
+.ui-option.checked .ui-option-label:before{content:"✓";margin-right:10px;color:var(--accent)}
+.ui-toggle.on .ui-toggle-state{color:var(--accent)}
+.ui-stepper-value{min-width:84px;text-align:center;font-variant-numeric:tabular-nums}.ui-stepper-down,.ui-stepper-up{padding:0 12px;color:var(--accent)}
+.ui-stepper.at-min .ui-stepper-down,.ui-stepper.at-max .ui-stepper-up{opacity:.3}
+.ui-option.controller-focused,.ui-toggle.controller-focused,.ui-stepper.controller-focused,.ui-option:focus-visible,.ui-toggle:focus-visible,.ui-stepper:focus-visible{background:var(--focus-fill);color:var(--focus-text)}
+.ui-option.controller-focused .ui-option-hint,.ui-toggle.controller-focused .ui-toggle-state{color:var(--focus-text)}
+
+/* Ombros, gatilhos e menu no rodapé: pílula com o texto do botão do controle em uso. */
+.pad-glyph.pad-pill{width:auto!important;min-width:34px;padding:0 8px!important;border-radius:999px;background:linear-gradient(#f4f5f8,#c7cbd3)!important;color:#3a3f4a;font-size:12px;font-weight:700;line-height:1;white-space:nowrap;filter:drop-shadow(0 1px 2px #0008)}
