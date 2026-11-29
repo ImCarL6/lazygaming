@@ -168,6 +168,52 @@ try {
     $run = Get-ItemProperty -LiteralPath "$reg\Microsoft\Windows\CurrentVersion\Run"
     Check ($r.Code -eq 0 -and (Test-Path -LiteralPath (Join-Path $box 'Desktop\LazyGaming.lnk')) -and (Test-Path -LiteralPath (Join-Path $box 'StartMenu\LazyGaming\LazyGaming.lnk')) -and $run.LazyGaming -eq '"C:\Outro\lazygaming-dev.exe"' -and (Test-Path -LiteralPath "$reg\Classes\lazygaming-pc")) 'itens de terceiros com o nome antigo preservados'
 
+    # 10. Trava de atualizacao: enquanto outro processo segura o mutex (da atualizacao/instalacao), recusa sem alterar nada;
+    #     solto o mutex, desinstala. O mutex e isolado por pasta no sandbox (sufixo = nome da pasta, como no instalador).
+    $box = New-Sandbox 'mutex'; $before = Hashes $box
+    $held = New-Object Threading.Mutex($false, ('Local\StreemuPlay-Update-' + (Split-Path -Leaf $box))); [void]$held.WaitOne(0)
+    try {
+        $r = Run $box
+        Check ($r.Code -eq 1 -and $r.Text -match ('atualiza' + [char]0xE7 + [char]0xE3 + 'o do Streemu Play em andamento') -and ((@(Hashes $box) -join '|') -eq ($before -join '|'))) "durante uma atualizacao recusa sem alterar nada ($($r.Code): $($r.Text))"
+    } finally { $held.ReleaseMutex(); $held.Dispose() }
+    $r = Run $box
+    $probe = New-Object Threading.Mutex($false, ('Local\StreemuPlay-Update-' + (Split-Path -Leaf $box))); $free = $probe.WaitOne(0); if ($free) { $probe.ReleaseMutex() }; $probe.Dispose()
+    Check ($r.Code -eq 0 -and !(Test-Path -LiteralPath (Join-Path $box 'Programs\StreemuPlay')) -and $free) "solto o mutex, desinstala e deixa a trava solta ($($r.Code): $($r.Text))"
+    $box = New-Sandbox 'mutex-busy'; $busyExe = Join-Path $box 'Programs\StreemuPlay\StreemuPlay.Host.exe'
+    Copy-Item -LiteralPath "$env:WINDIR\System32\PING.EXE" -Destination $busyExe -Force
+    $proc = Start-Process -FilePath $busyExe -ArgumentList '-n', '30', '127.0.0.1' -WindowStyle Hidden -PassThru
+    try { $r = Run $box } finally { if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() } }
+    $probe = New-Object Threading.Mutex($false, ('Local\StreemuPlay-Update-' + (Split-Path -Leaf $box))); $free = $probe.WaitOne(0); if ($free) { $probe.ReleaseMutex() }; $probe.Dispose()
+    Check ($r.Code -eq 1 -and $free) 'recusa por programa aberto tambem solta a trava'
+
+    # 11. Sobras do instalador (falhou/preparo/descartada + guid): saem, link interno nao e atravessado; nomes parecidos ficam.
+    $box = New-Sandbox 'sobras'; $programs = Join-Path $box 'Programs'
+    $guid = { [guid]::NewGuid().ToString('N') }
+    $junk = foreach ($kind in 'falhou', 'preparo', 'descartada') { $d = Join-Path $programs "StreemuPlay.$kind-$(& $guid)"; New-Item -ItemType Directory -Path "$d\sub" -Force | Out-Null; [IO.File]::WriteAllText("$d\sub\x.txt", 'x'); $d }
+    $withLink = Join-Path $programs "StreemuPlay.falhou-$(& $guid)"; New-Item -ItemType Directory -Path $withLink -Force | Out-Null; cmd /c mklink /J "$withLink\atalho" "$outside" | Out-Null
+    $lookalikes = foreach ($name in 'StreemuPlay.falhou-abc', ('StreemuPlay.falhou-' + (& $guid).ToUpperInvariant()), ('StreemuPlay.outra-' + (& $guid)), ('Outro.falhou-' + (& $guid))) { $d = Join-Path $programs $name; New-Item -ItemType Directory -Path $d -Force | Out-Null; [IO.File]::WriteAllText("$d\keep.txt", 'k'); $d }
+    $r = Run $box
+    Check ($r.Code -eq 0 -and @($junk | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0 -and !(Test-Path -LiteralPath $withLink)) "sobras do instalador removidas ($($r.Code): $($r.Text))"
+    Check ((Test-Path -LiteralPath (Join-Path $outside 'jogo.sav')) -and @($lookalikes | Where-Object { !(Test-Path -LiteralPath "$_\keep.txt") }).Count -eq 0) 'link dentro da sobra nao atravessado; pastas de nome parecido preservadas'
+    $box = New-Sandbox 'sobra-link'; $programs = Join-Path $box 'Programs'
+    $fake = Join-Path $programs "StreemuPlay.preparo-$(& $guid)"; cmd /c mklink /J "$fake" "$outside" | Out-Null
+    $r = Run $box
+    Check ((Test-Path -LiteralPath (Join-Path $outside 'jogo.sav')) -and (Test-Path -LiteralPath $fake) -and $r.Code -eq 2 -and $r.Text -match 'atalho/link') "link com nome de sobra nao e apagado nem atravessado ($($r.Code): $($r.Text))"
+    cmd /c rmdir "$fake" | Out-Null
+
+    # 12. Tarefa agendada so e do app se cita a pasta EXATA da instalacao; texto do dialogo usa o nome do produto anterior pela variavel.
+    $src = [IO.File]::ReadAllText((Join-Path $projectRoot 'scripts\Desinstalar-StreemuPlay.ps1'), [Text.UTF8Encoding]::new($false, $true))
+    $a = $src.IndexOf('function Task-Uses('); $b = $src.IndexOf('# Destinos exatos')
+    . ([ScriptBlock]::Create($src.Substring($a, $b - $a)))
+    $folder = 'C:\Users\x\AppData\Local\Programs\StreemuPlay'
+    function Fake-Task([string]$execute, [string]$arguments = '') { [pscustomobject]@{ Actions = @([pscustomobject]@{ Execute = $execute; Arguments = $arguments }) } }
+    Check (Task-Uses (Fake-Task "`"$folder\StreemuPlay.Host.exe`"") $folder) 'tarefa: executavel da pasta exata (com aspas)'
+    Check (Task-Uses (Fake-Task "$folder\StreemuPlay.Host.exe" '--auxiliar') $folder) 'tarefa: executavel da pasta exata (sem aspas)'
+    Check (Task-Uses (Fake-Task 'powershell.exe' "-File `"$folder\Auxiliar.ps1`"") $folder) 'tarefa: pasta citada nos argumentos'
+    Check (!(Task-Uses (Fake-Task "$folder.anterior\StreemuPlay.Host.exe") $folder) -and !(Task-Uses (Fake-Task "${folder}2\StreemuPlay.Host.exe") $folder)) 'tarefa: pasta parecida (.anterior, sufixo) nao e do app'
+    Check (!(Task-Uses (Fake-Task "X$folder\StreemuPlay.Host.exe") $folder) -and !(Task-Uses (Fake-Task 'C:\Dev\StreemuPlay\StreemuPlay.Host.exe') $folder)) 'tarefa: outro caminho com o mesmo nome nao e do app'
+    Check ($src.Contains('%LOCALAPPDATA%\$Old') -and !$src.Contains("%LOCALAPPDATA%\$old")) 'texto do dialogo usa $Old, sem o nome antigo escrito'
+
     # 8. Controle negativo: sem BOM o PS 5.1 corromperia o texto (prova que o teste detecta o defeito).
     $box = New-Sandbox 'nobom'
     [IO.File]::WriteAllText((Join-Path $box 'Programs\StreemuPlay\Desinstalar-StreemuPlay.ps1'), [IO.File]::ReadAllText((Join-Path $projectRoot 'scripts\Desinstalar-StreemuPlay.ps1'), $utf8), $utf8)

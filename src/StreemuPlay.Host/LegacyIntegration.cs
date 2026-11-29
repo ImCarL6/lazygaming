@@ -32,7 +32,9 @@ public static class LegacyIntegration
 
         Step("Iniciar com o Windows", () => {
             using var key = Registry.CurrentUser.OpenSubKey(env.RunKey, true); if (key == null) return;
-            if (key.GetValue(LegacyNames.RunValue) is not string old || old.IndexOf(LegacyNames.HostExe, StringComparison.OrdinalIgnoreCase) < 0) return;
+            // Só o comando cujo executável é do produto anterior (ver IsLegacyRun); uma cópia portátil com o mesmo nome fica intacta.
+            if (key.GetValue(LegacyNames.RunValue, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string old
+                || !IsLegacyRun(old, key.GetValueKind(LegacyNames.RunValue) == RegistryValueKind.ExpandString, legacyExe, env.Executable)) return;
             // Já existe a entrada nova: ela manda (a pessoa a ligou depois); a antiga some para não abrir dois apps.
             if (key.GetValue(PcIntegration.Name) == null) key.SetValue(PcIntegration.Name, $"\"{env.Executable}\" --startup");
             key.DeleteValue(LegacyNames.RunValue, false); report.Done.Add("Iniciar com o Windows");
@@ -76,8 +78,30 @@ public static class LegacyIntegration
         });
         return report;
     }
+    // Executável de um comando do Run: entre aspas, ou sem aspas (o caminho pode ter espaços): termina no primeiro ".exe" seguido de
+    // fim, espaço ou aspas. REG_EXPAND_SZ tem as variáveis de ambiente expandidas. Sem caminho absoluto, null.
+    public static string? RunExecutable(string? command, bool expandVariables = false) {
+        if (string.IsNullOrWhiteSpace(command)) return null;
+        var text = command.Trim();
+        if (expandVariables) text = Environment.ExpandEnvironmentVariables(text);
+        string? path = null;
+        if (text.StartsWith('"')) { var close = text.IndexOf('"', 1); if (close > 1) path = text[1..close].Trim(); }
+        else if (RunPath.Match(text) is { Success: true } match) path = match.Groups[1].Value;
+        return path != null && Path.IsPathRooted(path) ? path : null;
+    }
+    static readonly System.Text.RegularExpressions.Regex RunPath = new(@"^(.*?\.exe)(?=$|[ ""])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    // O Run é do produto anterior se o caminho COMPLETO do executável é (a) o da instalação antiga ou (b) o LegacyNames.HostExe
+    // na mesma pasta de quem roda agora, quando esse arquivo já não existe (atualização portátil trocou o programa na própria pasta).
+    // Qualquer outro caminho, mesmo com o mesmo nome de arquivo, é de outra cópia e não é tocado.
+    public static bool IsLegacyRun(string? command, bool expandVariables, string legacyExe, string runningExecutable, Func<string, bool>? exists = null) {
+        if (RunExecutable(command, expandVariables) is not { } path) return false;
+        if (Same(path, legacyExe)) return true;
+        var folder = Path.GetDirectoryName(runningExecutable);
+        return folder != null && string.Equals(Path.GetFileName(path), LegacyNames.HostExe, StringComparison.OrdinalIgnoreCase)
+            && Same(Path.GetDirectoryName(path) ?? "", folder) && !(exists ?? File.Exists)(path);
+    }
     static bool Same(string a, string b) {
         try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase); }
-        catch (ArgumentException) { return false; }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
     }
 }

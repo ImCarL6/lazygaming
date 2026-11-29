@@ -70,7 +70,14 @@ function Install-V1([string]$name) {
     [IO.File]::WriteAllText("$data\webview-profile\Local Storage", 'localStorage')
     return $sandbox
 }
-function Update-Args([string]$sandbox, [string]$zip, [string]$version, [string[]]$extra = @()) { @("Package=$zip", "Sandbox=$sandbox", 'Update', "TargetVersion=$version", 'Quiet', 'HealthSeconds=3', 'WaitSeconds=3') + $extra }
+# O host sempre passa -WaitPid (o dele, que sai logo depois de iniciar o instalador). Pid que já não existe = app original já fechado:
+# só então a versão anterior pode ser reaberta numa falha. Sem -WaitPid o instalador não sabe se o app fechou e não reabre nada.
+$closedPid = 2000000000
+function Update-Args([string]$sandbox, [string]$zip, [string]$version, [string[]]$extra = @()) {
+    $arguments = @("Package=$zip", "Sandbox=$sandbox", 'Update', "TargetVersion=$version", 'Quiet', 'HealthSeconds=3', 'WaitSeconds=3') + $extra
+    if (!@($arguments | Where-Object { $_ -like 'WaitPid=*' }).Count) { $arguments += "WaitPid=$closedPid" }
+    $arguments
+}
 # Tudo que uma atualização não pode mexer: dados do app, atalhos, Run do registro e protocolo. (updates/ é a área do atualizador.)
 function Protected-State([string]$sandbox) {
     $parts = @()

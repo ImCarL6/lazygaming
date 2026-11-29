@@ -644,6 +644,7 @@ if (!test) {
     updater = new UpdateService(new UpdateOptions {
         DataDirectory = data, Current = AppVersion.Current, AutoEnabled = () => pcPreferences.Current.AutoUpdate,
         InstallDirectory = installDirectory, RunningDirectory = AppContext.BaseDirectory,
+        Lan = args.Contains("--lan"), // só o argumento: a preferência TvIntegrationEnabled já vale sozinha na reabertura
         Exclusive = action => games.Rescan(action), Shutdown = () => app.Lifetime.StopApplication(),
         Signals = new UpdateIdleSignals {
             GameRunning = () => platform.Processes().Count > 0,

@@ -23,6 +23,8 @@ public sealed class UpdateOptions
     public Func<Action, Task> Exclusive { get; init; } = action => { action(); return Task.CompletedTask; };
     public Action Shutdown { get; init; } = () => { };
     public int Pid { get; init; } = Environment.ProcessId;
+    // O app foi aberto com --lan: o instalador o reabre com o mesmo argumento (a TV continua com acesso mesmo com a integração desligada).
+    public bool Lan { get; init; }
     public IUpdateProcessStarter Starter { get; init; } = new SystemProcessStarter();
     public string Runtime { get; init; } = "win-x64";
     public HttpClient? Client { get; init; }
@@ -397,9 +399,11 @@ public sealed class UpdateService : IDisposable
     public ProcessStartInfo BuildStart(StagedUpdate package) {
         var info = new ProcessStartInfo { FileName = o.PowerShell, WorkingDirectory = package.HelperDirectory, UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden };
         // Argumentos separados, nunca montados numa string de comando.
+        // O script é sempre o da versão NOVA (UpdatePackage.Stage o extrai do pacote), que conhece -Lan.
         foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", package.InstallScript,
             "-Quiet", "-Update", "-WaitPid", o.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture), "-TargetVersion", package.Version, "-Package", package.Zip })
             info.ArgumentList.Add(argument);
+        if (o.Lan) info.ArgumentList.Add("-Lan");
         return info;
     }
 

@@ -41,13 +41,23 @@ $legacyMenu = Join-Path $menuRoot $Old
 $legacyUninstallKey = "$registry\Microsoft\Windows\CurrentVersion\Uninstall\$Old"
 $legacyProtocolKey = "$registry\Classes\$($Old.ToLowerInvariant())-pc"
 
-# Destinos exatos: cada remoção recursiva precisa ser um destes caminhos, existir como pasta real e não ser link.
+# Sobras do instalador (StreemuPlay.falhou-/preparo-/descartada-<guid>): pasta filha direta de Programs, com o nome exato (tipo + guid).
+function Test-Leftover([string]$full) {
+    try { return ((Split-Path -Parent $full) -ieq (Full $programs)) -and ((Split-Path -Leaf $full) -cmatch '^StreemuPlay\.(falhou|preparo|descartada)-[0-9a-f]{32}$') } catch { return $false }
+}
+# Uma tarefa agendada é do app só se a ação cita a pasta exata da instalação (outro caminho com o mesmo nome é do usuário).
+function Task-Uses($task, [string]$folder) {
+    $pattern = '(?<![\w\\.\-])' + [regex]::Escape($folder) + '(?=$|[\\" ])'
+    @($task.Actions | Where-Object { "$($_.Execute) $($_.Arguments)" -match $pattern }).Count -gt 0
+}
+# Destinos exatos: cada remoção recursiva precisa ser um destes caminhos (ou uma sobra do instalador), existir como pasta real e não ser link.
 function Assert-Target([string]$path) {
     $full = Full $path
     $allowed = @($target, $previous, $data, (Full $menu), $legacyTarget, $legacyPrevious, $legacyData, (Full $legacyMenu))
-    if ($allowed -notcontains $full) { throw "Caminho inesperado recusado: $full" }
+    $leftover = Test-Leftover $full
+    if (($allowed -notcontains $full) -and !$leftover) { throw "Caminho inesperado recusado: $full" }
     $leaf = Split-Path -Leaf $full
-    if ($leaf -notin @('StreemuPlay', 'StreemuPlay.anterior', $Brand, $Old, "$Old.anterior")) { throw "Caminho inesperado recusado: $full" }
+    if (!$leftover -and $leaf -notin @('StreemuPlay', 'StreemuPlay.anterior', $Brand, $Old, "$Old.anterior")) { throw "Caminho inesperado recusado: $full" }
     $item = Get-Item -LiteralPath $full -Force
     if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "A pasta $full é um atalho/link; remova-a manualmente." }
     return $full
@@ -69,7 +79,17 @@ function Shortcut-Owned([string]$path, [string[]]$executables = @($exe)) {
     try { $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path); $linked = Full $link.TargetPath; return @($executables | Where-Object { (Full $_) -ieq $linked }).Count -gt 0 } catch { return $false }
 }
 
-try {
+$updateMutex = $null; $gotMutex = $false
+function Exit-UpdateLock {
+    if ($script:updateMutex) { if ($script:gotMutex) { try { $script:updateMutex.ReleaseMutex() } catch { } }; try { $script:updateMutex.Dispose() } catch { } }
+    $script:gotMutex = $false; $script:updateMutex = $null
+}
+# Conferências feitas antes do diálogo e, com a trava em mãos, de novo depois dele (o app pode ter aberto nesse meio-tempo).
+function Assert-Ready {
+    # Não desinstala no meio de uma atualização ou instalação (mesma trava do instalador; isolada por pasta no sandbox).
+    $script:updateMutex = New-Object Threading.Mutex($false, ('Local\StreemuPlay-Update' + $(if ($Sandbox) { '-' + (Split-Path -Leaf $base) })))
+    try { $script:gotMutex = $script:updateMutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $script:gotMutex = $true }
+    if (!$script:gotMutex) { throw "Há uma atualização do $Brand em andamento. Espere terminar e desinstale de novo." }
     # Em uso: qualquer processo executando a partir da pasta do programa (auxiliar, launcher ou cópia anterior).
     $inUse = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and (
         $_.ExecutablePath.StartsWith($target + '\', [StringComparison]::OrdinalIgnoreCase) -or
@@ -80,8 +100,13 @@ try {
     # Sessão/restauração pendente: os arquivos guardam as telas e o áudio originais; sem eles não há como devolvê-los.
     $pending = @($data, $legacyData | ForEach-Object { foreach ($name in 'session.json', 'display-verification.json') { Join-Path $_ $name } } | Where-Object { Test-Path -LiteralPath $_ })
     if ($pending) { throw "Há uma sessão de jogo ou restauração de telas pendente. Abra o $Brand, encerre a sessão (as telas voltam ao normal) e desinstale de novo." }
+}
+
+try {
+    Assert-Ready
     $removeAll = [bool]$RemoveData
     if (!$Quiet) {
+        Exit-UpdateLock # o diálogo não segura a trava
         $form = New-Object System.Windows.Forms.Form
         $form.Text = "Desinstalar $Brand"; $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false; $form.MinimizeBox = $false
         $form.StartPosition = 'CenterScreen'; $form.AutoScaleMode = 'Dpi'; $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
@@ -92,7 +117,7 @@ try {
         $check = New-Object System.Windows.Forms.CheckBox
         $check.Text = 'Apagar também configurações, biblioteca e cache'; $check.SetBounds(20, 70, 420, 26)
         $detail = New-Object System.Windows.Forms.Label
-        $detail.Text = "Remove todos os dados de %LOCALAPPDATA%\StreemuPlay (e de \$Old, se ainda existir). Será preciso configurar e parear novamente."
+        $detail.Text = "Remove todos os dados de %LOCALAPPDATA%\StreemuPlay (e de %LOCALAPPDATA%\$Old, se ainda existir). Será preciso configurar e parear novamente."
         $detail.ForeColor = [System.Drawing.SystemColors]::GrayText; $detail.SetBounds(38, 98, 402, 44)
         $ok = New-Object System.Windows.Forms.Button; $ok.Text = 'Desinstalar'; $ok.SetBounds(244, 154, 100, 30); $ok.DialogResult = 'OK'
         $cancel = New-Object System.Windows.Forms.Button; $cancel.Text = 'Cancelar'; $cancel.SetBounds(350, 154, 90, 30); $cancel.DialogResult = 'Cancel'
@@ -101,6 +126,7 @@ try {
         $form.Add_Shown({ $cancel.Focus() })
         if ($form.ShowDialog() -ne 'OK') { exit 0 }
         $removeAll = $check.Checked
+        Assert-Ready
     }
 
     $left = New-Object System.Collections.Generic.List[string]
@@ -134,12 +160,13 @@ try {
     }
     if (!$Sandbox) {
         $task = Get-ScheduledTask -TaskName 'StreemuPlay - Auxiliar' -ErrorAction SilentlyContinue
-        if ($task -and @($task.Actions | Where-Object { "$($_.Execute) $($_.Arguments)" -match 'StreemuPlay' }).Count) {
+        # A tarefa nova (inclusive a convertida pela migração do instalador) aponta para a pasta exata desta instalação.
+        if ($task -and (Task-Uses $task $target)) {
             Try-Step 'Tarefa agendada StreemuPlay - Auxiliar' { Unregister-ScheduledTask -TaskName 'StreemuPlay - Auxiliar' -Confirm:$false }
         }
-        # Tarefa da instalação antiga: só se ela aponta para a pasta exata dessa instalação (outro caminho com o mesmo nome é do usuário).
+        # Tarefa da instalação antiga: só se ela aponta para a pasta exata dessa instalação.
         $oldTask = Get-ScheduledTask -TaskName "$Old - Auxiliar" -ErrorAction SilentlyContinue
-        if ($oldTask -and @($oldTask.Actions | Where-Object { "$($_.Execute) $($_.Arguments)".IndexOf($legacyTarget, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count) {
+        if ($oldTask -and (Task-Uses $oldTask $legacyTarget)) {
             Try-Step "Tarefa agendada $Old - Auxiliar" { Unregister-ScheduledTask -TaskName "$Old - Auxiliar" -Confirm:$false }
         }
     }
@@ -147,6 +174,10 @@ try {
     # Programa e cópia anterior. O próprio script está na pasta do programa: o PowerShell já o leu por inteiro,
     # então a pasta pode ser removida daqui; se algo estiver em uso, informar o que restou.
     foreach ($folder in @($previous, $legacyPrevious)) { if (Test-Path -LiteralPath $folder) { Try-Step "Versão anterior em $folder" { Remove-Tree $folder } } }
+    # Sobras de instalações interrompidas (com a trava em mãos nenhum instalador está em curso).
+    if (Test-Path -LiteralPath $programs) {
+        foreach ($dir in @(Get-ChildItem -LiteralPath $programs -Directory -Force | Where-Object { Test-Leftover $_.FullName })) { Try-Step "Sobra de instalação em $($dir.FullName)" { Remove-Tree $dir.FullName } }
+    }
     foreach ($folder in @($target, $legacyTarget)) {
         if (Test-Path -LiteralPath $folder) {
             Set-Location -LiteralPath $programs
@@ -158,6 +189,7 @@ try {
     if (!(Test-Path -LiteralPath $target) -and (Test-Path -LiteralPath $uninstallKey)) { Try-Step 'Entrada em Aplicativos' { Remove-Item -LiteralPath $uninstallKey -Recurse -Force } }
     if (!(Test-Path -LiteralPath $legacyTarget) -and (Test-Path -LiteralPath $legacyUninstallKey)) { Try-Step "Entrada $Old em Aplicativos" { Remove-Item -LiteralPath $legacyUninstallKey -Recurse -Force } }
 
+    Exit-UpdateLock
     if ($left.Count) {
         $retry = if (Test-Path -LiteralPath $target) { "`n`nDepois de fechar o que estiver usando esses arquivos, execute de novo: $target\Desinstalar-StreemuPlay.ps1" } else { '' }
         Say ("A desinstalação não terminou. Ficou para trás:`n- " + ($left -join "`n- ") + $retry) 'Warning'; exit 2
@@ -165,5 +197,9 @@ try {
     $kept = if ($removeAll) { 'Configurações, biblioteca e cache também foram apagados.' } else { "Suas configurações continuam em $data para uma reinstalação." }
     Say "$Brand removido. $kept"
 } catch {
+    Exit-UpdateLock
     Say ('Não foi possível desinstalar: ' + $_.Exception.Message) 'Error'; exit 1
+} finally {
+    # Solta a trava em toda saída (sucesso, pendência, cancelamento ou erro).
+    Exit-UpdateLock
 }

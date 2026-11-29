@@ -1,14 +1,20 @@
 param([string]$Package = (Join-Path $PSScriptRoot 'StreemuPlay.zip'), [switch]$Quiet, [string]$Root, [switch]$SkipIntegration, [string]$Sandbox, [string]$FailAt,
-    [switch]$Update, [int]$WaitPid, [string]$TargetVersion, [int]$WaitSeconds = 120, [int]$HealthSeconds = 90, [string]$SimulateHealth)
+    [switch]$Update, [int]$WaitPid, [string]$TargetVersion, [int]$WaitSeconds = 120, [int]$HealthSeconds = 90, [string]$SimulateHealth, [switch]$Lan, [string]$PauseAt)
 # -Root/-SkipIntegration: verificação isolada (sem atalhos, registro, dados ou abertura).
 # -Sandbox <pasta>: instalação inteira numa raiz isolada (Programs, LocalAppData, StartMenu, Desktop e uma chave de teste do
 #   registro); nada fora dela é tocado, nenhum processo é iniciado e a tarefa agendada é ignorada. -FailAt <etapa> só vale com
 #   -Sandbox e simula uma falha na etapa (teste de reexecução).
 # -Update: atualização automática, chamada pelo próprio app (com este script, da versão NOVA, e -Quiet). Espera o app fechar
 #   (-WaitPid, até -WaitSeconds, sem encerrar ninguém), troca só a pasta do programa, reabre em segundo plano (--startup) e confere
-#   o arquivo de saúde (updates\health.json) por até -HealthSeconds. Qualquer falha volta a pasta anterior e reabre a versão anterior.
+#   o arquivo de saúde (updates\health.json) por até -HealthSeconds. Qualquer falha volta a pasta anterior e reabre a versão anterior
+#   (só se o app original fechou de fato e nenhum outro host está aberto).
 #   Não mexe em dados, Run, atalhos, protocolo, tarefa agendada nem biblioteca. O resultado vai para updates/result.json.
 #   -SimulateHealth ok|none só vale com -Sandbox (não há processo para abrir).
+#   -Lan: o app que fechou rodava com --lan (a TV precisa do acesso); a reabertura repete o argumento.
+#   -PauseAt <etapa>: só com -Sandbox, para testes: espera um arquivo de liberação nessa etapa (ver Stage).
+# A pasta do programa só troca por renomeação (Directory.Move, atômica e no mesmo volume): se algo estiver preso, nada é copiado
+# nem aninhado e a versão anterior continua inteira em StreemuPlay.anterior. O pacote é extraído em StreemuPlay.preparo-<guid>,
+# dentro de Programs (mesmo volume, nunca no TEMP). Sobras StreemuPlay.falhou-/preparo-/descartada-<guid> são limpas no início.
 # Instalador por usuário (sem administrador). Executado pelo StreemuPlay-Setup.exe (IExpress).
 # Instala em %LOCALAPPDATA%\Programs\StreemuPlay; dados e configurações ficam em %LOCALAPPDATA%\StreemuPlay e são preservados.
 # Quem vem da versão anterior (LazyGaming, 0.28.x): instala a nova, confere, leva as integrações do Windows (iniciar com o
@@ -21,7 +27,12 @@ $Brand = 'Streemu Play' # nome que a pessoa lê; identificadores técnicos conti
 $Old = 'LazyGaming' # produto anterior (nomes só para reconhecer e migrar; ver docs/MIGRACAO-STREEMUPLAY.md)
 $installStage = 'preflight'
 if ($Update) { $Quiet = [switch]$true }
-$swapped = $false; $abortOnly = $false; $oldVersion = $null; $oldRegistryVersion = $null; $newVersion = $TargetVersion; $updateMutex = $null
+$swapped = $false; $abortOnly = $false; $oldVersion = $null; $oldRegistryVersion = $null; $newVersion = $TargetVersion; $updateMutex = $null; $gotMutex = $false
+# $placedNew: a pasta nova já está em $target (por esta execução). $swapped: a anterior foi para $previous nessa troca.
+# $integrationsStarted: o instalador manual já mexeu nas integrações do Windows (a partir daí não volta atrás).
+# $appClosed: o app original (-WaitPid) saiu de fato; só então a versão anterior pode ser reaberta.
+$placedNew = $false; $integrationsStarted = $false; $appClosed = $false; $restoreNote = $null; $discarded = $null; $stage = $null
+$reopenArguments = if ($Lan) { @('--startup', '--lan') } else { @('--startup') }
 function Full([string]$path) { [IO.Path]::GetFullPath($path).TrimEnd('\') }
 if ($Sandbox) {
     $base = Full $Sandbox
@@ -29,7 +40,8 @@ if ($Sandbox) {
     $menuRoot = Join-Path $base 'StartMenu'; $desktop = Join-Path $base 'Desktop'
     $registry = 'HKCU:\Software\StreemuPlay-InstallTest\' + (Split-Path -Leaf $base)
 } else {
-    $programs = if ($Root) { $Root } else { Join-Path $env:LOCALAPPDATA 'Programs' }
+    # Absoluto: Directory.Move resolve caminho relativo pela pasta do processo, não pela do PowerShell.
+    $programs = if ($Root) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root) } else { Join-Path $env:LOCALAPPDATA 'Programs' }
     $localData = $env:LOCALAPPDATA
     $menuRoot = [Environment]::GetFolderPath('Programs'); $desktop = [Environment]::GetFolderPath('Desktop')
     $registry = 'HKCU:\Software'
@@ -56,6 +68,13 @@ function Say([string]$text, [string]$icon = 'Information') {
 }
 function Stage([string]$name) {
     $script:installStage = $name
+    # -PauseAt (só com -Sandbox, para testes): sinaliza com pausa-<etapa>.aguardando e espera pausa-<etapa>.liberar (até 60 s),
+    # para o teste mexer na pasta (ex.: prender um arquivo) num ponto exato.
+    if ($Sandbox -and $PauseAt -eq $name) {
+        [IO.File]::WriteAllText((Join-Path $base "pausa-$name.aguardando"), '')
+        $limit = [DateTime]::UtcNow.AddSeconds(60)
+        while (!(Test-Path -LiteralPath (Join-Path $base "pausa-$name.liberar")) -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 100 }
+    }
     if ($Sandbox -and $FailAt -eq $name) { throw "Falha simulada na etapa $name." }
 }
 function FileSha256([string]$path) {
@@ -74,13 +93,51 @@ function Write-UpdateResult([string]$status, [string]$from, [string]$to, [string
         [IO.File]::WriteAllText("$resultFile.tmp", $json, [Text.UTF8Encoding]::new($false)); Move-Item -LiteralPath "$resultFile.tmp" -Destination $resultFile -Force
     } catch { }
 }
-# Reabre em segundo plano, como o Iniciar com o Windows (bandeja, sem tela cheia, sem tomar o foco). No sandbox só registra o que abriria.
+# Reabre em segundo plano, como o Iniciar com o Windows (bandeja, sem tela cheia, sem tomar o foco), com --lan se o app que
+# fechou rodava assim. Só abre se o executável existe. No sandbox só registra (com os argumentos) o que abriria.
 function Reopen([string]$exePath, [string]$workDir, [string]$which) {
     try {
-        if ($Sandbox) { New-Item -ItemType Directory -Path $updatesDir -Force | Out-Null; [IO.File]::AppendAllText((Join-Path $updatesDir 'reopen.log'), "$which $exePath`n", [Text.UTF8Encoding]::new($false)); return $null }
-        if (Test-Path -LiteralPath $exePath) { return (Start-Process -FilePath $exePath -ArgumentList '--startup' -WorkingDirectory $workDir -PassThru) }
+        if (!(Test-Path -LiteralPath $exePath)) { return $null }
+        if ($Sandbox) { New-Item -ItemType Directory -Path $updatesDir -Force | Out-Null; [IO.File]::AppendAllText((Join-Path $updatesDir 'reopen.log'), "$which $exePath $($reopenArguments -join ' ')`n", [Text.UTF8Encoding]::new($false)); return $null }
+        return (Start-Process -FilePath $exePath -ArgumentList $reopenArguments -WorkingDirectory $workDir -PassThru)
     } catch { }
     return $null
+}
+# Hosts do produto (novo ou anterior) em execução a partir das pastas deste instalador.
+function Get-RunningHosts {
+    @(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe' OR Name='$Old.Host.exe'" | Where-Object { $_.ExecutablePath -and (@($exe, $legacyExe) -contains $_.ExecutablePath) })
+}
+# Uma atualização (ou instalação) por vez, mesmo entre processos; o desinstalador usa o mesmo nome. Só vale com integração (não com -Root).
+function Enter-UpdateLock {
+    $name = 'Local\StreemuPlay-Update' + $(if ($Sandbox) { '-' + (Split-Path -Leaf $base) })
+    $script:updateMutex = New-Object Threading.Mutex($false, $name)
+    try { $script:gotMutex = $script:updateMutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $script:gotMutex = $true }
+    return $script:gotMutex
+}
+function Exit-UpdateLock {
+    if ($script:updateMutex) {
+        if ($script:gotMutex) { try { $script:updateMutex.ReleaseMutex() } catch { } }
+        try { $script:updateMutex.Dispose() } catch { }
+    }
+    $script:gotMutex = $false; $script:updateMutex = $null
+}
+# Executável de um comando do Run: entre aspas, ou sem aspas (o caminho pode ter espaços): termina no primeiro ".exe" seguido de
+# fim, espaço ou aspas. Valor REG_EXPAND_SZ tem as variáveis de ambiente expandidas. Sem caminho absoluto, $null.
+function Get-RunExecutable([string]$command, [bool]$expand = $false) {
+    if (!$command) { return $null }
+    $text = $command.Trim()
+    if ($expand) { $text = [Environment]::ExpandEnvironmentVariables($text) }
+    $path = $null
+    if ($text.StartsWith('"')) { $close = $text.IndexOf('"', 1); if ($close -gt 1) { $path = $text.Substring(1, $close - 1).Trim() } }
+    elseif ($text -match '^(.*?\.exe)(?=$|[ "])') { $path = $Matches[1] }
+    if ($path -and [IO.Path]::IsPathRooted($path)) { return $path }
+    return $null
+}
+# O comando do Run é do produto anterior só se o caminho COMPLETO do executável é exatamente o dele (cópia portátil com o mesmo nome não conta).
+function Test-RunOwned([string]$command, [bool]$expand, [string]$legacy) {
+    $path = Get-RunExecutable $command $expand
+    if (!$path) { return $false }
+    try { return (Full $path) -ieq (Full $legacy) } catch { return $false }
 }
 function Test-ZipSafe([string]$path) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -107,13 +164,89 @@ function Remove-Inside($item) {
     else { $item.Attributes = [IO.FileAttributes]::Normal }
     Remove-Item -LiteralPath $item.FullName -Force
 }
+# Sobras deste instalador: StreemuPlay.<falhou|preparo|descartada>-<guid>, pasta real, filha direta de $programs (nunca outra coisa).
+function New-Leftover([string]$kind) { Join-Path $programs ("StreemuPlay.$kind-" + [guid]::NewGuid().ToString('N')) }
+function Test-Leftover([string]$path) {
+    try { return ((Split-Path -Parent (Full $path)) -ieq (Full $programs)) -and ((Split-Path -Leaf $path) -cmatch '^StreemuPlay\.(falhou|preparo|descartada)-[0-9a-f]{32}$') } catch { return $false }
+}
+# Apaga uma sobra sem atravessar links. Nunca lança e nunca muda o resultado de quem chama; devolve se a pasta sumiu.
+# Link (ou nome fora do padrão) fica onde está.
+function Remove-Leftover([string]$path) {
+    try {
+        if (!(Test-Leftover $path)) { return $false }
+        $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        if (!$item) { return $true }
+        if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+        foreach ($child in @(Get-ChildItem -LiteralPath $path -Force)) { Remove-Inside $child }
+        Remove-Item -LiteralPath $path -Force
+        return $true
+    } catch { return $false }
+}
+# No início, limpa sobras de execuções anteriores. Com a trava de atualização em mãos não há outro instalador em curso; sem ela
+# (-Root), só o que não muda há mais de 24 h (o preparo de um instalador em execução não pode sumir).
+function Remove-OldLeftovers {
+    if (!(Test-Path -LiteralPath $programs)) { return }
+    $limit = [DateTime]::UtcNow.AddHours(-24)
+    foreach ($dir in @(Get-ChildItem -LiteralPath $programs -Directory -Force -ErrorAction SilentlyContinue | Where-Object { Test-Leftover $_.FullName })) {
+        if (!$script:gotMutex -and ($dir.LastWriteTimeUtc -gt $limit -or $dir.CreationTimeUtc -gt $limit)) { continue }
+        [void](Remove-Leftover $dir.FullName)
+    }
+}
+# Devolve $previous para $target só por renomeação (Directory.Move: atômica no mesmo volume; com arquivo preso falha inteira, sem copiar
+# nem aninhar uma pasta dentro da outra). Antes, o que sobrou em $target é afastado para uma pasta irmã. $true: a anterior voltou e o
+# executável está em $target. $false: nada fica pela metade ($target nunca fica sem programa) e $restoreNote diz onde cada pasta está.
+function Restore-Previous {
+    $script:restoreNote = $null
+    if (!(Test-Path -LiteralPath $previous)) { return $false }
+    $side = $null
+    if (Test-Path -LiteralPath $target) {
+        $side = New-Leftover 'falhou'
+        try { [IO.Directory]::Move($target, $side) }
+        catch { $script:restoreNote = "A pasta nova em $target não pôde ser afastada ($($_.Exception.Message)); a versão anterior continua inteira em $previous."; return $false }
+        if (Test-Path -LiteralPath $target) { $script:restoreNote = "A pasta nova continua em $target; a versão anterior continua inteira em $previous."; return $false }
+    }
+    $moved = $false; $detail = $null
+    try { [IO.Directory]::Move($previous, $target); $moved = Test-Path -LiteralPath $exe; if (!$moved) { $detail = 'o executável não está na pasta devolvida' } }
+    catch { $detail = $_.Exception.Message }
+    if (!$moved) {
+        # Desfaz: a anterior volta ao próprio lugar e a pasta afastada volta a ser $target.
+        if ((Test-Path -LiteralPath $target) -and !(Test-Path -LiteralPath $previous)) { try { [IO.Directory]::Move($target, $previous) } catch { } }
+        if ($side -and !(Test-Path -LiteralPath $target) -and (Test-Path -LiteralPath $side)) { try { [IO.Directory]::Move($side, $target); $side = $null } catch { } }
+        $script:restoreNote = "A versão anterior não pôde voltar ($detail): ela está em $previous" + $(if ($side) { "; a versão nova está em $side" }) + '.'
+        return $false
+    }
+    if ($side) { [void](Remove-Leftover $side) }
+    return $true
+}
+# Desfaz o que este instalador fez em $target. $true: voltou ao que era antes (a anterior de volta, ou nada numa instalação nova).
+function Undo-Placement {
+    if (!$script:placedNew) { return $true }
+    if ($script:swapped) {
+        $ok = Restore-Previous
+        if (!$ok -and !$script:restoreNote) { $script:restoreNote = "A pasta da versão anterior ($previous) não existe mais." }
+        # A cópia antiga que a troca afastou volta a ser a anterior.
+        if ($ok -and $script:discarded -and (Test-Path -LiteralPath $script:discarded) -and !(Test-Path -LiteralPath $previous)) { try { [IO.Directory]::Move($script:discarded, $previous); $script:discarded = $null } catch { } }
+    } elseif (Test-Path -LiteralPath $target) {
+        $side = New-Leftover 'falhou'
+        try { [IO.Directory]::Move($target, $side) } catch { $script:restoreNote = "A instalação incompleta em $target não pôde ser afastada ($($_.Exception.Message))."; return $false }
+        [void](Remove-Leftover $side); $ok = $true
+    } else { $ok = $true }
+    if ($ok) { $script:placedNew = $false; $script:swapped = $false }
+    return $ok
+}
+# Apaga o preparo e a cópia antiga afastada (nunca lança).
+function Clean-Temporaries {
+    if ($script:stage -and (Remove-Leftover $script:stage)) { $script:stage = $null }
+    if ($script:discarded -and (Remove-Leftover $script:discarded)) { $script:discarded = $null }
+}
 try {
     if (![Environment]::Is64BitOperatingSystem) { throw "O $Brand precisa do Windows de 64 bits." }
     $target = Join-Path $programs 'StreemuPlay'
     $previous = Join-Path $programs 'StreemuPlay.anterior'
     $legacyTarget = Join-Path $programs $Old
     $legacyPrevious = Join-Path $programs "$Old.anterior"
-    $stage = Join-Path $env:TEMP ('StreemuPlay-setup-' + [guid]::NewGuid().ToString('N'))
+    # Preparo dentro de Programs (mesmo volume: a pasta nova entra por renomeação; o TEMP pode estar em outra unidade ou inválido).
+    $stage = New-Leftover 'preparo'
     $exe = Join-Path $target 'StreemuPlay.Host.exe'
     $legacyExe = Join-Path $legacyTarget "$Old.Host.exe"
     $uninstallRoot = "$registry\Microsoft\Windows\CurrentVersion\Uninstall"
@@ -127,27 +260,33 @@ try {
     if ($Update) {
         if ($Root -or $SkipIntegration) { throw '-Update não vale com -Root nem -SkipIntegration.' }
         if ($SimulateHealth -and !$Sandbox) { throw '-SimulateHealth só vale com -Sandbox.' }
-        # Uma atualização por vez, mesmo entre processos. Se outra já está em curso, esta não mexe em nada.
-        $mutexName = 'Local\StreemuPlay-Update' + $(if ($Sandbox) { '-' + (Split-Path -Leaf $base) })
-        $updateMutex = New-Object Threading.Mutex($false, $mutexName)
-        $gotMutex = $false
-        try { $gotMutex = $updateMutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $gotMutex = $true }
-        if (!$gotMutex) { $abortOnly = $true; throw 'Já há outra atualização em andamento.' }
+    }
+    # Uma atualização (ou instalação) por vez, mesmo entre processos; o desinstalador usa a mesma trava. Se outra já está em curso,
+    # esta não mexe em nada. Fica de fora só a verificação isolada (-Root -SkipIntegration), que não toca no perfil.
+    if ($touchSystem -and !(Enter-UpdateLock)) {
+        if ($Update) { $abortOnly = $true; throw 'Já há outra atualização em andamento.' }
+        throw "Há outra atualização ou instalação do $Brand em andamento. Espere terminar e execute o instalador novamente."
+    }
+    if ($Update) {
         $oldRegistryVersion = (Get-ItemProperty -LiteralPath $key -Name DisplayVersion -ErrorAction SilentlyContinue).DisplayVersion
         $oldVersion = $oldRegistryVersion
         # Espera o app fechar do jeito normal (ele libera o host.lock ao sair). Nunca encerra processo: passou do prazo, desiste.
+        # $appClosed: o app original saiu (já tinha saído ou saiu agora); só então a versão anterior pode ser reaberta.
         if ($WaitPid -gt 0) {
             $waited = Get-Process -Id $WaitPid -ErrorAction SilentlyContinue
-            if ($waited -and ($Sandbox -or @('StreemuPlay.Host', "$Old.Host") -contains $waited.ProcessName)) {
+            if (!$waited) { $appClosed = $true }
+            elseif ($Sandbox -or @('StreemuPlay.Host', "$Old.Host") -contains $waited.ProcessName) {
                 if (!$waited.WaitForExit($WaitSeconds * 1000)) { $abortOnly = $true; throw "O $Brand não fechou a tempo; nada foi alterado." }
+                $appClosed = $true
             }
         }
-        # Queda no meio de uma troca anterior: sem programa e com a pasta .anterior, a anterior volta antes de qualquer coisa.
-        if (!(Test-Path -LiteralPath $target) -and (Test-Path -LiteralPath $previous)) { Move-Item -LiteralPath $previous -Destination $target }
     }
     # Nunca substituir binários em uso nem encerrar processos por conta própria (nova ou anterior).
-    $running = @(Get-CimInstance Win32_Process -Filter "Name='StreemuPlay.Host.exe' OR Name='$Old.Host.exe'" | Where-Object { $_.ExecutablePath -and (@($exe, $legacyExe) -contains $_.ExecutablePath) })
-    if ($running.Count) { if ($Update) { $abortOnly = $true }; throw "O $Brand está aberto. Saia pelo ícone da área de notificação (Sair do $Brand) e execute o instalador novamente." }
+    if (@(Get-RunningHosts).Count) { if ($Update) { $abortOnly = $true }; throw "O $Brand está aberto. Saia pelo ícone da área de notificação (Sair do $Brand) e execute o instalador novamente." }
+    # Queda no meio de uma troca anterior: sem programa e com a pasta .anterior, a anterior volta antes de qualquer coisa.
+    if ($Update -and !(Test-Path -LiteralPath $target) -and (Test-Path -LiteralPath $previous)) {
+        if (!(Restore-Previous)) { throw "Não foi possível restaurar a versão anterior: $restoreNote" }
+    }
     # Sessão ou restauração de telas pendente: os arquivos guardam as telas e o áudio originais.
     if ($touchSystem) {
         $pending = @($legacyData, $currentData | ForEach-Object { foreach ($name in 'session.json', 'display-verification.json') { Join-Path $_ $name } } | Where-Object { Test-Path -LiteralPath $_ })
@@ -156,6 +295,8 @@ try {
 
     Stage 'extracting-package'
     Test-ZipSafe $Package
+    Remove-OldLeftovers
+    New-Item -ItemType Directory -Path $programs -Force | Out-Null
     Expand-Archive -LiteralPath $Package -DestinationPath $stage -Force
     $content = Join-Path $stage 'StreemuPlay'
     $release = Get-Content -LiteralPath (Join-Path $content 'release.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -171,39 +312,35 @@ try {
     $uninstallSource = Join-Path $PSScriptRoot 'Desinstalar-StreemuPlay.ps1'
     if (!(Test-Path -LiteralPath $uninstallSource)) { throw 'Instalador incompleto: Desinstalar-StreemuPlay.ps1 ausente. Baixe o instalador novamente.' }
     Stage 'replacing-program'
-    New-Item -ItemType Directory -Path $programs -Force | Out-Null
+    # Só renomeações (Directory.Move). A anterior velha sai do caminho por renomeação e só é apagada depois de a nova ser validada:
+    # em nenhum momento falta a versão que estava instalada. Falhou aqui, nada mudou (ou o que mudou volta, ver Undo-Placement).
     if (Test-Path -LiteralPath $target) {
-        if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Recurse -Force }
-        Move-Item -LiteralPath $target -Destination $previous
+        if (Test-Path -LiteralPath $previous) { $discarded = New-Leftover 'descartada'; [IO.Directory]::Move($previous, $discarded) }
+        try { [IO.Directory]::Move($target, $previous) }
+        catch { if ($discarded) { try { [IO.Directory]::Move($discarded, $previous); $discarded = $null } catch { } }; throw }
         $swapped = $true
     }
-    try { Move-Item -LiteralPath $content -Destination $target }
-    catch { if (Test-Path -LiteralPath $previous) { Move-Item -LiteralPath $previous -Destination $target; $swapped = $false }; throw }
+    $placedNew = $true
+    [IO.Directory]::Move($content, $target)
 
     $uninstall = Join-Path $target 'Desinstalar-StreemuPlay.ps1'
     # UTF-8 com BOM: o Windows PowerShell 5.1 lê arquivos sem BOM como ANSI e corromperia os acentos.
     [IO.File]::WriteAllText($uninstall, [IO.File]::ReadAllText($uninstallSource, [Text.UTF8Encoding]::new($false)), [Text.UTF8Encoding]::new($true))
 
-    if ($SkipIntegration) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue; Write-Output "OK $($release.version) em $target"; exit 0 }
+    if ($SkipIntegration) { Clean-Temporaries; Write-Output "OK $($release.version) em $target"; exit 0 }
 
-    # Validar a instalação nova antes de mexer em qualquer integração: se falhar, volta a anterior e nada mais foi alterado.
+    # Validar a instalação nova antes de mexer em qualquer integração: se falhar, volta a anterior (ver o catch final).
     Stage 'validating-install'
-    try {
-        foreach ($file in $release.files) {
-            $path = Join-Path $target ($file.path -replace '/', '\')
-            if (!(Test-Path -LiteralPath $path) -or (FileSha256 $path) -ne $file.sha256) { throw "Instalação incompleta: $($file.path)." }
-        }
-        if (!(Test-Path -LiteralPath $exe)) { throw 'Executável ausente depois da instalação.' }
-        if (!$Sandbox) {
-            $reported = (& $exe --package-version | Out-String).Trim()
-            if ($LASTEXITCODE -ne 0 -or $reported -ne [string]$release.version) { throw "O executável instalado não respondeu a versão esperada ($($release.version))." }
-        }
-    } catch {
-        $failure = $_
-        if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue }
-        if (Test-Path -LiteralPath $previous) { Move-Item -LiteralPath $previous -Destination $target; $swapped = $false }
-        throw $failure
+    foreach ($file in $release.files) {
+        $path = Join-Path $target ($file.path -replace '/', '\')
+        if (!(Test-Path -LiteralPath $path) -or (FileSha256 $path) -ne $file.sha256) { throw "Instalação incompleta: $($file.path)." }
     }
+    if (!(Test-Path -LiteralPath $exe)) { throw 'Executável ausente depois da instalação.' }
+    if (!$Sandbox) {
+        $reported = (& $exe --package-version | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $reported -ne [string]$release.version) { throw "O executável instalado não respondeu a versão esperada ($($release.version))." }
+    }
+    Clean-Temporaries # nova validada: o preparo vazio e a cópia antiga afastada já não servem
 
     Stage 'migrating-integrations'
     $notes = New-Object System.Collections.Generic.List[string]
@@ -223,8 +360,15 @@ try {
     $launcherLink = Join-Path $menu "$Brand.lnk"; $hubLink = Join-Path $menu "Central do $Brand.lnk"; $desktopLink = Join-Path $desktop "$Brand.lnk"
 
     # Iniciar com o Windows: a escolha da pessoa continua (ligado vira ligado; desligado fica desligado).
-    $oldRun = (Get-ItemProperty -LiteralPath $runKey -Name $Old -ErrorAction SilentlyContinue).$Old
-    if ($oldRun -and $oldRun.IndexOf("$Old.Host.exe", [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+    # Migra só se o executável do comando é EXATAMENTE o da instalação antiga (cópia portátil com o mesmo nome não é tocada).
+    $integrationsStarted = $true # daqui em diante a falha não volta a pasta: as integrações já podem ter mudado
+    $runItem = Get-Item -LiteralPath $runKey -ErrorAction SilentlyContinue
+    $oldRun = $null; $oldRunExpands = $false
+    if ($runItem -and ($runItem.GetValueNames() -contains $Old)) {
+        $oldRun = [string]$runItem.GetValue($Old, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $oldRunExpands = $runItem.GetValueKind($Old) -eq [Microsoft.Win32.RegistryValueKind]::ExpandString
+    }
+    if ($oldRun -and (Test-RunOwned $oldRun $oldRunExpands $legacyExe)) {
         if (!(Get-ItemProperty -LiteralPath $runKey -Name 'StreemuPlay' -ErrorAction SilentlyContinue).StreemuPlay) {
             New-ItemProperty -LiteralPath $runKey -Name 'StreemuPlay' -Value "`"$exe`" --startup" -PropertyType String -Force | Out-Null
         }
@@ -296,7 +440,7 @@ try {
         Where-Object { (Get-ItemProperty -LiteralPath $_ -Name pv -ErrorAction SilentlyContinue).pv -match '^[1-9]' }
     $note = if ($Sandbox -or $webview) { '' } else { "`n`nAtenção: o Microsoft Edge WebView2 Runtime não foi encontrado. Instale-o em https://developer.microsoft.com/microsoft-edge/webview2/ para o launcher nativo." }
     if ($notes.Count) { $note += "`n`n" + ($notes -join "`n") }
-    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    Clean-Temporaries
     # O diagnóstico é gravado antes de abrir o app: ao abrir, ele migra a pasta de dados antiga e o caminho muda.
     Stage 'opening-launcher'
     InstallDiagnostic 'completed'
@@ -321,31 +465,44 @@ try {
             throw "A versão nova não confirmou que abriu."
         }
         Write-UpdateResult 'ok' $oldVersion $newVersion $null
-        try { $updateMutex.ReleaseMutex() } catch { }
         exit 0
     }
     if (!$Sandbox) { Start-Process -FilePath $exe -ArgumentList '--open-launcher' -WorkingDirectory $target }
     # O launcher abrindo em tela cheia é a confirmação; uma caixa de sucesso ficaria atrás dele e prenderia o instalador.
+    # Nenhuma janela aberta segura a trava: uma atualização abortada por ela deixaria o app fechado.
+    Exit-UpdateLock
     if ($note.Trim()) { Say ("$Brand $($release.version) instalado.$note") 'Warning' } elseif ($Quiet) { Write-Output "$Brand $($release.version) instalado." }
 } catch {
-    InstallDiagnostic 'failed' $_.Exception
-    if ($stage -and (Test-Path -LiteralPath $stage)) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+    $failure = $_.Exception; $reason = $failure.Message
+    InstallDiagnostic 'failed' $failure
+    if ($stage) { [void](Remove-Leftover $stage) }
+    # Desfaz a troca da pasta do programa (só renomeações; ver Restore-Previous). A atualização nunca mexe nas integrações; a
+    # instalação manual só volta antes de mexer nelas (depois, voltar deixaria atalhos, Run e protocolo apontando para a pasta errada).
+    $hadSwap = $swapped; $hadPlaced = $placedNew; $undone = $true
+    if ($hadPlaced -and ($Update -or !$integrationsStarted)) {
+        try { $undone = Undo-Placement } catch { $undone = $false; $restoreNote = $_.Exception.Message }
+        if (!$undone) { $reason += " A versão anterior não pôde ser restaurada: $restoreNote" }
+        elseif (!$Update) { $reason += $(if ($hadSwap) { ' A versão anterior foi restaurada.' } else { ' A instalação incompleta foi removida.' }) }
+    } elseif ($hadPlaced) {
+        $undone = $false
+        $reason += " A versão nova ficou instalada em $target porque as integrações do Windows já tinham sido alteradas e voltar atrás as deixaria apontando para a pasta errada. Execute o instalador novamente para concluir."
+    }
     if ($Update) {
         # 'aborted' = nada foi alterado porque o app ainda estava aberto ou outra atualização corria: não conta como falha da versão.
-        $reason = $_.Exception.Message; $outcome = if ($abortOnly) { 'aborted' } else { 'failed' }
+        $outcome = if ($abortOnly) { 'aborted' } else { 'failed' }
         if (!$abortOnly) {
-            # Volta a pasta anterior (só se a troca chegou a acontecer; a .anterior de antes não vale) e reabre a versão anterior.
-            if ($swapped -and (Test-Path -LiteralPath $previous)) {
-                try {
-                    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
-                    Move-Item -LiteralPath $previous -Destination $target; $outcome = 'rolledback'
-                    if ($oldRegistryVersion -and (Test-Path -LiteralPath $key)) { Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $oldRegistryVersion }
-                } catch { $reason += " A volta à versão anterior também falhou: $($_.Exception.Message)" }
+            # rolledback só quando a troca aconteceu e a anterior voltou (a .anterior de antes não vale); a versão registrada volta junto.
+            if ($hadSwap -and $undone) {
+                $outcome = 'rolledback'
+                try { if ($oldRegistryVersion -and (Test-Path -LiteralPath $key)) { Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $oldRegistryVersion } } catch { }
             }
-            [void](Reopen $exe $target 'previous')
+            # Reabre a anterior só se o app original fechou de fato, a pasta voltou ao que era e nenhum host está aberto (nunca dois apps).
+            $anyHost = $true; try { $anyHost = [bool]@(Get-RunningHosts).Count } catch { } # sem conseguir consultar, não reabre
+            if ($appClosed -and $undone -and !$anyHost) { [void](Reopen $exe $target 'previous') }
         }
         Write-UpdateResult $outcome $oldVersion $newVersion $reason
         exit 1
     }
-    Say ("Não foi possível instalar: " + $_.Exception.Message) 'Error'; exit 1
-}
+    Exit-UpdateLock
+    Say ("Não foi possível instalar: " + $reason) 'Error'; exit 1
+} finally { Exit-UpdateLock }

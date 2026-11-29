@@ -183,6 +183,32 @@ try {
     Check ($r.Code -eq 0 -and (Test-Path -LiteralPath (Join-Path $outside 'jogo.sav')) -and (Test-Path -LiteralPath (Join-Path $box "Programs\$old")) -and $r.Text -match 'atalho/link') "pasta antiga que e link nao e atravessada ($($r.Code): $($r.Text))"
     cmd /c rmdir (Join-Path $box "Programs\$old") | Out-Null
 
+    # 9b. Run: so migra se o caminho COMPLETO do executavel e exatamente o da instalacao antiga (com ou sem aspas, com argumentos,
+    # com espacos, em REG_EXPAND_SZ); copia portatil com o mesmo nome em outra pasta fica como esta.
+    $env:SP_BOX_TESTE = ''
+    $cases = @(
+        @{ n = 'aspas e argumento'; mine = $true; v = { param($b, $e) "`"$e`" --startup" } },
+        @{ n = 'sem aspas, caminho com espacos'; mine = $true; v = { param($b, $e) "$e --startup" } },
+        @{ n = 'sem aspas e sem argumentos'; mine = $true; v = { param($b, $e) $e } },
+        @{ n = 'caixa diferente'; mine = $true; v = { param($b, $e) "`"$($e.ToUpperInvariant())`" --startup" } },
+        @{ n = 'REG_EXPAND_SZ'; mine = $true; expand = $true; v = { param($b, $e) $env:SP_BOX_TESTE = $b; "`"%SP_BOX_TESTE%\Programs\$old\$old.Host.exe`" --startup" } },
+        @{ n = 'copia portatil em outra pasta'; mine = $false; v = { param($b, $e) "`"$(Join-Path $testRoot "portatil\$old\$old.Host.exe")`" --startup" } },
+        @{ n = 'mesmo nome de arquivo com sufixo'; mine = $false; v = { param($b, $e) "`"$e.exe`" --startup" } },
+        @{ n = 'caminho dentro do argumento de outro programa'; mine = $false; v = { param($b, $e) "`"C:\Outro\app.exe`" `"$e`"" } },
+        @{ n = 'caminho relativo'; mine = $false; v = { param($b, $e) "$old.Host.exe --startup" } }
+    )
+    foreach ($case in $cases) {
+        $box = New-Box ('run ' + ($case.n -replace '\W', '-')); New-Legacy $box -withRun $false -withDesktop $false; $reg = Reg $box
+        $legacyExe = Join-Path $box "Programs\$old\$old.Host.exe"; $exe = Join-Path $box 'Programs\StreemuPlay\StreemuPlay.Host.exe'
+        $value = & $case.v $box $legacyExe
+        $kind = if ($case.expand) { 'ExpandString' } else { 'String' }
+        New-ItemProperty -Path "$reg\Microsoft\Windows\CurrentVersion\Run" -Name $old -Value $value -PropertyType $kind -Force | Out-Null
+        $r = Install $box; $run = Run-Values $box
+        if ($case.mine) { Check ($r.Code -eq 0 -and !$run.$old -and $run.StreemuPlay -eq "`"$exe`" --startup") "Run ($($case.n)): migrado ($($r.Code): $($r.Text))" }
+        else { Check ($r.Code -eq 0 -and $run.$old -eq $value -and !$run.StreemuPlay) "Run ($($case.n)): nao e da instalacao antiga, fica como esta ($($r.Code): $($r.Text))" }
+    }
+    Remove-Item Env:\SP_BOX_TESTE -ErrorAction SilentlyContinue
+
     # 10. Conversao do XML da tarefa agendada: so a que aponta para a pasta antiga; caracteres especiais no caminho novo.
     $source = [IO.File]::ReadAllText((Join-Path $projectRoot 'scripts\Instalar-StreemuPlay.ps1'), [Text.UTF8Encoding]::new($false, $true))
     $startAt = $source.IndexOf('function Convert-LegacyTaskXml('); $endAt = $source.IndexOf('# Remove uma pasta sem atravessar links')

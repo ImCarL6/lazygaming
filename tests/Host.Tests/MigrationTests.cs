@@ -250,10 +250,66 @@ static class MigrationTests
             DesktopReopen.Register(env.Executable, env.ClassesPath);
             using (var alias = Registry.CurrentUser.OpenSubKey(env.ClassesPath + @"\" + LegacyNames.ProtocolScheme)) Check((alias?.GetValue("") as string) == "URL:" + Brand.Name, "texto do protocolo usa o nome visível");
             Check(!DesktopReopen.Register(Path.Combine(temp, "Outro.exe"), env.ClassesPath), "só o executável do produto registra o protocolo");
+
+            // F. Run do produto anterior: só o executável EXATO migra. Cópia portátil com o mesmo nome fica intacta, sem aviso.
+            RunExecutableCases();
+            void SetRun(string value, RegistryValueKind kind = RegistryValueKind.String) {
+                using var run = Registry.CurrentUser.CreateSubKey(env.RunKey); run.DeleteValue(PcIntegration.Name, false); run.SetValue(LegacyNames.RunValue, value, kind);
+            }
+            var portableExe = Path.Combine(temp, "Portatil", LegacyNames.HostExe);
+            SetRun($"\"{portableExe}\" --startup");
+            var portable = LegacyIntegration.Migrate(env);
+            Check(Run(LegacyNames.RunValue) == $"\"{portableExe}\" --startup" && Run(PcIntegration.Name) == "" && !portable.Done.Contains("Iniciar com o Windows") && portable.Left.Count == 0,
+                "Run que aponta para cópia portátil com o nome do produto anterior fica intacto, sem aviso");
+            var spacedEnv = env with { LegacyInstallDirectory = Path.Combine(temp, "pasta com espaço", "antigo") };
+            var spacedExe = Path.Combine(spacedEnv.LegacyInstallDirectory, LegacyNames.HostExe);
+            Environment.SetEnvironmentVariable("SP_TESTE_RUN", Path.Combine(temp, "pasta com espaço"));
+            try {
+                foreach (var (label, value, kind) in new[] {
+                    ("entre aspas, com argumento", $"\"{spacedExe}\" --startup", RegistryValueKind.String),
+                    ("sem aspas, com espaços e argumento", $"{spacedExe} --startup", RegistryValueKind.String),
+                    ("sem aspas, sem argumento", spacedExe, RegistryValueKind.String),
+                    ("com outra caixa de letras", $"\"{spacedExe.ToUpperInvariant()}\" --startup", RegistryValueKind.String),
+                    ("REG_EXPAND_SZ com variável", $"\"%SP_TESTE_RUN%\\antigo\\{LegacyNames.HostExe}\" --startup", RegistryValueKind.ExpandString) }) {
+                    SetRun(value, kind);
+                    LegacyIntegration.Migrate(spacedEnv);
+                    Check(Run(LegacyNames.RunValue) == "" && Run(PcIntegration.Name) == $"\"{env.Executable}\" --startup", "Run exato migra: " + label);
+                }
+            } finally { Environment.SetEnvironmentVariable("SP_TESTE_RUN", null); }
+            // (b) Atualização portátil trocou o programa na própria pasta: o antigo já não existe lá, o Run é dele.
+            var sameFolderOld = Path.Combine(Path.GetDirectoryName(env.Executable)!, LegacyNames.HostExe);
+            SetRun($"\"{sameFolderOld}\" --startup"); File.WriteAllText(sameFolderOld, "");
+            LegacyIntegration.Migrate(env);
+            Check(Run(LegacyNames.RunValue) != "" && Run(PcIntegration.Name) == "", "mesmo nome na pasta de quem roda, mas o arquivo ainda existe: intacto");
+            File.Delete(sameFolderOld); LegacyIntegration.Migrate(env);
+            Check(Run(LegacyNames.RunValue) == "" && Run(PcIntegration.Name) == $"\"{env.Executable}\" --startup", "mesmo nome na pasta de quem roda e o arquivo já não existe: migra");
         } finally {
             try { Registry.CurrentUser.DeleteSubKeyTree(key, false); } catch { }
             Directory.Delete(temp, true);
         }
+    }
+
+    // Funções puras: extrair o executável do comando do Run e decidir se ele é do produto anterior.
+    static void RunExecutableCases() {
+        var temp = Temp("run-pure");
+        try {
+            string? X(string? command, bool expand = false) => LegacyIntegration.RunExecutable(command, expand);
+            Check(X("\"C:\\a b\\x.exe\" --startup") == "C:\\a b\\x.exe" && X("\"C:\\a b\\x.exe\"") == "C:\\a b\\x.exe", "RunExecutable: entre aspas, com e sem argumento");
+            Check(X("C:\\a b\\x.exe --startup") == "C:\\a b\\x.exe" && X("C:\\a b\\x.exe") == "C:\\a b\\x.exe" && X("  C:\\a\\x.EXE \"arg\"") == "C:\\a\\x.EXE", "RunExecutable: sem aspas, com espaços no caminho, argumentos e caixa diferente");
+            Check(X(null) == null && X("") == null && X("rundll32 x,y") == null && X("x.exe --startup") == null && X("\"C:\\a b\\x.exe --startup") == null && X("C:\\a\\x.exe.bak --startup") == null, "RunExecutable: sem caminho absoluto, sem .exe ou com aspa aberta é null");
+            Environment.SetEnvironmentVariable("SP_TESTE_PURA", "C:\\Programas Teste");
+            try { Check(X("\"%SP_TESTE_PURA%\\x.exe\" --a", true) == "C:\\Programas Teste\\x.exe" && X("\"%SP_TESTE_PURA%\\x.exe\"", false) == null, "RunExecutable: expande variáveis só quando é REG_EXPAND_SZ"); }
+            finally { Environment.SetEnvironmentVariable("SP_TESTE_PURA", null); }
+
+            var legacyExe = Path.Combine(temp, "Programs", LegacyNames.ProgramFolder, LegacyNames.HostExe);
+            var running = Path.Combine(temp, "Programs", "StreemuPlay", "StreemuPlay.Host.exe");
+            bool Owned(string? command, Func<string, bool>? exists = null, bool expand = false) => LegacyIntegration.IsLegacyRun(command, expand, legacyExe, running, exists);
+            Check(Owned($"\"{legacyExe}\" --startup") && Owned($"{legacyExe} --startup") && Owned(legacyExe.ToLowerInvariant()), "IsLegacyRun: o executável exato da instalação antiga é dela");
+            Check(!Owned($"\"{Path.Combine(temp, "Portatil", LegacyNames.HostExe)}\" --startup", _ => false) && !Owned($"\"{Path.Combine(temp, "Programs", "Outra", LegacyNames.HostExe)}\"", _ => false), "IsLegacyRun: mesmo nome de arquivo em outra pasta não é");
+            var sameFolderOld = Path.Combine(Path.GetDirectoryName(running)!, LegacyNames.HostExe);
+            Check(Owned($"\"{sameFolderOld}\" --startup", _ => false) && !Owned($"\"{sameFolderOld}\" --startup", _ => true), "IsLegacyRun: o nome antigo na pasta de quem roda é dele só se o arquivo já não existe");
+            Check(!Owned($"\"{Path.Combine(Path.GetDirectoryName(running)!, "Outro.exe")}\"", _ => false) && !Owned(null) && !Owned("\"C:\\outro\\app.exe\""), "IsLegacyRun: outro executável, vazio ou de outro programa não é");
+        } finally { Directory.Delete(temp, true); }
     }
 
     static void WireCases() {

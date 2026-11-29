@@ -100,13 +100,13 @@ static class UpdateTests
         public string Data = "";
         public Action? BeforeAction, OnShutdown;
         public Func<Action, Task>? ExclusiveOverride;
-        public static Rig Create(string data, TestPackage? package, string current = "0.28.5", bool portable = false, Func<bool>? auto = null, TimeSpan? manualCooldown = null) {
+        public static Rig Create(string data, TestPackage? package, string current = "0.28.5", bool portable = false, Func<bool>? auto = null, TimeSpan? manualCooldown = null, bool lan = false) {
             var rig = new Rig { Data = data };
             if (package != null) rig.Server.Serve(package);
             var install = Path.Combine(data, "Programs", "StreemuPlay");
             rig.Service = new UpdateService(new UpdateOptions {
                 DataDirectory = data, Current = Version.Parse(current), Source = rig.Server.Source(), AutoEnabled = auto ?? (() => rig.Auto),
-                InstallDirectory = install, RunningDirectory = portable ? Path.Combine(data, "Portatil") : install,
+                InstallDirectory = install, RunningDirectory = portable ? Path.Combine(data, "Portatil") : install, Lan = lan,
                 Clock = () => rig.Now, Jitter = () => 0, MaxJitter = TimeSpan.FromMinutes(10), ManualCooldown = manualCooldown ?? TimeSpan.Zero,
                 Exclusive = action => { rig.BeforeAction?.Invoke(); if (rig.ExclusiveOverride != null) return rig.ExclusiveOverride(action); action(); return Task.CompletedTask; },
                 Shutdown = () => { rig.Shutdowns++; rig.OnShutdown?.Invoke(); }, Starter = new Recorder(rig.Started), Pid = 4242,
@@ -178,8 +178,16 @@ static class UpdateTests
             Check(args[Array.IndexOf(args, "-File") + 1].EndsWith("Instalar-StreemuPlay.ps1") && args[Array.IndexOf(args, "-Package") + 1].EndsWith(".zip"), "instalador da versão nova e pacote");
             Check(args.All(a => !a.Contains("-Update ") && !a.Contains("&")), "argumentos separados, nunca montados numa string");
             Check(File.Exists(args[Array.IndexOf(args, "-File") + 1]), "instalador separado do pacote existe");
+            Check(!args.Contains("-Lan"), "app aberto sem --lan: o instalador não recebe -Lan");
             var ua = rig.Server.Headers[0]["User-Agent"] ?? "";
             Check(ua.StartsWith("StreemuPlay-Updater/") && rig.Server.Headers.All(h => h["Authorization"] == null && h["Cookie"] == null), "só User-Agent do app, sem credencial nem cookie");
+        }
+        // App aberto com --lan: o instalador recebe -Lan (sozinho, no fim, como argumento separado) para reabrir com o mesmo argumento.
+        using (var rig = Rig.Create(Path.Combine(root, "lan"), BuildPackage(root, "0.29.0"), lan: true)) {
+            await rig.Service.Check(true);
+            await rig.Service.Apply(true);
+            var args = rig.Started.Count == 1 ? rig.Started[0].ArgumentList.ToArray() : [];
+            Check(args.Length > 0 && args[^1] == "-Lan" && args.Count(a => a == "-Lan") == 1 && args.Contains("-Update") && args[Array.IndexOf(args, "-WaitPid") + 1] == "4242", "BuildStart com Lan acrescenta -Lan no fim");
         }
         foreach (var current in new[] { "0.29.0", "0.30.1" }) {
             using var rig = Rig.Create(Path.Combine(root, "igual-" + current), BuildPackage(root, "0.29.0"), current);
