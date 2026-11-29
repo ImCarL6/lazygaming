@@ -1,0 +1,25 @@
+/* Navegador de pastas e arquivos do controle (fase 2). Só no launcher do PC: carregado sob demanda junto com file-browser.js;
+   a TV nunca recebe este arquivo. Usa os componentes de keyboard.css (.ui-list, .ui-option, .ui-footer). */
+.fb-root{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:#050a12e8;padding:2vh 2vw}
+.fb-root[hidden]{display:none}
+.fb-box{width:min(1320px,96vw);height:min(86vh,900px);display:flex;flex-direction:column;gap:10px;background:#121c2af7;border:1px solid #8c9daf40;border-radius:22px;padding:22px 28px;box-shadow:0 28px 100px #000a}
+.fb-title{margin:0;font-size:clamp(22px,3vh,30px);font-weight:500;color:#c7d4df}
+.fb-path{min-height:28px;font-size:clamp(15px,2.1vh,19px);color:var(--muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.fb-body{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:minmax(220px,30%) 1fr;gap:18px}
+.fb-body.with-preview{grid-template-columns:minmax(200px,24%) 1fr minmax(240px,28%)}
+.fb-pane{min-height:0;display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid #8c9daf26;border-radius:14px;background:#0a121e99}
+.fb-pane.active{border-color:#8c9daf80}
+.fb-heading{margin:0;font-size:clamp(13px,1.8vh,16px);font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#8da0b4}
+.fb-pane .ui-list{flex:1 1 auto;min-height:0}
+.fb-pane .ui-option{min-height:clamp(46px,6vh,60px);font-size:clamp(16px,2.4vh,21px)}
+.fb-pane .ui-option-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.fb-pane .ui-option-hint{flex:none;white-space:nowrap}
+.fb-pane:not(.active) .ui-option.selected{outline:2px solid #8c9daf66;outline-offset:-2px}
+.fb-pane .ui-option:disabled{opacity:.5}
+.fb-state{min-height:26px;font-size:clamp(14px,2vh,18px);color:var(--muted)}
+.fb-state.error{color:#ffb4bf}
+.fb-preview{min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:10px;border:1px solid #8c9daf26;border-radius:14px;background:#0a121e99;text-align:center}
+.fb-preview-image{max-width:100%;max-height:70%;object-fit:contain;border-radius:8px;background:#000}
+.fb-preview-image[hidden]{display:none}
+.fb-preview-note{font-size:clamp(13px,1.8vh,16px);color:var(--muted);overflow-wrap:anywhere}
+@media(max-width:900px){.fb-body,.fb-body.with-preview{grid-template-columns:1fr}.fb-preview{display:none}}

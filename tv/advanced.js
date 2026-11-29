@@ -1,4 +1,4 @@
-/* global $, api, focusControl, playMenuSound, syncPointer, refresh, focusSelectedGame, message */
+/* global $, api, focusControl, playMenuSound, syncPointer, refresh, focusSelectedGame, message, pickPath */
 /* Configurações avançadas no launcher do PC: pastas, Steam, inicialização e revisão do primeiro uso. */
 (function () {
   'use strict';
@@ -56,7 +56,7 @@
   $('advAddFolder').onclick = function () {
     if (busy || !library) return;
     guarded(async function () {
-      var picked = (await api('/api/hub/pick', { kind: 'folder' })).path; if (!picked) { note(''); return; }
+      var picked = await pickPath({ kind: 'folder', title: 'Adicionar pasta de jogos' }); if (!picked) { note(''); return; }
       if (library.preferences.folders.some(function (f) { return f.path.toLowerCase() === picked.toLowerCase(); })) { note('Essa pasta já está na lista.'); return; }
       note('Procurando jogos…');
       library = await api('/api/hub/settings', Object.assign({}, library.preferences, { folders: library.preferences.folders.concat([{ path: picked, enabled: true }]) }));
