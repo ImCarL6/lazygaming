@@ -220,7 +220,8 @@ static class StreemuPonteTests
 
     // Servidor pareado que responde ao estado e deixa os testes mandarem avisos.
     static Func<Conn, Task> PairedServer(byte[] key, Func<Conn, JsonObject, Task>? onCommand = null, Action<Conn>? onHello = null, string liveState = "sem-live") => async c => {
-        await c.Hello(true, key); onHello?.Invoke(c);
+        onHello?.Invoke(c); // antes da saudação: depois dela o cliente já pode aparecer conectado e o teste usar a conexão
+        await c.Hello(true, key);
         while (true) {
             var line = await c.Read(60000); if (line == null) return;
             if (c.Channel!.Verify(line, out var msg) != StreemuVerdict.Ok) continue;
