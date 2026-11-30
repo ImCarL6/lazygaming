@@ -868,7 +868,9 @@ app.MapPost("/api/games/{id}/move-to-tv", async (string id, HttpContext ctx) => 
     return Results.Ok(new { moved = true });
 });
 // Telas onde o jogo pode ficar e onde ele está agora. Mesma autenticação das rotas vizinhas (sessão da TV assinada ou launcher local).
-app.MapGet("/api/displays/game", async (HttpContext ctx) => Results.Ok(await games.ListDisplays(ctx.RequestAborted)));
+// O tipo de retorno explícito é obrigatório: `async (HttpContext ctx) => Results.Ok(...)` também converte para RequestDelegate (Task sem valor),
+// o C# escolhe essa sobrecarga e o IResult é descartado: 200 sem corpo nem Content-Type, que a interface lia como "O PC não respondeu corretamente".
+app.MapGet("/api/displays/game", async Task<IResult> (HttpContext ctx) => Results.Ok(await games.ListDisplays(ctx.RequestAborted)));
 app.MapPost("/api/games/{id}/move-to-display", async (string id, HttpContext ctx) => {
     RequireActivity();
     if (preview) return Results.Conflict(new { error = "A prévia não move jogos reais." });
