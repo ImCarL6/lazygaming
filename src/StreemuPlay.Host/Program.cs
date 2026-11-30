@@ -19,28 +19,37 @@ if (args.Contains("--check-dependencies")) {
 // threads. Evita virtualização de DPI ao levar o painel do monitor para a TV.
 System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
 
-if (args.Contains("--open-launcher") || args.Contains("--open-hub"))
+// --open-hub abre a Central dentro do launcher (WebView2) e, sem WebView2 ou se a abertura falhar, na versão web.
+// --open-hub-web abre direto a Central no navegador (recuperação).
+if (args.Contains("--open-launcher") || args.Contains("--open-hub") || args.Contains("--open-hub-web"))
 {
-    bool openHub = args.Contains("--open-hub");
+    bool openHubWeb = args.Contains("--open-hub-web"), openCentral = !openHubWeb && args.Contains("--open-hub");
     try {
         var localData = AppPaths.DataOrExit();
         var saved = Path.Combine(localData, "pc-command.json");
         if (!File.Exists(saved)) saved = Path.Combine(localData,"pairing.json"); // Existing helper migration.
         using var stored = JsonDocument.Parse(File.ReadAllText(saved));
         var key = Convert.FromHexString(stored.RootElement.GetProperty("Key").GetString()!);
-        var time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString();
-        var nonce = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
         using var client = new HttpClient(new HttpClientHandler { UseProxy=false }) { Timeout = TimeSpan.FromSeconds(8) };
-        var route = openHub ? "/api/hub/open" : "/api/launcher/toggle";
-        using var request = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:47831" + route);
-        request.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
-        request.Headers.Add("X-SP-Time", time); request.Headers.Add("X-SP-Nonce", nonce);
-        request.Headers.Add("X-SP-Signature", Security.Sign($"POST\n{route}\n{time}\n{nonce}\n{{}}", key));
-        using var response = await client.SendAsync(request);
-        if (response.IsSuccessStatusCode) {
-            if (openHub) {
-                using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(result.RootElement.GetProperty("url").GetString()!) { UseShellExecute = true });
+        async Task<HttpResponseMessage> Send(string route) {
+            var stamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString();
+            var once = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+            using var request = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:47831" + route);
+            request.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+            request.Headers.Add("X-SP-Time", stamp); request.Headers.Add("X-SP-Nonce", once);
+            request.Headers.Add("X-SP-Signature", Security.Sign($"POST\n{route}\n{stamp}\n{once}\n{{}}", key));
+            return await client.SendAsync(request);
+        }
+        using var response = await Send(openHubWeb ? "/api/hub/open" : openCentral ? "/api/launcher/central" : "/api/launcher/toggle");
+        // Auxiliar de uma versão sem a Central interna: recusa a rota nova; abre a versão web, como antes.
+        using var older = openCentral && response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.NotFound ? await Send("/api/hub/open") : null;
+        var answer = older ?? response;
+        if (answer.IsSuccessStatusCode) {
+            if (openHubWeb || openCentral) {
+                // A Central interna responde sem endereço quando abriu no launcher; com endereço, o launcher não abriu e a web assume.
+                using var result = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+                if (result.RootElement.TryGetProperty("url", out var web) && web.GetString() is { Length: > 0 } address)
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address) { UseShellExecute = true });
             }
             return;
         }
@@ -61,7 +70,7 @@ if (args.Contains("--open-launcher") || args.Contains("--open-hub"))
             Environment.ExitCode = 1; return;
         }
     }
-    args = args.Concat([openHub ? "--hub" : "--launcher"]).ToArray();
+    args = args.Concat([openHubWeb ? "--hub-web" : openCentral ? "--hub" : "--launcher"]).ToArray();
 }
 if (args.Contains("--preview-feedback-on") || args.Contains("--preview-feedback-off"))
 {
@@ -398,6 +407,21 @@ app.MapPost("/api/launcher/toggle", async (HttpContext ctx) => {
     await OpenConfiguredLauncher();
     return Results.Ok(new { accepted = true });
 });
+// Atalho, protocolo e bandeja: abre a Central dentro do launcher. Sem WebView2, ou se a janela não abrir, devolve o endereço da Central
+// no navegador para quem pediu abri-la (a versão web continua sendo a recuperação). Rota assíncrona mínima: tipo de retorno explícito.
+app.MapPost("/api/launcher/central", async Task<IResult> (HttpContext ctx) => {
+    if (!IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress!)) return Results.StatusCode(403);
+    string? tab = null;
+    try { using var json = JsonDocument.Parse((string)ctx.Items["body"]!); if (json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("tab", out var t) && t.ValueKind == JsonValueKind.String) tab = t.GetString(); }
+    catch (JsonException) { }
+    if (await OpenCentralInApp(tab ?? "library")) return Results.Ok(new { opened = "app" });
+    return Results.Ok(new { opened = "web", url = $"http://127.0.0.1:{port}/hub.html#" + hubSession.Issue() });
+});
+// A página do launcher busca aqui o que o host pediu a ela (hoje, abrir a Central). Só a janela do PC; consome o pedido.
+app.MapGet("/api/launcher/command", (HttpContext ctx) => {
+    if (!IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress!) || !desktop.Authenticate(ctx.Request.Cookies["sp-desktop"] ?? "")) return Results.StatusCode(403);
+    return Results.Ok(new { central = desktop.TakeCentral() });
+});
 app.MapPost("/api/launcher/hide", async (HttpContext ctx) => {
     if (!IPAddress.IsLoopback(ctx.Connection.RemoteIpAddress!)) return Results.StatusCode(403);
     await desktop.Hide(); return Results.Ok(new { accepted = true });
@@ -528,7 +552,7 @@ async Task QuitHelper() {
 }
 void SetActivity(bool enabled) { pcPreferences.SetEnabled(enabled); controllerKeys.Clear(); touchpad.ResetNavigation(); }
 void RequireActivity() {
-    if (!pcPreferences.Current.Enabled) throw new InvalidOperationException(Brand.Name + " pausado. Ative pelo ícone na área de notificação ou pela Central do PC.");
+    if (!pcPreferences.Current.Enabled) throw new InvalidOperationException(Brand.Name + " pausado. Ative pelo ícone na área de notificação ou pela Central de configurações (Sistema).");
     if(touchpad.Capture.Active(Environment.TickCount64))throw new InvalidOperationException("Conclua ou cancele a gravação do atalho.");
 }
 void OpenHub() {
@@ -536,6 +560,21 @@ void OpenHub() {
     try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo($"http://127.0.0.1:{port}/hub.html#" + hubSession.Issue()) { UseShellExecute = true }); }
     catch { feedback?.NotifyMessage("Não foi possível abrir a Central do PC."); }
 }
+// A Central dentro do launcher. Falso: sem WebView2 ou a janela não abriu; quem pediu abre a Central web.
+async Task<bool> OpenCentralInApp(string tab) {
+    // Teste automático: sem janela real; o pedido fica guardado para a página buscar.
+    if (test) { desktop.RequestCentral(tab); return true; }
+    var dependencies = RuntimeDependencies.Inspect();
+    if (!dependencies.WebView2Available) {
+        if (dependencyNotices.Accept("webview-unavailable",Environment.TickCount64)) feedback?.NotifyMessage(dependencies.Note!);
+        return false;
+    }
+    try { await desktop.OpenCentral(tab, keepUnfocused: !pcPreferences.Current.SetupCompleted && !environment.Active); return true; }
+    catch (Exception e) when (e is not OperationCanceledException) {
+        RuntimeDiagnostics.Report("launcher", "central-open-failed", e); return false;
+    }
+}
+async Task OpenCentralOrWeb(string tab) { if (!await OpenCentralInApp(tab)) OpenHub(); }
 async Task OpenConfiguredLauncher() {
     // Primeiro uso acontece no próprio launcher (WebView2); sem WebView2 a Central no navegador assume abaixo.
     var dependencies = RuntimeDependencies.Inspect();
@@ -548,7 +587,9 @@ async Task OpenConfiguredLauncher() {
     await desktop.Toggle(keepUnfocused: !pcPreferences.Current.SetupCompleted && !environment.Active);
 }
 using var tray = test ? null : new PcTray(() => pcPreferences.Current.Enabled, SetActivity,
-    async () => { RequireActivity(); await OpenConfiguredLauncher(); }, OpenHub, QuitHelper);
+    async () => { RequireActivity(); await OpenConfiguredLauncher(); },
+    // Pausado, a Central ainda abre: é nela (Sistema) que se reativa o app.
+    () => OpenCentralOrWeb("settings"), OpenHub, QuitHelper);
 app.MapGet("/api/hub/dependencies", () => Results.Ok(RuntimeDependencies.Inspect()));
 app.MapPost("/api/hub/quit", async () => {
     await QuitHelper();
@@ -1006,7 +1047,8 @@ if (!test && !args.Contains("--skip-tv-auto-install")) _ = Task.Run(async () => 
         try { await Task.Delay(tvInstaller.Current.Phase == "installed" ? 120_000 : 20_000, app.Lifetime.ApplicationStopping); } catch (OperationCanceledException) { break; }
     }
 });
-if (!test && args.Contains("--hub")) app.Lifetime.ApplicationStarted.Register(OpenHub);
+if (!test && args.Contains("--hub-web")) app.Lifetime.ApplicationStarted.Register(OpenHub);
+else if (!test && args.Contains("--hub")) app.Lifetime.ApplicationStarted.Register(() => { _ = Task.Run(async () => { try { await OpenCentralOrWeb("library"); } catch (Exception e) { RuntimeDiagnostics.Report("launcher", "central-open-failed", e); OpenHub(); } }); });
 else if (!test && !pcPreferences.Current.SetupCompleted) app.Lifetime.ApplicationStarted.Register(() => { _ = Task.Run(async () => { try { await OpenConfiguredLauncher(); } catch (Exception e) { RuntimeDiagnostics.Report("launcher", "first-run-open-failed", e); OpenHub(); } }); });
 else if (args.Contains("--launcher")) app.Lifetime.ApplicationStarted.Register(() => { _ = Task.Run(async () => { try { await OpenConfiguredLauncher(); } catch { feedback?.NotifyMessage("Não foi possível abrir o launcher. Abra a Central pelo ícone do " + Brand.Name + "."); } }); });
 app.Lifetime.ApplicationStopping.Register(desktop.Close);

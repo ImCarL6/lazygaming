@@ -49,7 +49,7 @@ public sealed class LocalCommands
         }
     }
     public bool Verify(string method, string path, string body, string time, string nonce, string signature) {
-        if (method != "POST" || path is not ("/api/hub/open" or "/api/launcher/toggle")) return false;
+        if (method != "POST" || path is not ("/api/hub/open" or "/api/launcher/toggle" or "/api/launcher/central")) return false;
         if (Key() is not { } secret) return false;
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (!long.TryParse(time,out long stamp) || Math.Abs((double)now-stamp)>30000 || nonce.Length is < 16 or > 100) return false;

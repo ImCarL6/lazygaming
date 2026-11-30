@@ -95,7 +95,7 @@
     if (window.SPFirstRun && await window.SPFirstRun.openTv()) focusSelectedGame();
     else { $('options').hidden = false; focusControl($('advancedSettings')); }
   };
-  $('advCentral').onclick = function () { guarded(async function () { await api('/api/hub/launch', {}); note('Central aberta no navegador do PC. Ela exige mouse e teclado.'); }); };
+  $('advCentral').onclick = function () { guarded(async function () { await api('/api/hub/launch', {}); note('Central aberta no navegador do PC (recuperação). Ela exige mouse e teclado.'); }); };
   $('advDiagnostics').onclick = function () { guarded(async function () { await api('/api/hub/diagnostics/open', {}); note('Relatório preparado. A pasta de relatórios foi aberta no PC.'); }); };
   window.SPAdvanced = { close: close, get open() { return !$('advanced').hidden; } };
 }());

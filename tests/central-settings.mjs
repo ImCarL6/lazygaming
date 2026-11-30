@@ -53,6 +53,7 @@ function pcState() {
       if (path === '/api/hub/activity') { if (payload) s.activity = payload.enabled; return { enabled: s.activity !== false }; }
       if (path === '/api/hub/quit') { s.quits++; return { accepted: true }; }
       if (path === '/api/hub/restart') { s.restarts++; return { accepted: true }; }
+      if (path === '/api/hub/launch') { s.webOpened = (s.webOpened || 0) + 1; return { accepted: true }; }
       if (path === '/api/hub/diagnostics') return { available: true, issues: 2, version: '0.29.0' };
       if (path === '/api/status') return { enabled: s.activity !== false, version: '0.29.0', state: { games: [] }, controller: {} };
       if (path === '/api/local-pairing') return { code: '654321', expiresIn: 300, addresses: ['http://192.168.0.5:47831'] };
@@ -198,7 +199,7 @@ assert.equal(pc.streemu.estado, 'pareando'); assert.ok(hintOf('Código 123 456')
 
 // ---- Sistema -------------------------------------------------------------------------------------------------------------------------------------
 pc = pcState(); await openSettings(pc); await pick('Sistema');
-same(opts().map(label), ['Atualizações', 'Estado do sistema', 'Diagnóstico', 'Refazer a configuração inicial', 'Pausar o Streemu Play', 'Sair do Streemu Play']);
+same(opts().map(label), ['Atualizações', 'Estado do sistema', 'Diagnóstico', 'Refazer a configuração inicial', 'Central no navegador (recuperação)', 'Pausar o Streemu Play', 'Sair do Streemu Play']);
 await pick('Atualizações'); assert.equal(topRoot().querySelector('.ct-sub').textContent, 'Versão instalada: 0.29.0');
 await pick('Procurar agora'); assert.ok(opts()[0].textContent.includes('mais recente'), 'depois da consulta mostra que está em dia');
 await pick('Atualização automática'); assert.equal(pc.update.enabled, false); key(BACK); await settle();
@@ -210,6 +211,18 @@ await pick('Sair do Streemu Play'); assert.ok(document.body.querySelector('.ui-c
 key(OK); await settle(); assert.equal(pc.quits, 0, 'cancelar não fecha o app'); // foco inicial: Cancelar
 await pick('Sair do Streemu Play'); key(RIGHT); key(OK); await settle(); assert.equal(pc.quits, 1);
 await pick('Refazer a configuração inicial'); key(RIGHT); key(OK); await settle(); assert.deepEqual(pc.actions, ['review'], 'refazer chama o assistente que já existe'); assert.equal(ui.depth(), 0);
+
+// ---- Central no navegador: só para recuperação, com aviso de mouse e teclado e "Fazer depois" ------------------------------------------------
+pc = pcState(); await openSettings(pc); await pick('Sistema');
+await pick('Central no navegador (recuperação)');
+const webMessage = document.body.querySelector('.ui-confirm-message').textContent;
+assert.ok(webMessage.includes('mouse e teclado') && webMessage.includes('recuperação'), 'a recuperação avisa que não usa o controle');
+assert.ok([...document.body.querySelectorAll('.ui-confirm-no')].some(n => n.textContent === 'Fazer depois'), 'e deixa Fazer depois');
+key(OK); await settle(); assert.equal(pc.webOpened || 0, 0, 'Fazer depois (foco inicial) não abre a Central web');
+await pick('Central no navegador (recuperação)'); key(RIGHT); key(OK); await settle();
+assert.equal(pc.webOpened, 1, 'confirmado, abre a Central web uma vez'); assert.ok(said().includes('mouse e teclado'), 'e repete o aviso na tela');
+assert.ok(!pc.calls.some(c => /\/api\/hub\/pick/.test(c.path)), 'a recuperação não usa o seletor do Windows');
+await closeAll();
 
 // ---- Nada some quando o PC não responde -------------------------------------------------------------------------------------------------
 pc = pcState(); await openSettings(pc); pc.fail = { path: /diagnostics$/, error: Object.assign(Error('O PC não respondeu.'), { retryable: true }), once: true };

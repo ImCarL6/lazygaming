@@ -16,6 +16,7 @@ public sealed class NativeDesktop(string directory, Uri origin, Func<nint> gameW
     Action? focusContent;
     Action? announceShown;
     Action? announceHidden;
+    Action? announceCommand;
     Action? applyZoom;
     Action<string>? navigate;
     // A página avisa quando abriu sem conseguir a sessão do PC; o host reabre com token novo.
@@ -37,6 +38,8 @@ public sealed class NativeDesktop(string directory, Uri origin, Func<nint> gameW
                 focusContent = () => { if (WindowFocus.IsForeground(window.Handle)) web.Focus(); };
                 // A página toca o som no primeiro quadro desenhado depois de visível (requestAnimationFrame).
                 announceShown = () => { try { web.CoreWebView2?.PostWebMessageAsJson("{\"type\":\"launcher-shown\"}"); } catch (InvalidOperationException) { } };
+                // Há um pedido do host para a página (abrir a Central): ela o busca em /api/launcher/command.
+                announceCommand = () => { try { web.CoreWebView2?.PostWebMessageAsJson("{\"type\":\"launcher-command\"}"); } catch (InvalidOperationException) { } };
                 announceHidden = () => { try { web.CoreWebView2?.PostWebMessageAsJson("{\"type\":\"launcher-hidden\"}"); } catch (InvalidOperationException) { } };
                 window.Controls.Add(web); window.Owner = surface;
                 window.Activated += (_, _) => web.Focus();
@@ -151,7 +154,7 @@ public sealed class NativeDesktop(string directory, Uri origin, Func<nint> gameW
                 });
                 Application.Run();
             } catch (Exception e) { RuntimeDiagnostics.Report("launcher", "open-failed", e); ready.TrySetException(e); }
-            finally { live = false; focusContent = null; announceShown = null; applyZoom = null; navigate = null; form = null; }
+            finally { live = false; focusContent = null; announceShown = null; announceCommand = null; applyZoom = null; navigate = null; form = null; }
         }) { IsBackground = true, Name = "StreemuPlay desktop" };
         ui.SetApartmentState(ApartmentState.STA); ui.Start();
         return ready.Task.WaitAsync(TimeSpan.FromSeconds(20));
@@ -182,6 +185,7 @@ public sealed class NativeDesktop(string directory, Uri origin, Func<nint> gameW
         if (!SameOrigin(url, origin)) throw new InvalidOperationException("Endereço fora da origem do launcher.");
         (navigate ?? throw new InvalidOperationException("O painel do PC ainda não carregou."))(url);
     });
+    public Task NotifyCommand() => Dispatch(() => announceCommand?.Invoke());
     public Task FocusInput() => Dispatch(() => focusContent?.Invoke());
     public Task Align(Rectangle bounds) => Dispatch(() => { form!.WindowState = FormWindowState.Normal; Place(form, bounds); form.PerformLayout(); applyZoom?.Invoke(); });
     static void Place(Form window, Rectangle bounds) {

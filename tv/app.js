@@ -828,6 +828,19 @@ async function openCentral(tab, button) {
   if (!(await loadPcUi()) || typeof SPCentral === 'undefined') throw Error('Não foi possível abrir a biblioteca. Reinicie o ' + SPBrand.name + '.');
   return SPCentral.open({ tab: tab, origin: button });
 }
+// Pedido do host (atalho, protocolo ou bandeja): abre a Central do app. Se ela não abrir por dentro, abre a Central no navegador (recuperação).
+async function consumeLauncherCommand() {
+  if (!desktop || panelOpen('firstRun')) return;
+  var command;
+  try { command = await api('/api/launcher/command'); } catch (_) { return; }
+  if (!command || !command.central) return;
+  try { await openCentral(command.central, null); }
+  catch (error) {
+    if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('central-open-failed', error);
+    try { await api('/api/hub/launch', {}); message('Não foi possível abrir a Central no app. Ela abriu no navegador do PC (recuperação) e exige mouse e teclado.'); }
+    catch (_) { message(error.message); }
+  }
+}
 if ($('openLibrary')) $('openLibrary').onclick = function () { var from = this; run(function () { return openCentral('library', from); }); };
 if ($('openAddGame')) $('openAddGame').onclick = function () { var from = this; run(function () { return openCentral('add', from); }); };
 // Botão Tela (topo do launcher): mostra as telas do PC e leva o jogo em execução para a escolhida. Só aparece com jogo aberto.
@@ -1058,6 +1071,8 @@ function playLauncherOpen() {
   try { if (context.state === 'suspended') context.resume().then(start).catch(function () {}); else start(); } catch (_) { }
 }
 if (typeof window !== 'undefined' && window.chrome && window.chrome.webview) window.chrome.webview.addEventListener('message', function (event) {
+  // Durante o initialize (primeiro uso, refresh) a mensagem é ignorada: o pedido segue pendente e o initialize o consome no fim.
+  if (event.data && event.data.type === 'launcher-command') { if (launcherReady) consumeLauncherCommand(); return; }
   if (event.data && /^(launcher-shown|launcher-hidden)$/.test(event.data.type)) {
     SPNotices.clearAll();
     if (event.data.type === 'launcher-shown') requestAnimationFrame(playLauncherOpen);
@@ -1275,6 +1290,7 @@ window.addEventListener('resize', function () {
   if (selectedGameId) selectGame(selectedGameId, true);
   if (controllerFocus === $('gameSettings')) metadataTab(true);
 });
+var launcherReady = false;
 async function initialize() {
   var token = new URLSearchParams(location.hash.slice(1)).get('desktop');
   if (local && (token || desktop)) {
@@ -1308,7 +1324,10 @@ async function initialize() {
     // Primeiro uso no próprio launcher; a biblioteca carrega depois (ou direto, se já configurado).
     if (document.readyState === 'loading') await new Promise(function (resolve) { document.addEventListener('DOMContentLoaded', resolve, { once: true }); });
     if (window.SPFirstRun) { try { await window.SPFirstRun.start(); } catch (_) { $('firstRun').hidden = true; } }
-    run(async function () { await refresh(); focusSelectedGame(); });
+    await run(async function () { await refresh(); focusSelectedGame(); });
+    launcherReady = true;
+    // O atalho, o protocolo ou a bandeja pediram a Central enquanto a janela abria: abre agora, depois do primeiro uso.
+    await consumeLauncherCommand();
   })();
   else if (session) run(connect);
   else if (!local && window.SP_BOOTSTRAP) autoPair().then(function (ok) { if (!ok) { syncSetupLook(); focusControl($('code')); } }).catch(function (e) { message(e.message); });

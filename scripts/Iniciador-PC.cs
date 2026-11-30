@@ -97,7 +97,8 @@ internal static class StreemuPlayStarter
             return result.Ready?0:1;
         }
         if(!result.Ready) { Explain(result);return 1; }
-        string option=Array.IndexOf(args,"--hub")>=0 || !result.WebView2Available?"--open-hub":"--open-launcher";
+        // Sem WebView2 não há interface interna: a Central abre direto no navegador. Com ele, --hub abre a Central dentro do launcher.
+        string option=!result.WebView2Available?"--open-hub-web":Array.IndexOf(args,"--hub")>=0?"--open-hub":"--open-launcher";
         try {
             using(var process=Process.Start(new ProcessStartInfo(Path.Combine(directory,"StreemuPlay.Host.exe"),option) {
                 WorkingDirectory=directory,UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden
