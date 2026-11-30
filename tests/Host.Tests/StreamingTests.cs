@@ -71,11 +71,26 @@ static class StreamingTests
         var placement = new GameWindowTarget("risk.exe", now.AddSeconds(90));
         int calls = 0;
         placement.Update([new(1, "steam.exe")], now, _ => { calls++; return true; });
-        placement.Update([new(1, "risk.exe"), new(2, "risk.exe")], now, _ => { calls++; return true; });
-        Check(calls == 0, "não mover launcher, outro processo ou destino ambíguo");
+        Check(calls == 0, "não mover launcher ou outro executável");
         placement.Update([new(3, "RISK.exe")], now, _ => { calls++; return false; });
         for (int i = 0; i < 16; i++) placement.Update([new(3, "RISK.exe")], now.AddSeconds(i), _ => { calls++; return true; });
         Check(calls == 14 && placement.Error == null, "aguarda janela, confirma destino estável e para de reposicionar");
+        // Jogo com dois processos do mesmo executável (ex.: o launcher dele reabre o próprio exe): antes, "dois processos" zerava a
+        // conferência e o jogo ficava sem foco até o prazo, com "Não foi possível confirmar a posição e o foco do jogo".
+        var pair = new GameWindowTarget("longshot.exe", now.AddSeconds(90));
+        var seen = new List<int>(); int focusedPid = 0;
+        for (int i = 0; i <= 14; i++) pair.Update([new(10, "longshot.exe"), new(11, "longshot.exe")], now.AddSeconds(i), p => { seen.Add(p.Pid); if (p.Pid == 11) { focusedPid = p.Pid; return true; } return false; });
+        Check(focusedPid == 11 && seen.Contains(10) && seen.Contains(11), "dois processos do mesmo jogo: o sem janela não impede o que tem janela de ser posicionado e focado");
+        pair.Update([new(10, "longshot.exe"), new(11, "longshot.exe")], now.AddSeconds(90), _ => throw new Exception("prazo não autoriza nova tentativa"));
+        Check(pair.Error == null, "posição e foco confirmados com dois processos não geram erro no prazo");
+        var failing = new GameWindowTarget("longshot.exe", now.AddSeconds(90));
+        int reached = 0;
+        for (int i = 0; i < 3; i++) failing.Update([new(10, "longshot.exe"), new(11, "longshot.exe")], now.AddSeconds(i), p => { if (p.Pid == 10) throw new InvalidOperationException("processo mudou"); reached++; return true; });
+        Check(reached == 3, "falha ao verificar um processo não impede tentar o outro");
+        var runtime = new GameWindowTarget("dotnet.exe", now.AddSeconds(90), null, "Game.dll");
+        int runtimeCalls = 0;
+        runtime.Update([new(20, "dotnet.exe", "Other.dll"), new(21, "dotnet.exe", "Game.dll")], now, p => { runtimeCalls++; return p.Argument == "Game.dll"; });
+        Check(runtimeCalls == 1, "runtime compartilhado só posiciona o processo do jogo escolhido, não outro jogo do mesmo executável");
         var timedOut = new GameWindowTarget("risk.exe", now);
         timedOut.Update([new(3, "risk.exe")], now, _ => throw new Exception("não mover depois do prazo"));
         Check(timedOut.Error != null, "destino sem confirmação produz erro funcional após prazo");

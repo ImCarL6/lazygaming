@@ -213,6 +213,7 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
             // Apenas a própria janela acompanha a tela principal atual (TV durante a sessão).
             bounds = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
             try { if (Displays.TvReady(false)) bounds = Displays.TvBounds(); } catch (InvalidOperationException) { }
+            bounds = PinnedBounds() ?? bounds;
             if (native == null) {
                 var style = GetWindowLongPtr(window, -16).ToInt64();
                 SetWindowLongPtr(window, -16, (nint)(style & ~0x01C40000L));
@@ -302,10 +303,25 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
             catch (InvalidOperationException) { }
         }
     }
+    // Tela escolhida para o jogo em execução (mover para outra tela): o painel abre nela em vez de na TV. Nulo = comportamento padrão.
+    System.Drawing.Rectangle? pinned;
+    public void PinToScreen(System.Drawing.Rectangle? bounds) {
+        if (pinned == null && bounds == null) return;
+        pinned = bounds;
+        if (!Visible) return;
+        try { AlignToTv(); }
+        catch (InvalidOperationException e) { RuntimeDiagnostics.Report("launcher", "pinned-align-failed", e); }
+    }
+    // A tela guardada só vale se ainda existe com esse retângulo; senão o painel volta ao destino padrão.
+    System.Drawing.Rectangle? PinnedBounds() {
+        if (pinned is not { } screen) return null;
+        try { if (Displays.DesktopLayout().Any(s => s.Bounds == screen)) return screen; } catch (InvalidOperationException) { return null; }
+        pinned = null; return null;
+    }
     public void AlignToTv() {
         using var dpi = WindowFocus.PhysicalCoordinates();
         if (!Visible) return;
-        var bounds = Displays.TvBounds();
+        var bounds = PinnedBounds() ?? Displays.TvBounds();
         if (native != null) {
             // Form/WebView devem atualizar seu layout na própria thread. Um
             // SetWindowPos assíncrono externo pode ser sobrescrito por DPI/layout.
@@ -333,11 +349,13 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
     [DllImport("user32.dll")] static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
     public void Close() { openingWatch?.Cancel(); native?.Dispose(); foreach (var owned in OwnedWindows()) PostMessage(owned, 0x10, 0, 0); }
     [DllImport("user32.dll")] static extern bool PostMessage(nint window, uint message, nint w, nint l);
-    public async Task Hide(bool waitForController = true) {
+    // returnToPrevious: sem jogo ainda, devolve o foco ao app que estava na frente. Ao iniciar um jogo pela TV isso é falso: dar o
+    // primeiro plano a outro app antes de o jogo aparecer não ajuda: o foco do jogo é entregue por GameWindowTarget quando a janela existir.
+    public async Task Hide(bool waitForController = true, bool returnToPrevious = true) {
         await toggleGate.WaitAsync();
-        try { await HideCore(waitForController); } finally { toggleGate.Release(); }
+        try { await HideCore(waitForController, returnToPrevious); } finally { toggleGate.Release(); }
     }
-    async Task HideCore(bool waitForController = true) {
+    async Task HideCore(bool waitForController = true, bool returnToPrevious = true) {
         openingWatch?.Cancel();
         if (window == 0 || !IsWindow(window) || !Visible) return;
         closing = true; ResetInput?.Invoke();
@@ -348,7 +366,7 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
             if (Visible) throw new InvalidOperationException("Não foi possível ocultar o painel. Tente novamente.");
             var game = gameWindow?.Invoke() ?? 0;
             if (game != 0) WindowFocus.ActivateGame(game);
-            else if (previous != 0 && IsWindow(previous)) WindowFocus.Activate(previous);
+            else if (returnToPrevious && previous != 0 && IsWindow(previous)) WindowFocus.Activate(previous);
         } finally { closing = false; }
     }
     public async Task WaitForControllerRelease() {
@@ -393,7 +411,20 @@ public static class WindowFocus
         if (window == 0 || !IsWindowVisible(window) || IsIconic(window)) return false;
         using var dpi = PhysicalCoordinates();
         if (!Displays.TvReady(false)) throw new InvalidOperationException("A TV de destino não está disponível.");
-        var bounds = Displays.TvBounds();
+        return PlaceOn(window, Displays.TvBounds());
+    }
+    // Retângulo físico da janela (mesma convenção de MatchesBounds).
+    public static System.Drawing.Rectangle? PhysicalRect(nint window) {
+        using var dpi = PhysicalCoordinates();
+        return GetWindowRect(window, out var rect) ? new(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top) : null;
+    }
+    // O Windows só concede o primeiro plano ao pid indicado enquanto este processo tem esse direito; falhar aqui é inofensivo.
+    public static void AllowForeground(int pid) { try { AllowSetForegroundWindow(pid); } catch (EntryPointNotFoundException) { } }
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+    // Qualquer tela: janela sem bordas cobrindo o monitor de destino.
+    public static bool PlaceOn(nint window, System.Drawing.Rectangle bounds) {
+        if (window == 0 || !IsWindowVisible(window) || IsIconic(window)) return false;
+        using var dpi = PhysicalCoordinates();
         if (MatchesBounds(window, bounds)) return true;
         // Apresentação comum a todos os jogos: janela sem bordas no destino físico.
         // Não injeta no renderizador nem troca o monitor principal do Windows.

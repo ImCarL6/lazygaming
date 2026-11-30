@@ -14,6 +14,12 @@ public interface IGamePlatform
     void CancelTarget(Game game) { }
     void PlaceWindows(IReadOnlyList<Running> processes) { }
     Task<bool> MoveToTv(Running process, CancellationToken cancellation) => Task.FromResult(false);
+    // Telas ativas onde o jogo pode ficar e retângulo físico da janela dele (nulo se o processo não tem janela visível).
+    IReadOnlyList<GameScreen> Screens() => [];
+    System.Drawing.Rectangle? WindowBounds(Running process) => null;
+    Task<bool> MoveToDisplay(Running process, GameScreen target, CancellationToken cancellation) => Task.FromResult(false);
+    // Entrega o foco de entrada à janela do jogo e só devolve verdadeiro com foreground e foco confirmados.
+    Task<bool> FocusGame(Running process, CancellationToken cancellation) => Task.FromResult(true);
     string? DisplayError => null;
 }
 
@@ -28,15 +34,38 @@ public sealed class WindowsGames(GameLibrary library, string directory) : IGameP
     readonly TaskbarOverflow taskbarOverflow = new(directory);
     public Func<bool>? MenuVisible { get; set; }
     string? lastFocusState;
+    // Tela escolhida pela pessoa para este jogo (id de GameDisplays); nulo = destino padrão, a TV. Vale até o jogo fechar.
+    volatile string? chosenDisplay;
     public void TargetDisplay(Game game) {
         _ = Displays.GameDisplay();
-        windowTarget = new(game.ProcessPath, DateTime.UtcNow.AddSeconds(90), WindowFocus.InputStamp);
+        windowTarget = new(game.ProcessPath, DateTime.UtcNow.AddSeconds(90), WindowFocus.InputStamp, game.ProcessArgument);
     }
     public string? DisplayError => windowTarget?.Error;
-    public void CancelTarget(Game game) => windowTarget?.Cancel(game.ProcessPath);
-    public async Task<bool> MoveToTv(Running process, CancellationToken cancellation)
+    public void CancelTarget(Game game) { windowTarget?.Cancel(game.ProcessPath); chosenDisplay = null; }
+    public Task<bool> MoveToTv(Running process, CancellationToken cancellation) {
+        var moving = MoveWindow(process, WindowFocus.PlaceOnTv, cancellation);
+        return Confirmed(moving, null);
+    }
+    public IReadOnlyList<GameScreen> Screens() => GameDisplays.Current();
+    public System.Drawing.Rectangle? WindowBounds(Running process) {
+        try {
+            using var verified = Verified(process);
+            var window = verified.MainWindowHandle;
+            return WindowFocus.BelongsTo(window, process.Pid) ? WindowFocus.PhysicalRect(window) : null;
+        } catch (Exception e) when (e is InvalidOperationException or ArgumentException or System.ComponentModel.Win32Exception) { return null; }
+    }
+    public Task<bool> MoveToDisplay(Running process, GameScreen target, CancellationToken cancellation) {
+        var moving = MoveWindow(process, window => WindowFocus.PlaceOn(window, target.Bounds), cancellation);
+        return Confirmed(moving, target.Tv ? null : target.Id);
+    }
+    async Task<bool> Confirmed(Task<bool> moving, string? display) {
+        bool moved = await moving;
+        if (moved) chosenDisplay = display;
+        return moved;
+    }
+    // Identidade e vida do processo verificadas; nenhum HWND vem da página.
+    async Task<bool> MoveWindow(Running process, Func<nint, bool> place, CancellationToken cancellation)
     {
-        // Identidade e vida do processo verificadas; nenhum HWND vem da página.
         using var lifetime = ProcessImage.Track(process.Pid, process.Path);
         using var verified = Verified(process);
         windowTarget?.Cancel(process.Path);
@@ -48,7 +77,7 @@ public sealed class WindowsGames(GameLibrary library, string directory) : IGameP
             var window = verified.MainWindowHandle;
             if (WindowFocus.BelongsTo(window, process.Pid)) {
                 WindowFocus.RestoreForPlacement(window);
-                bool placed = WindowFocus.PlaceOnTv(window);
+                bool placed = place(window);
                 stable = placed ? stable + 1 : 0;
                 if (stable >= 8) return true;
             } else stable = 0;
@@ -56,12 +85,31 @@ public sealed class WindowsGames(GameLibrary library, string directory) : IGameP
         }
         return false;
     }
+    // Segue a tela escolhida; se ela sumiu (cabo, resolução), volta ao destino padrão em vez de posicionar num retângulo velho.
+    bool PlaceOnChosen(nint window) {
+        if (chosenDisplay is { } id) {
+            GameScreen[] screens;
+            try { screens = GameDisplays.Current(); } catch (InvalidOperationException) { return false; }
+            if (screens.FirstOrDefault(s => s.Id == id) is { } target) return WindowFocus.PlaceOn(window, target.Bounds);
+            chosenDisplay = null;
+        }
+        return WindowFocus.PlaceOnTv(window);
+    }
+    public async Task<bool> FocusGame(Running process, CancellationToken cancellation) {
+        using var verified = Verified(process);
+        return await Task.Run(() => InputFocusHandoff.Confirm(() => {
+            cancellation.ThrowIfCancellationRequested();
+            verified.Refresh();
+            var window = verified.MainWindowHandle;
+            return WindowFocus.BelongsTo(window, process.Pid) && WindowFocus.ActivateGame(window);
+        }, 20, () => Thread.Sleep(150)), cancellation);
+    }
     public void PlaceWindows(IReadOnlyList<Running> processes) { if (MenuVisible?.Invoke() == true) return; windowTarget?.Update(processes, DateTime.UtcNow, process => {
         using var verified = Verified(process);
         var window = verified.MainWindowHandle;
         if (!WindowFocus.BelongsTo(window, process.Pid)) return false;
         WindowFocus.RestoreForPlacement(window);
-        bool positioned = WindowFocus.PlaceOnTv(window), focused = positioned && WindowFocus.ActivateGame(window);
+        bool positioned = PlaceOnChosen(window), focused = positioned && WindowFocus.ActivateGame(window);
         if (positioned && windowTarget is { } target) {
             taskbarOverflow.Schedule(window, process, () => ReferenceEquals(windowTarget, target)
                 && target.CanAutomate(DateTime.UtcNow) && MenuVisible?.Invoke() != true);
@@ -186,6 +234,8 @@ public sealed class WindowsGames(GameLibrary library, string directory) : IGameP
             foreach (var argument in GameDisplaySettings.UnityDisplayArguments(target.Monitor, bounds.Width, bounds.Height)) info.ArgumentList.Add(argument);
         }
         using var launched = Process.Start(info);
+        // Pede ao Windows que deixe o processo recém-aberto ir para o primeiro plano (ele só concede enquanto este auxiliar tem esse direito).
+        if (launched != null) WindowFocus.AllowForeground(launched.Id);
     }
     public static ProcessStartInfo SteamLaunchInfo(Game game, string steamPath) {
         var id = game.ArtworkId;
@@ -316,22 +366,68 @@ public sealed class GameService(GameLibrary library, IGamePlatform platform, IGa
             startError };
         } finally { gate.Release(); }
     }
+    // Chamado quando o jogo é movido para outra tela (nulo = voltou à TV) e quando não há mais jogo; o launcher acompanha a tela escolhida.
+    public Action<GameScreen?>? DisplayMoved { get; set; }
+    public Action? GameEnded { get; set; }
+    // Processos do mesmo jogo com a janela primeiro: um jogo pode ter um processo auxiliar com o mesmo executável e sem janela.
+    Running[] ProcessesOf(Game game) {
+        var processes = platform.Processes().Where(p => LaunchChoices.Matches(game, p)).ToArray();
+        if (processes.Length == 0) throw new InvalidOperationException("O jogo ainda não tem um processo identificado em execução. Aguarde a abertura e tente novamente.");
+        return processes.Length == 1 ? processes : processes.OrderByDescending(p => platform.WindowBounds(p) != null).ToArray();
+    }
+    void PrepareForMove() {
+        var state = System.Text.Json.JsonSerializer.SerializeToElement(environment.Status);
+        var mode = environment.Active && state.TryGetProperty("mode", out var currentMode) ? currentMode.GetString() ?? "cable" : "cable";
+        environment.Prepare(mode);
+    }
     public async Task MoveToTv(string id, CancellationToken cancellation = default)
     {
         await gate.WaitAsync(cancellation);
         try {
             var game = catalog.SingleOrDefault(g => g.Id == id) ?? throw new InvalidOperationException("Jogo desconhecido.");
-            var processes = platform.Processes().Where(p => LaunchChoices.Matches(game, p)).ToArray();
-            if (processes.Length != 1) throw new InvalidOperationException(processes.Length == 0
-                ? "O jogo ainda não tem um processo identificado em execução. Aguarde a abertura e tente novamente."
-                : "Há mais de uma instância desse jogo. Não foi possível escolher a janela com segurança.");
-            var state = System.Text.Json.JsonSerializer.SerializeToElement(environment.Status);
-            var mode = environment.Active && state.TryGetProperty("mode", out var currentMode) ? currentMode.GetString() ?? "cable" : "cable";
-            environment.Prepare(mode);
+            var processes = ProcessesOf(game);
+            PrepareForMove();
             // Pode reparar atrás do menu: não ativa o jogo nem disputa foco com o controle.
-            if (!await platform.MoveToTv(processes[0], cancellation))
-                throw new InvalidOperationException("O jogo não confirmou a janela na TV. Se disponível, escolha Janela sem bordas nas opções do jogo e tente novamente.");
+            bool moved = false;
+            foreach (var process in processes) if (moved = await platform.MoveToTv(process, cancellation)) break;
+            if (!moved) throw new InvalidOperationException("O jogo não confirmou a janela na TV. Se disponível, escolha Janela sem bordas nas opções do jogo e tente novamente.");
             idleSince = null;
+            DisplayMoved?.Invoke(null);
+        } finally { gate.Release(); }
+    }
+    public async Task<GameDisplayList> ListDisplays(CancellationToken cancellation = default)
+    {
+        if (!await gate.WaitAsync(TimeSpan.FromSeconds(2), cancellation))
+            throw new InvalidOperationException("Uma operação do jogo ainda está em andamento. Aguarde antes de tentar novamente.");
+        try {
+            var screens = platform.Screens();
+            var processes = platform.Processes();
+            var running = catalog.FirstOrDefault(g => processes.Any(p => LaunchChoices.Matches(g, p)));
+            System.Drawing.Rectangle? window = null;
+            if (running != null) foreach (var process in processes.Where(p => LaunchChoices.Matches(running, p)))
+                if ((window = platform.WindowBounds(process)) != null) break;
+            return new(GameDisplays.Options(screens, window), running?.Id);
+        } finally { gate.Release(); }
+    }
+    // Move a janela do jogo (e a do launcher) para a tela escolhida e devolve o foco de entrada ao JOGO, confirmado:
+    // o controle nunca fica sem dono. releaseMenu esconde o painel do PC antes da entrega (o menu visível é quem recebe o controle).
+    public async Task MoveToDisplay(string id, string? displayId, Func<Task>? releaseMenu = null, CancellationToken cancellation = default)
+    {
+        await gate.WaitAsync(cancellation);
+        try {
+            var game = catalog.SingleOrDefault(g => g.Id == id) ?? throw new InvalidOperationException("Jogo desconhecido.");
+            var processes = ProcessesOf(game);
+            var target = GameDisplays.Resolve(platform.Screens(), displayId);
+            // Só a TV é destino da sessão (modo, áudio, telas); outra tela não mexe na topologia nem no áudio.
+            if (target.Tv) PrepareForMove();
+            Running? moved = null;
+            foreach (var process in processes) if (await platform.MoveToDisplay(process, target, cancellation)) { moved = process; break; }
+            if (moved == null) throw new InvalidOperationException("O jogo não confirmou a janela nessa tela. Se disponível, escolha Janela sem bordas nas opções do jogo e tente novamente.");
+            idleSince = null;
+            DisplayMoved?.Invoke(target.Tv ? null : target);
+            if (releaseMenu != null) await releaseMenu();
+            if (!await platform.FocusGame(moved, cancellation))
+                throw new InvalidOperationException("O jogo foi movido, mas não confirmou o foco de entrada. Use Continuar para devolver o controle ao jogo.");
         } finally { gate.Release(); }
     }
     public async Task Start(string id, string mode = "cable", string? choice = null)
@@ -383,6 +479,7 @@ public sealed class GameService(GameLibrary library, IGamePlatform platform, IGa
             if (running || starting != null) { idleSince = null; return; }
             foreach (var game in catalog) platform.CancelTarget(game);
             idleSince ??= DateTime.UtcNow;
+            GameEnded?.Invoke();
             // Pequena tolerância evita renegociar o HDMI ao trocar imediatamente de jogo.
             if (DateTime.UtcNow - idleSince >= TimeSpan.FromSeconds(5)) environment.Restore();
         }
@@ -424,7 +521,23 @@ public sealed class SimulatedGames : IGamePlatform
 {
     public readonly List<Running> Moved = [];
     public bool MoveAccepted = true;
-    public Task<bool> MoveToTv(Running process, CancellationToken cancellation) { Moved.Add(process); return Task.FromResult(MoveAccepted); }
+    // Processos auxiliares do mesmo executável que não têm janela: nunca confirmam movimento nem foco.
+    public readonly HashSet<int> Windowless = [];
+    public Task<bool> MoveToTv(Running process, CancellationToken cancellation) { Moved.Add(process); return Task.FromResult(MoveAccepted && !Windowless.Contains(process.Pid)); }
+    public List<GameScreen> ScreenList = [new("d-tv", @"\\.\DISPLAY2", "tv", new(1920, 0, 3840, 2160), false, true), new("d-pc", @"\\.\DISPLAY1", "pc", new(0, 0, 1920, 1080), true, false)];
+    public System.Drawing.Rectangle WindowArea = new(1920, 0, 3840, 2160);
+    public readonly List<(Running Process, GameScreen Target)> MovedToDisplay = [];
+    public readonly List<int> Focused = [];
+    public bool FocusAccepted = true;
+    public IReadOnlyList<GameScreen> Screens() => ScreenList;
+    public System.Drawing.Rectangle? WindowBounds(Running process) => Windowless.Contains(process.Pid) ? null : WindowArea;
+    public Task<bool> MoveToDisplay(Running process, GameScreen target, CancellationToken cancellation) {
+        MovedToDisplay.Add((process, target));
+        bool ok = MoveAccepted && !Windowless.Contains(process.Pid);
+        if (ok) WindowArea = target.Bounds;
+        return Task.FromResult(ok);
+    }
+    public Task<bool> FocusGame(Running process, CancellationToken cancellation) { Focused.Add(process.Pid); return Task.FromResult(FocusAccepted && !Windowless.Contains(process.Pid)); }
     public List<string> Targeted = [];
     public void TargetDisplay(Game game) => Targeted.Add(game.Id);
     public readonly List<Running> Active = [];

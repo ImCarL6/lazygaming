@@ -1,64 +1,111 @@
 /* Central dentro do app (fase 3 do controle): biblioteca e cadastro de jogos. Só no launcher do PC: carregado sob demanda junto com
    central.js; a TV nunca recebe este arquivo. Usa os componentes de keyboard.css (.ui-list, .ui-option, .ui-footer, .ui-confirm).
-   Fica abaixo do teclado, do navegador de arquivos e da confirmação (z-index 60), que abrem por cima. */
-.ct-root{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:#050a12f0;padding:2vh 2vw}
+   Fica abaixo do teclado, do navegador de arquivos e da confirmação (z-index 60), que abrem por cima.
+   Tamanhos em "u": 1u = 1% da altura da janela (10px em 1080p, 20px em 4K), com piso de 7px. Assim a Central tem o mesmo desenho
+   em 1080p e em 4K, sem depender de cada fonte ter o seu clamp(). */
+.ct-root{--u:max(.926vh,7px);position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:#050a12f0;padding:2vh 2vw}
 .ct-root[hidden]{display:none}
-.ct-box{width:min(1400px,96vw);height:min(90vh,960px);display:flex;flex-direction:column;gap:10px;background:#121c2af7;border:1px solid #8c9daf40;border-radius:22px;padding:22px 28px;box-shadow:0 28px 100px #000a}
-.ct-small .ct-box{width:min(760px,92vw);height:auto;max-height:86vh}
-.ct-head{display:flex;flex-direction:column;gap:4px}
-.ct-title{margin:0;font-size:clamp(22px,3vh,32px);font-weight:500;color:#c7d4df}
-.ct-sub{margin:0;min-height:20px;font-size:clamp(14px,2vh,18px);color:var(--muted)}
+.ct-box{width:min(calc(var(--u)*140),96vw);height:min(90vh,calc(var(--u)*96));display:flex;flex-direction:column;gap:calc(var(--u)*1);background:#121c2af7;border:1px solid #8c9daf40;border-radius:calc(var(--u)*2.2);padding:calc(var(--u)*2.2) calc(var(--u)*2.8);box-shadow:0 calc(var(--u)*2.8) calc(var(--u)*10) #000a}
+.ct-small .ct-box{width:min(calc(var(--u)*76),92vw);height:auto;max-height:86vh}
+.ct-head{display:flex;flex-direction:column;gap:calc(var(--u)*.4)}
+.ct-title{margin:0;font-size:calc(var(--u)*3.2);font-weight:500;color:#c7d4df}
+.ct-sub{margin:0;min-height:calc(var(--u)*2);font-size:calc(var(--u)*1.8);color:var(--muted)}
 .ct-sub:empty{display:none}
-.ct-tabs{display:flex;gap:10px;margin-top:6px}
-.ct-tab{min-height:44px;padding:0 22px;font-size:clamp(15px,2.2vh,20px);border-radius:999px;border:1px solid #8c9daf40;background:#0a121e99;color:#aebccc}
-.ct-tab.active{border-color:var(--accent);color:#e6eef6}
-.ct-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px}
-.ct-body.ct-two,.ct-two{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:18px}
+/* Abas dentro do cabeçalho: título à esquerda, as abas como uma cápsula única à direita. */
+.ct-shell .ct-head{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:calc(var(--u)*2);align-items:center}
+.ct-shell .ct-title{grid-column:1;grid-row:1}
+.ct-shell .ct-sub{grid-column:1;grid-row:2}
+.ct-shell .ct-tabs{grid-column:2;grid-row:1 / span 2;margin:0}
+.ct-tabs{display:flex;gap:calc(var(--u)*.4);padding:calc(var(--u)*.4);border:1px solid #8c9daf33;border-radius:999px;background:#0a121e99}
+.ct-tab{min-height:calc(var(--u)*4);padding:0 calc(var(--u)*2.2);font-size:calc(var(--u)*1.9);border-radius:999px;border:0;background:transparent;color:#aebccc}
+.ct-tab.active{background:#c8bfe622;color:#f1ecfb;box-shadow:inset 0 0 0 max(2px,calc(var(--u)*.2)) var(--accent)}
+.ct-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:calc(var(--u)*1)}
+.ct-body.ct-two,.ct-two{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:calc(var(--u)*1.8)}
 .ct-panel{flex:1 1 auto;min-height:0}
 .ct-panel[hidden]{display:none}
-.ct-col,.ct-library{min-height:0;display:flex;flex-direction:column;gap:8px}
-.ct-library{height:100%}
+.ct-col,.ct-library{min-height:0;display:flex;flex-direction:column;gap:calc(var(--u)*.8)}
+.ct-library{height:100%;gap:calc(var(--u)*1.2)}
 .ct-col .ui-list,.ct-library .ui-list{flex:1 1 auto;min-height:0}
-.ct-count{margin:0;font-size:clamp(14px,2vh,18px);color:var(--muted)}
-.ct-notes{font-size:clamp(13px,1.8vh,16px);color:var(--muted)}
+.ct-count{margin:0;font-size:calc(var(--u)*1.8);color:var(--muted)}
+.ct-notes{font-size:calc(var(--u)*1.6);color:var(--muted)}
 .ct-notes:empty{display:none}
-.ct-side{min-height:0;overflow-y:auto;scrollbar-width:none;padding:14px 16px;border:1px solid #8c9daf26;border-radius:14px;background:#0a121e99;display:flex;flex-direction:column;gap:10px}
+.ct-side{min-height:0;overflow-y:auto;scrollbar-width:none;padding:calc(var(--u)*1.4) calc(var(--u)*1.6);border:1px solid #8c9daf26;border-radius:calc(var(--u)*1.4);background:#0a121e99;display:flex;flex-direction:column;gap:calc(var(--u)*1)}
 .ct-side::-webkit-scrollbar{display:none}
-.ct-facts{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;font-size:clamp(14px,2vh,18px)}
+.ct-facts{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:calc(var(--u)*.6) calc(var(--u)*1.4);font-size:calc(var(--u)*1.8)}
 .ct-facts dt{color:var(--muted)}
 .ct-facts dd{margin:0;color:#dde7f0;overflow-wrap:anywhere}
-.ct-note{margin:0;font-size:clamp(13px,1.8vh,16px);color:var(--muted);overflow-wrap:anywhere}
-.ct-caption{margin:0;font-size:clamp(15px,2.1vh,20px);color:#dde7f0}
-.ct-state{min-height:26px;font-size:clamp(14px,2vh,18px);color:var(--muted)}
+.ct-note{margin:0;font-size:calc(var(--u)*1.6);color:var(--muted);overflow-wrap:anywhere}
+.ct-caption{margin:0;font-size:calc(var(--u)*2);color:#dde7f0}
+.ct-state{min-height:calc(var(--u)*2.6);font-size:calc(var(--u)*1.8);color:var(--muted)}
 .ct-state.error{color:#ffb4bf}
-.ct-state:empty{min-height:26px}
-.ct-image{max-width:100%;border-radius:8px;background:#000}
-.ct-backdrop{width:100%;max-height:26vh;object-fit:cover;border-radius:10px;background:#000}
-.ct-cover{max-width:min(46%,220px);max-height:30vh;object-fit:contain;border-radius:8px;background:#000}
+.ct-state:empty{min-height:calc(var(--u)*2.6)}
+.ct-image{max-width:100%;border-radius:calc(var(--u)*.8);background:#000}
+.ct-backdrop{width:100%;max-height:26vh;object-fit:cover;border-radius:calc(var(--u)*1);background:#000}
+.ct-cover{max-width:min(46%,calc(var(--u)*22));max-height:30vh;object-fit:contain;border-radius:calc(var(--u)*.8);background:#000}
 .ct-root.busy .ct-box{cursor:progress}
 .ct-root.busy .ui-list{opacity:.7}
-.ct-root .ui-option{min-height:clamp(46px,6vh,62px);font-size:clamp(16px,2.4vh,22px)}
+.ct-root .ui-list{gap:calc(var(--u)*.7)}
+.ct-root .ui-option{min-height:calc(var(--u)*6.2);font-size:calc(var(--u)*2.2)}
 .ct-root .ui-option-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.ct-root .ui-option-hint{flex:none;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct-root .ui-option-hint{flex:none;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:calc(var(--u)*1.6)}
 .ct-root .ui-option:disabled{opacity:.5}
+/* Rodapé e símbolos do controle acompanham a escala da Central. */
+.ct-root .ui-footer{gap:calc(var(--u)*.6) calc(var(--u)*1.4);padding-top:calc(var(--u)*1.2);font-size:calc(var(--u)*1.5)}
+.ct-root .ui-hint{min-height:calc(var(--u)*4);gap:calc(var(--u)*.9);padding:calc(var(--u)*.4) calc(var(--u)*1);font-size:calc(var(--u)*1.5)}
+.ct-root .ui-hint-glyph{min-width:calc(var(--u)*2.8);height:calc(var(--u)*2.8)}
+.ct-root .ui-hint-glyph svg{width:calc(var(--u)*2.8);height:calc(var(--u)*2.8)}
+.ct-root .pad-glyph{width:calc(var(--u)*2.7)!important;height:calc(var(--u)*2.7)!important}
+.ct-root .pad-glyph.pad-pill{width:auto!important;min-width:calc(var(--u)*3.4);font-size:calc(var(--u)*1.2)}
+/* Galeria de fundos */
 .ct-grid-box{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:none}
 .ct-grid-box::-webkit-scrollbar{display:none}
-.ct-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
-.ct-tile{display:flex;flex-direction:column;gap:6px;padding:8px;text-align:left;border:1px solid #8c9daf40;border-radius:12px;background:#0a121e;color:#dde7f0}
+.ct-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:calc(var(--u)*1.2)}
+.ct-tile{display:flex;flex-direction:column;gap:calc(var(--u)*.6);padding:calc(var(--u)*.8);text-align:left;border:1px solid #8c9daf40;border-radius:calc(var(--u)*1.2);background:#0a121e;color:#dde7f0}
 .ct-tile .ct-image{width:100%;aspect-ratio:16/9;object-fit:cover}
-.ct-search{min-height:54px;padding:0 18px;text-align:left;font-size:clamp(16px,2.4vh,21px);border:1px solid #8c9daf40;border-radius:10px;background:#0a121e;color:#dde7f0}
+.ct-search{min-height:calc(var(--u)*5.4);padding:0 calc(var(--u)*1.8);text-align:left;font-size:calc(var(--u)*2.1);border:1px solid #8c9daf40;border-radius:calc(var(--u)*1);background:#0a121e;color:#dde7f0}
 .ct-tile.controller-focused,.ct-tile:focus,.ct-tile:focus-visible,.ct-search.controller-focused,.ct-search:focus,.ct-search:focus-visible,.ct-tab.controller-focused,.ct-tab:focus-visible{background:var(--focus-fill);color:var(--focus-text);border-color:var(--focus-fill);outline:3px solid var(--focus-ring);outline-offset:3px}
 .ct-tile.controller-focused .ct-note,.ct-tile:focus .ct-note{color:var(--focus-text)}
-.ct-preview .ct-box{height:min(92vh,980px)}
-.ct-preview-frame{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;border-radius:12px;overflow:hidden}
+.ct-preview .ct-box{height:min(92vh,calc(var(--u)*98))}
+.ct-preview-frame{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;border-radius:calc(var(--u)*1.2);overflow:hidden}
 .ct-preview-image{max-width:100%;max-height:100%;object-fit:contain}
 /* Configurações do PC (fase 4): lista das seções, telas de texto (código da TV, estado) e contagem do teste do controle. */
-.ct-settings{display:flex;flex-direction:column;gap:10px}
-.ct-text{display:flex;flex-direction:column;gap:12px;max-height:56vh;overflow-y:auto;scrollbar-width:none;font-size:clamp(16px,2.4vh,22px);color:#dde7f0}
+.ct-settings{display:flex;flex-direction:column;gap:calc(var(--u)*1)}
+.ct-text{display:flex;flex-direction:column;gap:calc(var(--u)*1.2);max-height:56vh;overflow-y:auto;scrollbar-width:none;font-size:calc(var(--u)*2.2);color:#dde7f0}
 .ct-text::-webkit-scrollbar{display:none}
 .ct-text p{margin:0;line-height:1.4}
-.ct-text .ct-big{font-size:clamp(40px,8vh,84px);font-weight:600;letter-spacing:.08em;text-align:center;color:#fff}
-.ct-note{margin:6px 0 0;font-size:clamp(14px,2vh,19px);color:var(--muted)}
+.ct-text .ct-big{font-size:calc(var(--u)*8);font-weight:600;letter-spacing:.08em;text-align:center;color:#fff}
+.ct-note{margin:6px 0 0;font-size:calc(var(--u)*1.9);color:var(--muted)}
 .ct-root .ui-confirm-message{white-space:pre-line}
 .ui-confirm-message{white-space:pre-line}
-@media(max-width:900px){.ct-body.ct-two,.ct-two{grid-template-columns:1fr}.ct-side{display:none}.ct-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* ---- Biblioteca de jogos ------------------------------------------------------------------------------------------------------
+   Ferramentas num bloco à parte, a lista de jogos com capa e etiquetas, e uma linha só para os avisos da busca. */
+.ct-tools{flex:none;padding:calc(var(--u)*1);border:1px solid #8c9daf26;border-radius:calc(var(--u)*1.4);background:#0a121e99}
+.ct-tool-list{flex-direction:row;gap:calc(var(--u)*1);overflow:visible;max-height:none}
+.ct-root .ct-tool-list .ui-option{flex:1 1 0;width:auto;min-width:0;min-height:calc(var(--u)*6);padding:calc(var(--u)*.6) calc(var(--u)*1.8);border-radius:999px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"l k" "h k";column-gap:calc(var(--u)*1.2);row-gap:calc(var(--u)*.1);align-items:center;font-size:calc(var(--u)*1.9)}
+.ct-root .ct-tool-list .ui-option-label{grid-area:l}
+.ct-root .ct-tool-list .ui-option-hint{grid-area:h;max-width:none;font-size:calc(var(--u)*1.4)}
+.ct-key{grid-area:k;display:inline-flex;align-items:center;justify-content:center}
+.ct-game-list{padding:calc(var(--u)*.4)}
+.ct-root .ct-game-list .ui-option{justify-content:flex-start;gap:calc(var(--u)*1.6);min-height:calc(var(--u)*7.4);padding:calc(var(--u)*.7) calc(var(--u)*1.8) calc(var(--u)*.7) calc(var(--u)*.9);border-radius:calc(var(--u)*1.4)}
+.ct-root .ct-game-list .ui-option-label{flex:1 1 auto}
+.ct-thumb{position:relative;flex:none;display:grid;place-items:center;width:calc(var(--u)*4);height:calc(var(--u)*6);border-radius:calc(var(--u)*.8);overflow:hidden;background:linear-gradient(145deg,#33515d,#17232f);box-shadow:0 calc(var(--u)*.2) calc(var(--u)*.6) #0008}
+.ct-initial{font-size:calc(var(--u)*2.4);font-weight:600;color:#dde7f0;opacity:.85}
+.ct-thumb .ct-image{position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:cover;border-radius:0;background:transparent}
+.ct-badges{display:inline-flex;flex:none;align-items:center;gap:calc(var(--u)*.8)}
+.ct-badge{padding:calc(var(--u)*.3) calc(var(--u)*1.1);border-radius:999px;border:1px solid #8c9daf33;background:#ffffff0a;color:var(--muted);font-size:calc(var(--u)*1.4);line-height:1.3;white-space:nowrap}
+.ct-badge.warn{color:#ffd2a8;background:#ff9a4a26;border-color:#ff9a4a66}
+.ct-badge.muted{color:#cfd6ea;background:#8c9daf2e;border-color:#8c9daf55}
+.ct-badge.now{color:var(--accent);background:#c8bfe61f;border-color:#c8bfe680}
+.ct-badge.tv{color:#a9d6ff;background:#4aa0ff1f;border-color:#4aa0ff66}
+.ui-option.controller-focused .ct-badge,.ui-option:focus-visible .ct-badge{color:var(--focus-text);background:#231e3220;border-color:#231e3250}
+.ct-ignored{flex:none}
+.ct-ignored[hidden]{display:none}
+.ct-note-list{overflow:visible;max-height:none}
+.ct-root .ct-note-list .ui-option{min-height:calc(var(--u)*4.8);padding:0 calc(var(--u)*1.8);font-size:calc(var(--u)*1.8);border-radius:calc(var(--u)*1.2);border-style:dashed}
+/* Seletor de tela do jogo (botão Tela do topo do launcher) */
+.ct-displays .ct-body{gap:calc(var(--u)*1)}
+.ct-root.ct-displays .ui-option{gap:calc(var(--u)*1.4);min-height:calc(var(--u)*6.6)}
+.ct-root.ct-displays .ui-option:before{content:"";flex:none;width:calc(var(--u)*3.4);height:calc(var(--u)*2.3);border:calc(var(--u)*.25) solid currentColor;border-radius:calc(var(--u)*.4);opacity:.65}
+.ct-root.ct-displays .ui-option-label{flex:1 1 auto}
+@media(max-width:900px){.ct-body.ct-two,.ct-two{grid-template-columns:1fr}.ct-side{display:none}.ct-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ct-shell .ct-head{grid-template-columns:1fr}.ct-shell .ct-tabs{grid-column:1;grid-row:auto;justify-self:start}}
