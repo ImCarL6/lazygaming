@@ -56,27 +56,23 @@ await settle(); assert.equal(ui.depth(), 1); assert.ok(document.activeElement.cl
 key(OK); await settle(); assert.equal(host.calls.filter(c => c.method === 'POST').length, 0, 'a tela atual não move nada');
 assert.ok(stateNode().textContent.includes('já está nesta tela'));
 
-// Mover: "Movendo…" enquanto espera, um POST só, com prazo de 30 s
+// Erro do host (400/409 com texto em português): aparece como veio, a marca não muda e o seletor continua aberto
 key(DOWN); await settle(); assert.equal(label(document.activeElement), 'TV Samsung');
+host.fail = Object.assign(Error('Esse monitor está desligado no Windows.'), { status: 409 });
+key(OK); await settle();
+assert.equal(stateNode().textContent, 'Esse monitor está desligado no Windows.'); assert.equal(stateNode().classList.contains('error'), true);
+assert.equal(options().map(o => o.classList.contains('checked')).join(), 'true,false', 'falhou: a tela atual continua a mesma');
+assert.equal(ui.depth(), 1);
+host.fail = null; host.calls.length = 0;
+
+// Mover: "Movendo…" enquanto espera, um POST só, com prazo de 30 s
 host.hold = []; key(OK); key(OK, { repeat: true }); key(OK); await settle();
 assert.equal(stateNode().textContent, 'Movendo…', 'mostra o andamento');
 assert.equal(JSON.stringify(host.calls.filter(c => c.method === 'POST').map(c => [c.path, c.payload, c.limit])), JSON.stringify([['/api/games/g1/move-to-display', { display: 'D2' }, 30000]]), 'uma chamada só, mesmo apertando de novo');
 key(BACK); await settle(); assert.equal(ui.depth(), 1, 'voltar espera o movimento terminar');
-host.hold.shift()(); host.hold = null; await settle();
-assert.equal(stateNode().textContent, 'Jogo movido para TV Samsung.', 'avisa o sucesso');
-assert.equal(stateNode().classList.contains('error'), false);
-assert.equal(options().map(o => o.classList.contains('checked')).join(), 'false,true', 'a marca passa para a tela nova');
-assert.equal(label(document.activeElement), 'TV Samsung'); assert.equal(ui.depth(), 1, 'o seletor fica aberto para a pessoa ver o resultado');
 
-// Erro do host (400/409 com texto em português): aparece como veio e a marca não muda
-host.fail = Object.assign(Error('Esse monitor está desligado no Windows.'), { status: 409 });
-key(UP); await settle(); key(OK); await settle();
-assert.equal(stateNode().textContent, 'Esse monitor está desligado no Windows.'); assert.equal(stateNode().classList.contains('error'), true);
-assert.equal(options().map(o => o.classList.contains('checked')).join(), 'false,true', 'falhou: a tela atual continua a mesma');
-host.fail = null;
-
-// Voltar fecha, devolve o foco ao botão e avisa que algo foi movido
-key(BACK); await settle(); await opened;
+// Deu certo: o PC esconde o launcher e entrega o foco ao jogo, então o seletor fecha sozinho (não reaparece velho), devolve o foco ao botão e avisa que moveu
+host.hold.shift()(); host.hold = null; await settle(); await opened;
 assert.equal(ui.depth(), 0); assert.equal(result, true, 'devolve true quando moveu');
 assert.equal(document.activeElement, origin, 'o foco volta ao botão Tela');
 

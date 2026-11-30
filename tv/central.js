@@ -170,7 +170,7 @@ var SPCentral = (function () {
   }
 
   // Mover o jogo em execução para outra tela (botão Tela do topo do launcher). Lê /api/displays/game, mostra as telas com a atual marcada
-  // e, ao confirmar, chama /api/games/{jogo}/move-to-display. Fica aberta depois de mover, para a pessoa ver o resultado; voltar fecha.
+  // e, ao confirmar, chama /api/games/{jogo}/move-to-display. Fecha depois de mover (o PC esconde o launcher e entrega o foco ao jogo).
   // Devolve true se algum movimento deu certo.
   function chooseDisplay(options) {
     options = options || {};
@@ -213,7 +213,10 @@ var SPCentral = (function () {
           // Relê para marcar a tela nova; se a leitura falhar, marca na mão (o movimento já deu certo).
           return call('/api/displays/game').then(function (result) { data = result || data; }, function () {
             data.displays = (data.displays || []).map(function (x) { return Object.assign({}, x, { current: String(x.id) === String(d.id) }); });
-          }).then(function () { paint(); list.select(d.id, true); s.say('Jogo movido para ' + (d.label || 'a tela escolhida') + '.'); });
+          }).then(function () {
+            // O PC esconde o launcher e devolve o foco ao jogo: o seletor fecha para não reaparecer velho na próxima abertura.
+            s.close(true);
+          });
         });
       }, 'Movendo…');
     }
