@@ -155,7 +155,14 @@ async function request(url, options, timeout) {
   var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); }, timeout || 5000);
   try {
     var response = await fetch(url, Object.assign({}, options, { signal: controller.signal }));
-    var text = await response.text(), data; try { data = JSON.parse(text); } catch (_) { throw Error('O PC não respondeu corretamente (HTTP ' + response.status + '). Tente novamente após reconectar.'); } if (!response.ok) { var refused = Error(data.error || 'Não foi possível conectar ao PC.'); refused.status = response.status; refused.code = data.code; throw refused; } return data;
+    var text = await response.text(), data; try { data = JSON.parse(text); } catch (_) {
+      // Diagnóstico: um 200 ilegível no seletor de tela (2026-11-30) não deixou pista no log. A pilha leva rota, tipo e o começo do corpo
+      // (o SPDiagnostics limpa endereço, caminho e credencial); a mensagem para quem usa não muda.
+      var unreadable = Error('O PC não respondeu corretamente (HTTP ' + response.status + '). Tente novamente após reconectar.');
+      var route = String(url).replace(/^[a-z]+:\/\/[^/]+/i, '');
+      unreadable.stack = unreadable.message + '\nrota=' + route + ' tipo=' + ((response.headers && response.headers.get && response.headers.get('content-type')) || '-') + ' tamanho=' + text.length + ' corpo=' + JSON.stringify(text.slice(0, 160));
+      throw unreadable;
+    } if (!response.ok) { var refused = Error(data.error || 'Não foi possível conectar ao PC.'); refused.status = response.status; refused.code = data.code; throw refused; } return data;
   } catch (e) {
     if (e.name === 'AbortError' || e instanceof TypeError) {
       var offline = Error('O PC não respondeu. Tentando reconectar automaticamente…'); offline.retryable = true; throw offline;

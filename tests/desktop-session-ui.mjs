@@ -36,4 +36,8 @@ const requestSource = source.slice(source.indexOf('async function request('), so
 const rctx = { AbortController, setTimeout, clearTimeout, Error, TypeError, JSON, Object, fetch: async () => ({ ok: true, status: 200, text: async () => '' }) };
 vm.createContext(rctx); vm.runInContext(requestSource, rctx);
 await assert.rejects(rctx.request('http://x/api', {}), /não respondeu corretamente \(HTTP 200\)/);
-console.log('PASS: resposta ilegível informa o código HTTP.');
+rctx.fetch = async () => ({ ok: true, status: 200, headers: { get: () => 'text/html' }, text: async () => '<html>x' });
+const unreadable = await rctx.request('http://127.0.0.1:47831/api/displays/game', {}).catch(e => e);
+assert.ok(unreadable.stack.includes('rota=/api/displays/game') && unreadable.stack.includes('tipo=text/html') && unreadable.stack.includes('corpo="<html>x"'), 'o diagnóstico leva rota, tipo e começo do corpo');
+assert.ok(!unreadable.message.includes('rota='), 'a mensagem para quem usa não muda');
+console.log('PASS: resposta ilegível informa o código HTTP (e o diagnóstico leva rota, tipo e começo do corpo).');
