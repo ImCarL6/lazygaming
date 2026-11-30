@@ -37,6 +37,8 @@ assert.equal(small.insert('f'), false); assert.ok(/Limite de 5/.test(small.error
 const emoji = model({ value: 'abc', maxLength: 5 });
 assert.equal(emoji.insert('👍🏽'), false, 'emoji de 4 unidades não cabe em 2 de folga e nunca entra pela metade'); assert.equal(emoji.value, 'abc');
 assert.equal(emoji.paste('xy👍🏽z'), true); assert.equal(emoji.value, 'abcxy', 'colar corta no limite, sem partir um caractere'); assert.ok(emoji.error);
+const setCut = model({ value: '', maxLength: 5 }); setCut.setValue('abc👍🏽z'); assert.equal(setCut.value, 'abc', 'setValue corta por grafema: o emoji que não cabe inteiro fica de fora'); assert.equal(setCut.cursor, 3);
+const setFit = model({ value: '', maxLength: 5 }); setFit.setValue('ab👍🏽'); assert.equal(setFit.value, 'ab', 'e nunca deixa metade de um emoji'); setFit.setValue('abcdefg'); assert.equal(setFit.value, 'abcde');
 const trimmed = model({ value: 'ab', maxLength: 6 }); trimmed.paste('cd👍🏽'); assert.equal(trimmed.value, 'abcd', 'emoji que não cabe inteiro fica de fora');
 // Sem caracteres de controle; nova linha só no modo multilinha.
 assert.equal(model({ value: '' }).paste('a\nb\u0007c'), true);

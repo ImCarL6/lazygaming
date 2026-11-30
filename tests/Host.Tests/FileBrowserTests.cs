@@ -178,6 +178,17 @@ static class FileBrowserTests
         var parallel = new FileBrowser(data, hooks: new FileBrowserHooks { MaxConcurrent = 2, Timeout = TimeSpan.FromSeconds(5), Enumerate = (path, token) => Counted(() => { var now = Interlocked.Increment(ref running); lock (typeof(FileBrowserTests)) peak = Math.Max(peak, now); Thread.Sleep(150); Interlocked.Decrement(ref running); }) });
         var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(async _ => { try { await parallel.List(games, "folder", null); return "ok"; } catch (FileBrowserException e) { return e.Code; } }));
         Check(peak <= 2 && results.Contains("busy"), "no máximo 2 leituras juntas, o excedente recebe 'busy': pico " + peak + " " + string.Join(",", results));
+        // Lembrar a pasta escolhida não disputa as vagas das leituras: com todas presas por leituras lentas, ele ainda grava (antes: 429 e o
+        // último local e os recentes se perdiam em silêncio).
+        var held = new ManualResetEventSlim(false); var stateDir = Path.Combine(root, "remember-busy"); Directory.CreateDirectory(stateDir);
+        var slow = new FileBrowser(stateDir, hooks: new FileBrowserHooks { Timeout = TimeSpan.FromSeconds(3), MaxConcurrent = 1, Enumerate = (path, token) => Blocked(held) });
+        var hang = Task.Run(async () => { try { await slow.List(games, "folder", null); } catch (FileBrowserException) { } });   // leitura lenta segurando a única vaga
+        await Task.Delay(150);
+        var meanwhile = await Fails(() => slow.List(games, "folder", null), "com a vaga presa, outra leitura recebe busy");
+        Check(meanwhile.Code == "busy", "a vaga das leituras está mesmo presa");
+        await slow.Remember(games, "folder");
+        Check((await new FileBrowser(stateDir).Places()).Places.Any(p => p.Group == "recent"), "lembrar a pasta grava mesmo com as vagas de leitura presas");
+        held.Set(); await hang;
     }
     static IEnumerable<FileSystemInfo> Counted(Action work) { work(); yield break; }
 

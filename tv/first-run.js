@@ -86,7 +86,12 @@
   async function saveFolders(folders) {
     scanning = true; renderGames();
     try { library = await api('/api/hub/settings', Object.assign({}, library.preferences, { folders: folders })); }
-    catch (e) { $('frError').textContent = e.message; }
+    catch (e) {
+      $('frError').textContent = e.message;
+      // Outra tela (a Central, ou as Configurações do PC) salvou antes: relê a biblioteca, senão cada nova tentativa repetiria a revisão velha
+      // e o primeiro uso só destravaria depois de reaberto.
+      if (e && e.code === 'stale-revision') { try { library = await api('/api/hub'); } catch (_) { } }
+    }
     finally { scanning = false; renderGames(); }
   }
   async function addFolder() {

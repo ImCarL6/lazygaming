@@ -218,7 +218,11 @@ var SPKeyboard = (function () {
       var moved = next !== model.cursor; model.cursor = next; return moved;
     };
     model.cursorTo = function (index) { model.cursor = index <= 0 ? 0 : Math.min(model.value.length, index); };
-    model.setValue = function (text) { model.value = String(text).slice(0, maxLength); model.cursor = model.value.length; model.refreshAssist(); };
+    model.setValue = function (text) {
+      // Corta por grafema, como o colar: slice(0, maxLength) podia partir um emoji ao meio.
+      var cut = '';
+      graphemes(String(text), model.manual).some(function (g) { if (cut.length + g.length > maxLength) return true; cut += g; return false; });
+      model.value = cut; model.cursor = model.value.length; model.refreshAssist(); };
     model.changed = function () { return model.value !== model.initial; };
     model.cycleShift = function () { model.shift = (model.shift + 1) % 3; invalidate(); return true; };
     model.setLayer = function (name) {

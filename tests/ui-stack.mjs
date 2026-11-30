@@ -27,6 +27,9 @@ assert.deepEqual(seen, [], 'camada de baixo não recebe nada'); assert.deepEqual
 key(10009); assert.equal(ui.depth(), 1, 'voltar fecha só o topo'); assert.equal(rootTwo.hidden, true);
 is(document.activeElement, other, 'o foco volta ao item que abriu a camada');
 key(10009); assert.equal(ui.depth(), 0); assert.equal(root.hidden, true); is(document.activeElement, origin, 'o foco volta à origem da primeira camada');
+// hideOnClose: false mantém o root visível ao fechar (a opção passa pelo push; antes era ignorada).
+const keep = document.createElement('div'); document.body.appendChild(keep); const kept = ui.push({ root: keep, hideOnClose: false }); kept.close(); assert.equal(keep.hidden, false, 'hideOnClose: false não esconde o root ao fechar');
+const hide = document.createElement('div'); document.body.appendChild(hide); ui.push({ root: hide }).close(); assert.equal(hide.hidden, true, 'sem a opção, o root é escondido ao fechar');
 
 // Voltar nunca repete; onBack pode recusar (ex.: texto alterado).
 origin.focus(); let asked = 0, allow = false;
