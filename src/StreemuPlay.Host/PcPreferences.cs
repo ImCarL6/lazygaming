@@ -57,11 +57,17 @@ public static class PcPreferenceMerge
         var type = typeof(PcPreferences);
         return Editable.Any(e => !Equals(type.GetProperty(e.Name)!.GetValue(before), type.GetProperty(e.Name)!.GetValue(after)));
     }
-    // Devolve os campos editáveis ao que eram em `previous` (volta do teste automático); o resto fica como está.
-    public static PcPreferences RestoreEditable(PcPreferences current, PcPreferences previous) {
+    // Devolve só os campos `names` ao que eram em `previous` (volta do teste automático); qualquer outro campo, mesmo que tenha
+    // mudado no meio tempo, fica como está.
+    public static PcPreferences RestoreFields(PcPreferences current, PcPreferences previous, IEnumerable<string> names) {
         var next = current;
-        foreach (var (_, apply) in Editable) next = apply(next, previous);
+        foreach (var name in names) foreach (var (editable, apply) in Editable) if (editable.Equals(name, StringComparison.OrdinalIgnoreCase)) next = apply(next, previous);
         return next;
+    }
+    // Algum dos campos `names` seria mudado por este corpo? (Valor igual ao atual não conta.)
+    public static bool ChangesFields(PcPreferences current, string json, IEnumerable<string> names) {
+        var next = Apply(current, json); var type = typeof(PcPreferences);
+        return names.Any(n => !Equals(type.GetProperty(n)!.GetValue(current), type.GetProperty(n)!.GetValue(next)));
     }
     // Revisão que o corpo traz (ausente = cliente antigo, que não sabe dela). Presente e diferente da atual: StaleRevisionException.
     public static void RequireFresh(PcPreferences current, string json) {

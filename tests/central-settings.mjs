@@ -143,6 +143,12 @@ await pick('Tipo de controle'); await pick('Switch Pro'); assert.equal(pc.prefs.
 key(BACK); await settle();
 assert.equal(posts(pc, /trial\/revert$/).length, 1); assert.equal(pc.prefs.controllerSource, 'xinput', 'voltar desfaz a mudança no PC');
 assert.ok(said().includes('Voltou ao que era'), 'a tela diz que voltou');
+// O PC não conseguiu voltar (gravação falhou): a tela não pode dizer que voltou.
+await pick('Tipo de controle'); await pick('Switch Pro');
+pc.fail = { path: /trial\/revert$/, error: Object.assign(Error('Não foi possível voltar a configuração agora.'), { status: 409 }), once: true };
+key(BACK); await settle();
+assert.ok(said().includes('Não foi possível voltar'), 'a falha da volta aparece'); assert.ok(!said().includes('Voltou ao que era'), 'e a tela não afirma que voltou');
+pc.pending = null; pc.prefs.controllerSource = 'xinput';
 // O tempo acaba: a tela fecha e pede a volta (o PC também voltaria sozinho; a chamada é idempotente).
 await pick('Tipo de controle'); await pick('DualSense'); assert.equal(pc.prefs.controllerSource, 'dualsense');
 pc.pending = null; pc.prefs.controllerSource = 'xinput'; // o PC já voltou sozinho

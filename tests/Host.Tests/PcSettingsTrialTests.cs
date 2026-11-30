@@ -19,9 +19,9 @@ static class PcSettingsTrialTests
     {
         var root = Path.Combine(Path.GetTempPath(), "sp-trial-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        try { Revision(root); Trial(root); await Timeout(root); Restart(root); await Routes(root); }
+        try { Revision(root); Trial(root); HubDuringTrial(root); Hardening(root); await Timeout(root); await LockedRevert(root); Restart(root); await Routes(root); }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
-        Console.WriteLine("PASS: pc-settings recusa revisão velha (e aceita pedido sem revisão); o teste de controle é confirmado, desfeito, expira sozinho e volta depois de um fechamento; as rotas só atendem a janela do PC.");
+        Console.WriteLine("PASS: pc-settings recusa revisão velha (e aceita pedido sem revisão); o teste de controle exige revisão, é confirmado, desfeito (mesmo com outra tela gravando), expira sozinho, volta depois de um fechamento, recusa mudar os campos dele pelo pc-settings, sobrevive a pendente inválido e a falha no temporizador; as rotas só atendem a janela do PC.");
     }
 
     static string Dir(string root, string name) { var d = Path.Combine(root, name); Directory.CreateDirectory(d); return d; }
@@ -73,7 +73,7 @@ static class PcSettingsTrialTests
         Check(after.ControllerSource == "xinput" && store.Current.ControllerSource == "xinput" && File.Exists(Path.Combine(dir, "pc-settings-trial.json")), "o teste aplica e guarda o pendente");
         Check(after.Revision == start.Revision + 1, "o teste avança a revisão");
         var id = IdOf(status);
-        Check(Throws<InvalidOperationException>(() => trial.Start("swap", Body(new { kind = "swap", confirmBackOverride = true }))), "um teste por vez");
+        Check(Throws<InvalidOperationException>(() => trial.Start("swap", Body(new { kind = "swap", revision = store.Current.Revision, confirmBackOverride = true }))), "um teste por vez");
         trial.Confirm(id);
         Check(store.Current.ControllerSource == "xinput" && !File.Exists(Path.Combine(dir, "pc-settings-trial.json")), "confirmar mantém a mudança e apaga o pendente");
         Check(Throws<InvalidOperationException>(() => trial.Confirm(id)), "confirmar duas vezes é recusado");
@@ -87,26 +87,114 @@ static class PcSettingsTrialTests
         Check(trial.Revert("qualquer") is { } && ((JsonElement)JsonSerializer.SerializeToElement(trial.Status)).GetProperty("pending").ValueKind == JsonValueKind.Null, "voltar sem teste pendente não faz nada e não falha");
 
         // Prazo: confirmar depois dos 15 s é recusado e já desfaz, mesmo que o temporizador ainda não tenha disparado.
-        var (s3, _) = trial.Start("controller", Body(new { kind = "controller", controllerSource = "switch-pro" }));
+        var (s3, _) = trial.Start("controller", Body(new { kind = "controller", revision = store.Current.Revision, controllerSource = "switch-pro" }));
         now = now.AddSeconds(16);
         Check(Throws<InvalidOperationException>(() => trial.Confirm(IdOf(s3))), "confirmar fora do prazo é recusado");
         Check(store.Current.ControllerSource == before.ControllerSource, "fora do prazo, o anterior é restaurado");
 
         // Recusas.
-        Check(Throws<InvalidOperationException>(() => trial.Start("controller", Body(new { kind = "controller", restoreTvState = true }))), "o teste só mexe no controle");
-        Check(Throws<InvalidOperationException>(() => trial.Start("controller", Body(new { kind = "controller", controllerSource = store.Current.ControllerSource }))), "sem mudança não há o que testar");
-        Check(Throws<InvalidOperationException>(() => trial.Start("outro", Body(new { kind = "outro", controllerSource = "xinput" }))), "teste desconhecido");
-        Check(Throws<InvalidOperationException>(() => trial.Start("controller", Body(new { kind = "controller", controllerSource = "joystick" }))), "tipo inválido recusado e nada é gravado");
+        Check(Throws<InvalidOperationException>(() => trial.Start("controller", Body(new { kind = "controller", revision = store.Current.Revision, restoreTvState = true }))), "o teste só mexe no controle");
+        Check(Throws<InvalidOperationException>(() => trial.Start("controller", Body(new { kind = "controller", revision = store.Current.Revision, controllerSource = store.Current.ControllerSource }))), "sem mudança não há o que testar");
+        Check(Throws<InvalidOperationException>(() => trial.Start("outro", Body(new { kind = "outro", revision = store.Current.Revision, controllerSource = "xinput" }))), "teste desconhecido");
+        Check(Throws<InvalidOperationException>(() => trial.Start("controller", Body(new { kind = "controller", revision = store.Current.Revision, controllerSource = "joystick" }))), "tipo inválido recusado e nada é gravado");
         Check(store.Current.ControllerSource == before.ControllerSource && !File.Exists(Path.Combine(dir, "pc-settings-trial.json")), "recusa não altera nada");
         Check(Throws<StaleRevisionException>(() => trial.Start("controller", Body(new { kind = "controller", revision = store.Current.Revision - 1, controllerSource = "xinput" }))), "revisão velha no início do teste");
         using var busy = Make(store, dir, () => "Encerre a sessão antes de alterar a configuração do PC.", clock: () => now);
-        Check(Throws<InvalidOperationException>(() => busy.Start("controller", Body(new { kind = "controller", controllerSource = "xinput" }))), "sessão de jogo ativa recusa o teste");
+        Check(Throws<InvalidOperationException>(() => busy.Start("controller", Body(new { kind = "controller", revision = store.Current.Revision, controllerSource = "xinput" }))), "sessão de jogo ativa recusa o teste");
 
-        // Outra tela mexeu nos campos depois do início: a volta automática não apaga a mudança dela.
-        var (s4, _) = trial.Start("controller", Body(new { kind = "controller", controllerSource = "dualsense" }));
+        // Outra tela mexeu em OUTRO campo depois do início (a revisão subiu): a volta restaura os campos do teste mesmo assim e
+        // preserva a mudança dela. Antes a revisão diferente fazia a volta não desfazer nada e a troca ficava valendo sem confirmação.
+        var (s4, _) = trial.Start("controller", Body(new { kind = "controller", revision = store.Current.Revision, controllerSource = "dualsense" }));
+        var beforeTheirs = store.Current.Revision;
         store.Update(c => c with { RestoreTvState = !c.RestoreTvState }); var theirs = store.Current.RestoreTvState;
+        Check(store.Current.Revision > beforeTheirs, "a gravação de outra tela subiu a revisão");
         trial.Revert(IdOf(s4));
-        Check(store.Current.RestoreTvState == theirs && store.Current.ControllerSource == "dualsense" && !File.Exists(Path.Combine(dir, "pc-settings-trial.json")), "mudança de outra tela não é desfeita; o teste só encerra");
+        Check(store.Current.ControllerSource == before.ControllerSource, "a volta restaura o tipo mesmo com a revisão mudada por outra tela");
+        Check(store.Current.RestoreTvState == theirs && !File.Exists(Path.Combine(dir, "pc-settings-trial.json")), "e mantém o campo que a outra tela mudou");
+
+        // O mesmo com o prazo: a volta por expiração não pode deixar a troca valendo só porque a revisão mudou. (Relógio simulado.)
+        var (s5, _) = trial.Start("swap", Body(new { kind = "swap", revision = store.Current.Revision, confirmBackOverride = true }));
+        store.Update(c => c with { DisplayPath = "outro-monitor" });
+        now = now.AddSeconds(16);
+        Check(Throws<InvalidOperationException>(() => trial.Confirm(IdOf(s5))), "confirmar fora do prazo continua recusado");
+        Check(store.Current.ConfirmBackOverride == before.ConfirmBackOverride && store.Current.DisplayPath == "outro-monitor", "fora do prazo restaura a troca e preserva o campo de outra tela");
+    }
+
+    // pc-settings (Central web, app antigo da TV) durante um teste pendente.
+    static void HubDuringTrial(string root)
+    {
+        var dir = Dir(root, "hub"); var store = new PcPreferenceStore(dir); using var trial = Make(store, dir);
+        var before = store.Current;
+        var (status, _) = trial.Start("swap", Body(new { kind = "swap", revision = store.Current.Revision, confirmBackOverride = true }));
+        var id = IdOf(status);
+        // Campo do teste: recusado com o código do teste e nada muda. Sem revisão (TV antiga) também.
+        var refused = false;
+        try { trial.UpdateFromHub(Body(new { confirmBackOverride = false })); } catch (TrialInProgressException e) { refused = e.Message.Contains("teste") && RequestErrors.Code(e) == "trial-pending" && RequestErrors.Map(e, true, true)?.Status == 409; }
+        Check(refused && store.Current.ConfirmBackOverride == true, "mudar a troca de confirmar/voltar durante o teste é recusado (409)");
+        Check(Throws<TrialInProgressException>(() => trial.UpdateFromHub(Body(new { revision = store.Current.Revision, controllerSource = "xinput" }))), "o tipo de controle também, com revisão");
+        Check(Throws<TrialInProgressException>(() => trial.UpdateFromHub(Body(new { revision = store.Current.Revision, controller = new { sensitivity = 1700 } }))), "e as opções do controle");
+        Check(store.Current.ControllerSource == before.ControllerSource, "nada foi aplicado pelo pedido recusado");
+        // Outros campos passam (a TV antiga manda o objeto inteiro: o campo do teste vem com o valor que já está lá).
+        var current = store.Current;
+        var whole = JsonSerializer.Serialize(current with { RestoreTvState = !current.RestoreTvState }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        trial.UpdateFromHub(whole);
+        Check(store.Current.RestoreTvState != current.RestoreTvState && store.Current.ConfirmBackOverride == true, "outro campo passa, com o objeto inteiro da TV antiga, e o do teste fica");
+        Check(Throws<StaleRevisionException>(() => trial.UpdateFromHub(Body(new { revision = 0, restoreTvState = true }))), "a revisão velha continua valendo");
+        // Depois do fim do teste, o campo volta a poder mudar.
+        trial.Revert(id);
+        trial.UpdateFromHub(Body(new { confirmBackOverride = false }));
+        Check(store.Current.ConfirmBackOverride == false, "sem teste pendente o pc-settings muda o campo normalmente");
+    }
+
+    static void Hardening(string root)
+    {
+        // Pendente no disco inválido: a abertura nunca falha; o arquivo é descartado e nada é mexido.
+        var bad = new[] {
+            "{ \"Id\": \"a\", \"Kind\": \"swap\", \"ExpiresAt\": \"2026-01-01T00:00:00Z\", \"RevisionAfter\": 1, \"Previous\": null }",
+            "{ \"Id\": \"a\", \"Kind\": \"swap\", \"ExpiresAt\": \"2026-01-01T00:00:00Z\", \"RevisionAfter\": 1 }",
+            "{ \"Id\": \"\", \"Kind\": \"swap\", \"ExpiresAt\": \"2026-01-01T00:00:00Z\", \"RevisionAfter\": 1, \"Previous\": {} }",
+            "{ \"Id\": \"a\", \"Kind\": \"nada\", \"ExpiresAt\": \"2026-01-01T00:00:00Z\", \"RevisionAfter\": 1, \"Previous\": {} }",
+            "{ \"Id\": \"a\", \"Kind\": \"swap\", \"ExpiresAt\": \"2026-01-01T00:00:00Z\", \"RevisionAfter\": -4, \"Previous\": {} }",
+            "{ \"Id\": \"a\", \"Kind\": \"swap\", \"ExpiresAt\": \"2026-01-01T00:00:00Z\", \"RevisionAfter\": 1, \"Previous\": { \"ControllerSource\": \"joystick\" } }",
+            "{ \"Id\": \"a\", \"Kind\": \"swap\", \"ExpiresAt\": \"quando\", \"RevisionAfter\": 1, \"Previous\": {} }",
+            "null", "[]", "42" };
+        for (var i = 0; i < bad.Length; i++) {
+            var dir = Dir(root, "bad" + i); var store = new PcPreferenceStore(dir); store.Update(c => c with { ControllerSource = "xinput" });
+            File.WriteAllText(Path.Combine(dir, "pc-settings-trial.json"), bad[i]);
+            using var trial = Make(store, dir);
+            string? failure = null; try { trial.Recover(); } catch (Exception e) { failure = e.GetType().Name; }
+            Check(failure == null, "Recover não pode derrubar a abertura (caso " + i + "): " + failure);
+            Check(!File.Exists(Path.Combine(dir, "pc-settings-trial.json")), "pendente inválido é descartado (caso " + i + ")");
+            Check(store.Current.ControllerSource == "xinput", "e nenhum campo é mexido (caso " + i + ")");
+        }
+
+        // Exceção inesperada na volta pelo temporizador: não derruba o processo (se derrubasse, este teste inteiro cairia junto).
+        var tdir = Dir(root, "timer-crash"); var tstore = new PcPreferenceStore(tdir); using var crashing = Make(tstore, tdir, seconds: 1);
+        crashing.BeforeRevert = why => { if (why == "timeout") throw new InvalidOperationException("falha simulada"); };
+        crashing.Start("controller", Body(new { kind = "controller", revision = tstore.Current.Revision, controllerSource = "xinput" }));
+        for (var i = 0; i < 40 && File.Exists(Path.Combine(tdir, "pc-settings-trial.json")); i++) Thread.Sleep(100);
+        Check(!File.Exists(Path.Combine(tdir, "pc-settings-trial.json")), "falha inesperada no temporizador encerra o pendente em vez de derrubar o app");
+        Check(JsonSerializer.SerializeToElement(crashing.Status).GetProperty("pending").ValueKind == JsonValueKind.Null, "e o estado não fica preso");
+        crashing.BeforeRevert = null;
+        crashing.Start("swap", Body(new { kind = "swap", revision = tstore.Current.Revision, confirmBackOverride = true }));   // o objeto continua utilizável
+    }
+
+    // Preferências em uso na hora da volta: o temporizador tenta de novo (E/S) e o Revert do usuário avisa em vez de dizer que voltou.
+    static async Task LockedRevert(string root)
+    {
+        var dir = Dir(root, "locked"); var store = new PcPreferenceStore(dir); using var trial = Make(store, dir, seconds: 1);
+        var before = store.Current;
+        var (status, _) = trial.Start("controller", Body(new { kind = "controller", revision = store.Current.Revision, controllerSource = "xinput" }));
+        var id = IdOf(status);
+        var main = Path.Combine(dir, "pc-settings.json");
+        using (var held = new FileStream(main, FileMode.Open, FileAccess.Read, FileShare.None)) {
+            Check(Throws<InvalidOperationException>(() => trial.Revert(id)), "Revert não diz que voltou quando a gravação falhou");
+            Check(store.Current.ControllerSource == "xinput" && File.Exists(Path.Combine(dir, "pc-settings-trial.json")), "e o teste continua pendente para nova tentativa");
+            await Task.Delay(3500);   // o temporizador também tenta e falha, sem derrubar nada
+            Check(File.Exists(Path.Combine(dir, "pc-settings-trial.json")), "o pendente espera enquanto o arquivo está em uso");
+        }
+        for (var i = 0; i < 80 && store.Current.ControllerSource != before.ControllerSource; i++) await Task.Delay(100);
+        Check(store.Current.ControllerSource == before.ControllerSource && !File.Exists(Path.Combine(dir, "pc-settings-trial.json")), "liberado o arquivo, a volta acontece sozinha");
     }
 
     static async Task Timeout(string root)
@@ -114,7 +202,7 @@ static class PcSettingsTrialTests
         var dir = Dir(root, "timeout"); var store = new PcPreferenceStore(dir);
         using var trial = Make(store, dir, seconds: 1);
         var before = store.Current;
-        trial.Start("controller", Body(new { kind = "controller", controllerSource = "xinput" }));
+        trial.Start("controller", Body(new { kind = "controller", revision = store.Current.Revision, controllerSource = "xinput" }));
         Check(store.Current.ControllerSource == "xinput", "aplicado durante o teste");
         for (var i = 0; i < 40 && store.Current.ControllerSource != before.ControllerSource; i++) await Task.Delay(100);
         Check(store.Current.ControllerSource == before.ControllerSource, "sem resposta, o servidor desfaz sozinho");
@@ -127,7 +215,7 @@ static class PcSettingsTrialTests
         var dir = Dir(root, "restart"); var store = new PcPreferenceStore(dir);
         var before = store.Current;
         var trial = Make(store, dir);
-        trial.Start("swap", Body(new { kind = "swap", confirmBackOverride = true }));
+        trial.Start("swap", Body(new { kind = "swap", revision = store.Current.Revision, confirmBackOverride = true }));
         Check(store.Current.ConfirmBackOverride == true, "aplicado");
         // O app fecha no meio do teste: nada confirma nem desfaz. Na abertura seguinte o pendente é desfeito.
         var reopened = new PcPreferenceStore(dir);
@@ -190,6 +278,8 @@ static class PcSettingsTrialTests
             Check((await Send(HttpMethod.Post, "/api/pc-settings/trial/confirm", "{}", from: origin)).Status == 409, "sem id: 409");
             var back = await Send(HttpMethod.Post, "/api/pc-settings/trial/revert", Body(new { id }), from: origin);
             Check(back.Status == 200 && store.Current.ControllerSource == "auto", "voltar pela rota: " + back.Status);
+            var noRevision = await Send(HttpMethod.Post, "/api/pc-settings/trial", Body(new { kind = "controller", controllerSource = "xinput" }), from: origin);
+            Check(noRevision.Status == 409 && store.Current.ControllerSource == "auto", "iniciar o teste sem revisão: 409 e nada aplicado (" + noRevision.Status + ")");
             var stale = await Send(HttpMethod.Post, "/api/pc-settings/trial", Body(new { kind = "controller", revision = 0, controllerSource = "xinput" }), from: origin);
             Check(stale.Status == 409 && stale.Body.Contains("\"code\":\"stale-revision\""), "revisão velha pela rota: " + stale.Status + " " + stale.Body);
             Check((await Send(HttpMethod.Post, "/api/pc-settings/trial", "{ não é json", from: origin)).Status == 400, "JSON inválido: 400");

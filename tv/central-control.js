@@ -75,7 +75,9 @@
     return s.done.then(function () {
       if (outcome === 'kept') return S.loadPc().then(function () { return true; });
       // Qualquer outra saída desfaz no PC (a chamada é idempotente: se o PC já voltou, só devolve o estado).
-      return C.config.api('/api/pc-settings/trial/revert', { id: id }, C.limitFor('/api/pc-settings/trial/revert')).catch(function () { }).then(function () { return S.loadPc(); }).then(function () { return false; });
+      // Se o PC não conseguiu voltar, a tela não pode dizer que voltou: o erro sobe e aparece na linha de aviso.
+      return C.config.api('/api/pc-settings/trial/revert', { id: id }, C.limitFor('/api/pc-settings/trial/revert')).then(function () { return null; }, function (error) { return error || Error('Não foi possível voltar a configuração.'); })
+        .then(function (failure) { return S.loadPc().then(function () { if (failure) throw failure; return false; }); });
     });
   }
 

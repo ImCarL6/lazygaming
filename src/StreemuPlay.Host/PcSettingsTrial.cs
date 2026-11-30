@@ -9,11 +9,15 @@ namespace StreemuPlay;
 // pendente também vai para o disco e a volta é feita na abertura seguinte).
 public sealed record PcSettingsTrialState(string Id, string Kind, DateTimeOffset ExpiresAt, int RevisionAfter, PcPreferences Previous);
 
+// Enquanto um teste está pendente, mudar os campos dele por outro caminho (Central web, app antigo da TV) é recusado com 409.
+public sealed class TrialInProgressException(string message) : InvalidOperationException(message) { public const string Code = "trial-pending"; }
+
 public sealed class PcSettingsTrial : IDisposable
 {
     public const int DefaultSeconds = 15;
-    // O teste só mexe no que pode cortar o controle; qualquer outro campo no pedido é recusado.
-    static readonly string[] Allowed = ["ControllerSource", "ConfirmBackOverride", "Controller"];
+    // O teste só mexe no que pode cortar o controle; qualquer outro campo no pedido é recusado. São também os únicos campos que a volta
+    // restaura (sempre, a partir do anterior), e os que o pc-settings não pode mudar durante o teste.
+    public static readonly string[] Allowed = ["ControllerSource", "ConfirmBackOverride", "Controller"];
     static readonly string[] Kinds = ["controller", "swap"];
     readonly PcPreferenceStore store;
     readonly string file;
@@ -32,6 +36,9 @@ public sealed class PcSettingsTrial : IDisposable
         this.blocked = blocked ?? (() => null); this.seconds = seconds; this.clock = clock ?? (() => DateTimeOffset.UtcNow);
     }
 
+    // Só para teste: roda no começo de cada volta (permite simular uma falha inesperada no temporizador).
+    public Action<string>? BeforeRevert { get; set; }
+
     public object Status { get { lock (gate) return StatusCore(); } }
     object StatusCore() => pending == null ? new { pending = (object?)null, seconds }
         : new { pending = new { id = pending.Id, kind = pending.Kind, secondsLeft = Math.Max(0, (int)Math.Ceiling((pending.ExpiresAt - clock()).TotalSeconds)) }, seconds };
@@ -40,11 +47,37 @@ public sealed class PcSettingsTrial : IDisposable
     public void Recover()
     {
         lock (gate) {
-            PcSettingsTrialState? left;
-            try { left = JsonSerializer.Deserialize<PcSettingsTrialState>(File.ReadAllText(file), LibraryJson.Options); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { left = null; }
-            if (left == null) { Forget(); return; }
-            pending = left; RevertCore("recovered");
+            // O app tem que abrir sempre: arquivo ausente, ilegível, incompleto ou qualquer outro erro só descarta o pendente.
+            try {
+                if (!File.Exists(file)) { Forget(); return; }
+                var left = JsonSerializer.Deserialize<PcSettingsTrialState>(File.ReadAllText(file), LibraryJson.Options);
+                if (!Valid(left)) { RuntimeDiagnostics.Report("preferences", "trial-recover-invalid"); Forget(); return; }
+                pending = left; RevertCore("recovered");
+            } catch (Exception e) {
+                RuntimeDiagnostics.Report("preferences", "trial-recover-failed", e);
+                try { Forget(); } catch (Exception) { }
+            }
+        }
+    }
+
+    static bool Valid(PcSettingsTrialState? state)
+    {
+        if (state == null || string.IsNullOrEmpty(state.Id) || Array.IndexOf(Kinds, state.Kind) < 0 || state.RevisionAfter < 0 || state.Previous == null) return false;
+        try { state.Previous.Validate(); return true; } catch (InvalidOperationException) { return false; }
+    }
+
+    // Caminho do pc-settings (Central web, app antigo da TV) durante um teste: confere a revisão e recusa mudar os campos do teste;
+    // os outros campos passam, para não quebrar quem não conhece o teste. Sob o mesmo trinco do teste: ele não começa no meio.
+    public PcPreferences UpdateFromHub(string body)
+    {
+        lock (gate) {
+            if (pending != null && clock() >= pending.ExpiresAt) RevertCore("expired");
+            return store.Update(c => {
+                PcPreferenceMerge.RequireFresh(c, body);
+                if (pending != null && PcPreferenceMerge.ChangesFields(c, body, Allowed))
+                    throw new TrialInProgressException("Há um teste de controle em andamento. Confirme ou espere voltar antes de mudar o tipo de controle ou confirmar/voltar.");
+                return PcPreferenceMerge.Apply(c, body);
+            });
         }
     }
 
@@ -55,10 +88,14 @@ public sealed class PcSettingsTrial : IDisposable
         if (blocked() is { } reason) throw new InvalidOperationException(reason);
         using (var doc = JsonDocument.Parse(body)) {
             if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidOperationException("Configuração inválida.");
+            var hasRevision = false;
             foreach (var property in doc.RootElement.EnumerateObject()) {
-                if (property.Name is "revision" or "kind") continue;
+                if (property.Name.Equals("revision", StringComparison.OrdinalIgnoreCase)) { hasRevision = true; continue; }
+                if (property.Name == "kind") continue;
                 if (!Allowed.Contains(property.Name, StringComparer.OrdinalIgnoreCase)) throw new InvalidOperationException("Este teste só muda o controle.");
             }
+            // Rota nova, só a tela nova a chama e ela sempre lê a revisão antes: sem ela, o pedido não vem de uma leitura conferida.
+            if (!hasRevision) throw new InvalidOperationException("O pedido veio sem a revisão das configurações. Atualize a tela e tente de novo.");
         }
         lock (gate) {
             if (disposed) throw new InvalidOperationException("O app está encerrando.");
@@ -99,7 +136,9 @@ public sealed class PcSettingsTrial : IDisposable
         lock (gate) {
             if (pending == null) return store.Current;
             if (pending.Id != id) throw new InvalidOperationException("Este teste já terminou.");
-            RevertCore("user"); return store.Current;
+            // Nunca diz que voltou sem ter voltado: se a gravação falhou, o teste continua pendente e o servidor tenta de novo sozinho.
+            if (!RevertCore("user")) throw new InvalidOperationException("Não foi possível voltar a configuração agora. O Streemu Play tenta de novo sozinho em instantes; se o controle não responder, reinicie o app.");
+            return store.Current;
         }
     }
 
@@ -107,7 +146,14 @@ public sealed class PcSettingsTrial : IDisposable
     {
         timer?.Dispose();
         var id = pending!.Id;
-        timer = new System.Threading.Timer(_ => { lock (gate) { if (pending?.Id == id && !disposed) RevertCore("timeout"); } }, null, milliseconds, Timeout.Infinite);
+        // Thread do pool: uma exceção solta aqui derrubaria o processo inteiro.
+        timer = new System.Threading.Timer(_ => {
+            try { lock (gate) { if (pending?.Id == id && !disposed) RevertCore("timeout"); } }
+            catch (Exception e) {
+                RuntimeDiagnostics.Report("preferences", "trial-timer-failed", e);
+                try { lock (gate) { if (pending?.Id == id) Forget(); } } catch (Exception) { }
+            }
+        }, null, milliseconds, Timeout.Infinite);
     }
 
     void Forget()
@@ -116,20 +162,28 @@ public sealed class PcSettingsTrial : IDisposable
         try { if (File.Exists(file)) File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    // Desfaz só se ninguém mexeu nos campos editáveis depois do teste (a revisão continua a do teste); senão apenas encerra.
-    void RevertCore(string why)
+    // Restaura SEMPRE os campos do teste a partir do anterior e deixa os outros como estão (outra tela pode ter mudado o resto durante
+    // os 15 s). Antes só desfazia se a revisão não tivesse mudado: qualquer gravação de outro campo deixava a troca valendo sem confirmação.
+    // Verdadeiro = voltou e o pendente foi encerrado. Falso = não voltou (E/S: o pendente fica e tenta de novo; outro erro: é descartado).
+    bool RevertCore(string why)
     {
         var state = pending!;
         try {
-            store.Update(c => c.Revision == state.RevisionAfter ? PcPreferenceMerge.RestoreEditable(c, state.Previous) : c);
+            BeforeRevert?.Invoke(why);
+            store.Update(c => PcPreferenceMerge.RestoreFields(c, state.Previous, Allowed));
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
             // As preferências estão em uso: o pendente fica no disco e a volta é tentada de novo em instantes.
             RuntimeDiagnostics.Report("preferences", "trial-revert-retry", e, new { why });
             if (!disposed) Arm(3000);
-            return;
+            return false;
+        } catch (Exception e) {
+            RuntimeDiagnostics.Report("preferences", "trial-revert-failed", e, new { why });
+            Forget();
+            return false;
         }
         RuntimeDiagnostics.Report("preferences", "trial-reverted", detail: new { why, kind = state.Kind });
         Forget();
+        return true;
     }
 
     public void Dispose() { lock (gate) { disposed = true; timer?.Dispose(); timer = null; } }
