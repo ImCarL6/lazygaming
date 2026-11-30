@@ -63,6 +63,10 @@ assert.ok(code.indexOf('Testar.ps1') < code.indexOf('Montar-Release.ps1'), 'test
 assert.match(code, /needs: build/, 'rascunho depende do build');
 // ci.yml segue sem publicar nada.
 const ci = readFileSync('.github/workflows/ci.yml', 'utf8'); assert.ok(!/gh release|contents: write/.test(ci), 'ci.yml nao publica');
+// ci.yml: push so na main (branch testa pelo PR; tag ja e testada pelo release.yml). Evita rodar a suite duas ou mais vezes no mesmo commit.
+const ciCode = ci.replace(/\r\n/g, '\n').split('\n').filter(l => !/^\s*#/.test(l)).join('\n');
+assert.match(ciCode, /on:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:\n {2}workflow_dispatch:/, 'ci.yml: push so na main, PR e manual');
+assert.ok(!/tags:/.test(ciCode), 'ci.yml nao roda em tag');
 
 // Verificar-Versao.mjs: versao unica no csproj; tag errada bloqueia; TV divergente so avisa.
 const root = mkdtempSync(join(tmpdir(), 'sp-version-'));
