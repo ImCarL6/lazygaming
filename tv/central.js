@@ -30,6 +30,9 @@ var SPCentral = (function () {
     if (/^\/api\/hub\/(scan|settings)$/.test(path) || /^\/api\/hub\/games\/[^/]+\/enabled$/.test(path)) return 30000;
     if (/^\/api\/hub\/(catalog|wallpapers)\//.test(path)) return 30000;
     if (path === '/api/hub') return 15000;
+    // Configurações do PC (fase 4): leituras e gravações pequenas; instalação, reinício e consulta de versão demoram um pouco mais.
+    if (/^\/api\/hub\/(pc-settings|setup|activity|streemu(\/[a-z]+)?|diagnostics|controller-capture(\/cancel)?|update\/ack)$/.test(path) || /^\/api\/pc-settings\/trial(\/(confirm|revert))?$/.test(path)) return 15000;
+    if (/^\/api\/hub\/(update|update\/check|update\/apply|restart|quit)$/.test(path) || path === '/api/hub/diagnostics/open' || path === '/api/local-pairing' || path === '/api/hub/samsung-hint/dismiss') return 30000;
     if (/^\/api\/games\/[^/]+\/settings$/.test(path)) return 15000;
     return undefined;
   }

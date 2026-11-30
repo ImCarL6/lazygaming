@@ -16,12 +16,13 @@ static class PcSetupTests
             Check(new PcPreferenceStore(root).Current.RestoreTvState,"setup existente mantém restauração anterior");
             Check(new PcPreferenceStore(root).Current.SetupCompleted,"instalação existente não repete primeiro uso");
             var saved = new PcPreferences("physical-monitor-7", false,"xinput",new(Sensitivity:1700),"audio-example");
-            store.Save(saved); Check(new PcPreferenceStore(root).Current == saved,"preferências persistem separadas da biblioteca");
+            // A revisão sobe junto com a mudança (fase 4); o resto tem que voltar igual do disco.
+            store.Save(saved); Check(new PcPreferenceStore(root).Current == saved with { Revision = store.Current.Revision } && store.Current.Revision > saved.Revision,"preferências persistem separadas da biblioteca");
             store.SetEnabled(false);
             Check(!new PcPreferenceStore(root).Current.Enabled && store.Current.DisplayPath == saved.DisplayPath,"pausa persiste sem apagar tela/controle");
             store.SetEnabled(true);
             File.WriteAllText(Path.Combine(root,"pc-settings.json"),"{");
-            Check(new PcPreferenceStore(root).Current == saved,"reserva recupera configuração corrompida");
+            Check(new PcPreferenceStore(root).Current == saved with { Revision = new PcPreferenceStore(root).Current.Revision },"reserva recupera configuração corrompida");
             var monitor = new Displays.Screen("Monitor","one",10,true,true,1920,1080,144);
             var samsung = monitor with { Name="Tela",DevicePath=@"\\?\DISPLAY#SAM735C#instance" };
             Check(PcSetup.IsSamsung(samsung) && !PcSetup.IsSamsung(monitor),"marca por identidade do Windows sem afirmar Tizen");

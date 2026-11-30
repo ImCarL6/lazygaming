@@ -10,7 +10,10 @@ public sealed record PcPreferences(string? DisplayPath = null, bool RestoreTvSta
     bool DualSenseBluetoothFeatures = true, bool BlockSteamGuide = true,
     bool TvAutoInstall = false, string? TizenToolsPath = null, string? TvAddress = null, bool TvSetupResume = false,
     // Atualização automática: ligada por padrão; um false salvo continua false. Só /api/hub/update grava este campo.
-    bool AutoUpdate = true)
+    bool AutoUpdate = true,
+    // Contador das mudanças nos campos editáveis (pc-settings). Quem grava nunca o escolhe: o registro conta sozinho em SaveCore.
+    // Serve para a tela recusar (409) uma mudança feita em cima de uma leitura velha, sem tropeçar nas gravações de outros campos.
+    int Revision = 0)
 {
     public ControllerOptions Controls => Controller ?? new();
     public void Validate() {
@@ -49,6 +52,27 @@ public static class PcPreferenceMerge
         ("BlockSteamGuide", (c, v) => c with { BlockSteamGuide = v.BlockSteamGuide })
     ];
     public static IEnumerable<string> EditableNames => Editable.Select(e => e.Name);
+    // Algum campo editável difere? (O Controller é um registro: a igualdade é por valor.)
+    public static bool EditableChanged(PcPreferences before, PcPreferences after) {
+        var type = typeof(PcPreferences);
+        return Editable.Any(e => !Equals(type.GetProperty(e.Name)!.GetValue(before), type.GetProperty(e.Name)!.GetValue(after)));
+    }
+    // Devolve os campos editáveis ao que eram em `previous` (volta do teste automático); o resto fica como está.
+    public static PcPreferences RestoreEditable(PcPreferences current, PcPreferences previous) {
+        var next = current;
+        foreach (var (_, apply) in Editable) next = apply(next, previous);
+        return next;
+    }
+    // Revisão que o corpo traz (ausente = cliente antigo, que não sabe dela). Presente e diferente da atual: StaleRevisionException.
+    public static void RequireFresh(PcPreferences current, string json) {
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidOperationException("Configuração inválida.");
+        foreach (var property in doc.RootElement.EnumerateObject()) {
+            if (!property.NameEquals("revision") && !property.Name.Equals("revision", StringComparison.OrdinalIgnoreCase)) continue;
+            if (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out var seen)) throw new InvalidOperationException("Configuração inválida.");
+            if (seen != current.Revision) throw new StaleRevisionException("As configurações mudaram desde que esta tela foi aberta. Nada foi alterado; confira e tente de novo.");
+        }
+    }
     // Mescla só o que o JSON trouxe. Campo ausente mantém o valor atual (cliente antigo não sabe dos campos novos).
     public static PcPreferences Apply(PcPreferences current, string json) {
         var parsed = JsonSerializer.Deserialize<PcPreferences>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))
@@ -210,11 +234,13 @@ public sealed class PcPreferenceStore
     }
     // Leitura, mudança e gravação sob o mesmo trinco: duas telas salvando campos diferentes nunca se atropelam.
     public PcPreferences Update(Func<PcPreferences, PcPreferences> change) {
-        lock (gate) { EnsureLoaded(); var next = change(Current); SaveCore(next); return next; }
+        lock (gate) { EnsureLoaded(); return SaveCore(change(Current)); }
     }
     public void SetEnabled(bool enabled) { Update(c => c with { Enabled = enabled }); }
-    void SaveCore(PcPreferences value) {
+    PcPreferences SaveCore(PcPreferences value) {
         value.Validate();
+        // A revisão é do registro: sobe só quando um campo editável mudou (AutoUpdate, TvSetupResume e afins não derrubam a tela aberta).
+        value = value with { Revision = Current.Revision + (PcPreferenceMerge.EditableChanged(Current, value) ? 1 : 0) };
         using var held = new LibraryFileLock(file);
         if (preserve) {
             // Sem cópia do original ruim, nada é gravado por cima dele.
@@ -226,5 +252,6 @@ public sealed class PcPreferenceStore
         foreach (var (name, element) in unknown) if (!node.Any(p => p.Key.Equals(name, StringComparison.OrdinalIgnoreCase))) node[name] = JsonNode.Parse(element.GetRawText());
         LibraryJson.Write(file, node);
         Volatile.Write(ref current, value);
+        return value;
     }
 }

@@ -364,7 +364,8 @@ async function run(action, message) {
   catch (error) {
     if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('hub-action-failed', error); if(!offline)notice(error.message, true);
     // Outra tela salvou antes: relê o estado, para o próximo salvamento partir do que está gravado e nunca apagar a alteração dela.
-    if (error && error.code === 'stale-revision') { try { snapshot = await api('/api/hub'); render(); } catch (_) { } }
+    // Vale também para "Jogar neste PC": o launcher pode ter mudado o controle (pc-settings tem revisão própria).
+    if (error && error.code === 'stale-revision') { try { snapshot = await api('/api/hub'); render(); } catch (_) { } if (view === 'system') { try { await system(); } catch (_) { } } }
   }
   finally { working = false; $('scan').disabled = offline; }
 }

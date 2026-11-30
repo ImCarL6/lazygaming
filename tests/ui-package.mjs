@@ -5,7 +5,8 @@ import { readFileSync, existsSync } from 'node:fs';
 const read = file => readFileSync(file, 'utf8');
 const html = read('tv/index.html'), app = read('tv/app.js');
 const onDemand = ['ui-stack.js', 'ui-controls.js', 'keyboard.js', 'keyboard.css', 'file-browser.js', 'file-browser.css',
-  'central.js', 'central-gallery.js', 'central-library.js', 'central-add.js', 'central.css'];
+  'central.js', 'central-gallery.js', 'central-library.js', 'central-add.js', 'central-settings.js', 'central-control.js', 'central-system.js', 'central.css'];
+const centralFiles = ['central', 'central-gallery', 'central-library', 'central-add', 'central-settings', 'central-control', 'central-system'];
 
 // A TV não recebe a interface do controle: nada de referência estática no index.html, nem nas listas de pacote da TV.
 for (const file of onDemand) {
@@ -18,7 +19,14 @@ assert.ok(read('src/StreemuPlay.Host/StreemuPlay.Host.csproj').includes('..\\..\
 const loader = app.slice(app.indexOf('function loadPcUi()'), app.indexOf('// Abre o teclado virtual'));
 for (const file of onDemand) assert.ok(loader.includes("'" + file + "'"), 'app.js carrega ' + file + ' sob demanda');
 assert.ok(/desktop-launcher'\); prepareLauncherSounds\(\); renderPadGlyphs\(null\); loadPcUi\(\);/.test(app), 'só a janela do PC chama loadPcUi');
-assert.equal(app.split('loadPcUi()').length - 1, 4, 'loadPcUi aparece só na definição, na chamada do PC, no navegador de arquivos (pickPath) e na Central (openCentral)');
+assert.equal(app.split('loadPcUi()').length - 1, 5, 'loadPcUi aparece só na definição, na chamada do PC, no navegador de arquivos (pickPath), na Central (openCentral) e no Gerenciar este jogo');
+// Fase 4: as telas de configuração entram depois da Central e do cadastro (central-settings registra a aba; as outras duas só somam seções a ela).
+assert.ok(loader.indexOf("'central-add.js'") < loader.indexOf("'central-settings.js'") && loader.indexOf("'central-settings.js'") < loader.indexOf("'central-control.js'") && loader.indexOf("'central-control.js'") < loader.indexOf("'central-system.js'"), 'central-settings, central-control e central-system carregam nessa ordem');
+assert.ok(/id="openPcSettings"/.test(html) && /id="manageGameSection"[^>]*hidden/.test(html) && /id="manageGame"/.test(html), 'os botões da fase 4 existem e o do jogo nasce escondido');
+assert.ok(/\$\('manageGameSection'\)\) \$\('manageGameSection'\)\.hidden = false;/.test(app), 'o app mostra o Gerenciar este jogo só no bloco do PC');
+assert.ok(/actions: \{\s*review: function \(\) \{ return window\.SPFirstRun \? window\.SPFirstRun\.start\(true\)/.test(app) && /tv: function \(\) \{ return window\.SPFirstRun \? window\.SPFirstRun\.openTv\(\)/.test(app), 'a Central chama a configuração inicial e o passo a passo da TV que já existem');
+// L9: no launcher do PC, endereço e código saem da tela de conexão; a da TV continua igual (os campos existem e só o bloco do PC os esconde).
+assert.ok(/\['addressRow', 'codeRow', 'find', 'pair'\]\.forEach\(function \(id\) \{ if \(\$\(id\)\) \$\(id\)\.hidden = true; \}\);/.test(app), 'o launcher do PC esconde endereço, código, buscar e conectar');
 assert.ok(/async function openCentral\([^)]*\) \{\s*if \(!\(await loadPcUi\(\)\) \|\| typeof SPCentral === 'undefined'\) throw Error/.test(app), 'openCentral espera o carregamento e avisa se falhar');
 // O prazo próprio da Central tem que valer de fato: `limit ||` precisa abranger a cadeia inteira de prazos (sem parênteses, qualquer limite virava 25 s).
 assert.ok(/request\(base \+ path, \{ method: method, headers: \{ 'Content-Type': 'application\/json' \}, body: body \|\| undefined \}, limit \|\| \(\/launcher/.test(app), 'api(path, payload, limit) usa o limite pedido na janela do PC');
@@ -38,7 +46,7 @@ assert.ok(/id="openPcHub"[^>]*aria-describedby="openPcHubNote"/.test(html) && /i
 assert.ok(/id="advCentral"[^>]*aria-describedby="advCentralNote"/.test(html) && /id="advCentralNote"[^>]*>[^<]*mouse e teclado/.test(html));
 assert.ok(read('tv/advanced.js').includes('Ela exige mouse e teclado') && app.includes('Ela exige mouse e teclado'));
 // As telas internas novas nunca usam o seletor do Windows, select nativo nem confirm() do navegador.
-for (const file of ['tv/ui-stack.js', 'tv/ui-controls.js', 'tv/keyboard.js', 'tv/file-browser.js', 'tv/central.js', 'tv/central-gallery.js', 'tv/central-library.js', 'tv/central-add.js']) {
+for (const file of ['tv/ui-stack.js', 'tv/ui-controls.js', 'tv/keyboard.js', 'tv/file-browser.js', ...centralFiles.map(name => 'tv/' + name + '.js')]) {
   const text = read(file);
   assert.ok(!text.includes('/api/hub/pick') && !/createElement\(['"]select['"]\)/.test(text) && !/[^.\w]confirm\(/.test(text.replace(/confirmDialog|Ui\.confirm|\.confirm\b/g, '')), file + ' não usa pick, select nem confirm()');
   assert.ok(!/createElement\(['"]input['"]\)|createElement\(['"]textarea['"]\)/.test(text), file + ': o campo é desenhado, sem <input> em foco');
@@ -67,7 +75,7 @@ assert.deepEqual(render({ adapterId: 'switch-pro', swapConfirmBack: false }), { 
 assert.deepEqual(render(null), { confirm: '✕', back: '○', top: '△', action1: '□', l1: 'L1', r1: 'R1', l2: 'L2', r2: 'R2', menu: 'Options', dpad: 'Direcional' }, 'sem controle conhecido, o padrão é o DualSense');
 // Todo símbolo usado nos componentes é conhecido por renderPadGlyphs.
 const used = new Set([...read('tv/keyboard.js').matchAll(/pad: '(\w+)'/g), ...read('tv/ui-controls.js').matchAll(/pad: '(\w+)'/g), ...read('tv/file-browser.js').matchAll(/pad: '(\w+)'/g),
-  ...['central', 'central-gallery', 'central-library', 'central-add'].flatMap(name => [...read('tv/' + name + '.js').matchAll(/pad: '(\w+)'/g)])].map(m => m[1]));
+  ...centralFiles.flatMap(name => [...read('tv/' + name + '.js').matchAll(/pad: '(\w+)'/g)])].map(m => m[1]));
 assert.deepEqual([...used].filter(k => !['confirm', 'back', 'top', 'action1', 'l1', 'r1', 'l2', 'r2', 'menu', 'dpad'].includes(k)), [], 'o rodapé só usa símbolos que o app sabe desenhar');
 
 console.log('PASS: interface do controle só no PC (sem referência na TV), campos do teclado, avisos da Central, códigos 1001-1007 iguais no C# e no JS e símbolos dos três controles.');

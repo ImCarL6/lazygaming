@@ -92,6 +92,20 @@ try{
  const changed=await hub('/api/hub/pc-settings',{...setup.preferences,displayPath:'fixture-screen',restoreTvState:false,controllerSource:'xinput',controller:{sensitivity:1400}});
  assert.equal(changed.response.status,200,JSON.stringify(changed.value));
  assert.equal((await hub('/api/hub/pc-settings')).value.preferences.controller.sensitivity,1400);
+ // Revisão (fase 4): a gravação acima subiu a revisão; um corpo com a revisão antiga é recusado com o código próprio e nada muda.
+ {
+ const fresh=(await hub('/api/hub/pc-settings')).value.preferences;
+ assert.ok(fresh.revision>setup.preferences.revision,'gravar mudança sobe a revisão');
+ const stale=await hub('/api/hub/pc-settings',{...setup.preferences,restoreTvState:true});
+ assert.equal(stale.response.status,409); assert.equal(stale.value.code,'stale-revision','a Central sabe reler pelo código');
+ assert.equal((await hub('/api/hub/pc-settings')).value.preferences.restoreTvState,false,'a gravação velha não passou');
+ // Sem revisão (app antigo da TV, que não a conhece) o pedido vale como antes; a mesma gravação sem mudança não sobe a revisão.
+ const {revision:_,...withoutRevision}=fresh;
+ assert.equal((await hub('/api/hub/pc-settings',{...withoutRevision,restoreTvState:false})).response.status,200);
+ assert.equal((await hub('/api/hub/pc-settings')).value.preferences.revision,fresh.revision,'sem mudança a revisão não sobe');
+ assert.equal((await hub('/api/hub/pc-settings',{...fresh,revision:'abc'})).response.status,409,'revisão que não é número é recusada');
+ assert.equal((await hub('/api/hub/diagnostics')).response.status,200,'o resumo de diagnóstico responde');
+ }
  assert.equal((await hub('/api/hub/activity',{enabled:false})).response.status,200);
  assert.equal((await hub('/api/status')).value.enabled,false);
  assert.equal((await signed('/api/displays',{monitorsEnabled:false})).response.status,409,'pause blocks display actions');

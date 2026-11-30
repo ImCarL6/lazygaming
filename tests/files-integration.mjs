@@ -27,7 +27,9 @@ async function signed(route, body, extra = {}) {
 }
 try {
   for (let i = 0; i < 100; i++) { try { if ((await fetch(base + '/api/discover')).ok) break; } catch { } if (child.exitCode !== null) throw Error(logs); await new Promise(r => setTimeout(r, 100)); }
-  const routes = [['/api/files/places'], ['/api/files/list', { path: 'C:\\', kind: 'folder' }], ['/api/files/preview', { path: 'C:\\x.png' }], ['/api/files/remember', { path: 'C:\\', kind: 'folder' }], ['/api/files/recent/clear', {}]];
+  const routes = [['/api/files/places'], ['/api/files/list', { path: 'C:\\', kind: 'folder' }], ['/api/files/preview', { path: 'C:\\x.png' }], ['/api/files/remember', { path: 'C:\\', kind: 'folder' }], ['/api/files/recent/clear', {}],
+    // Teste com volta automática do controle (fase 4): mesmas regras das rotas de arquivos; só a janela do PC muda o tipo de controle.
+    ['/api/pc-settings/trial'], ['/api/pc-settings/trial', { kind: 'swap', confirmBackOverride: true }], ['/api/pc-settings/trial/confirm', { id: 'x' }], ['/api/pc-settings/trial/revert', { id: 'x' }]];
   // Anônimo: o host recusa antes de chegar à rota.
   for (const [route, body] of routes) assert.equal((await call(route, body)).response.status, 401, route + ' exige autenticação');
   // Chave de comando local (a que abre o launcher sem parear): o host já a limita a poucas rotas; de qualquer forma, nunca chega aos dados.
@@ -46,5 +48,6 @@ try {
   for (const [route, body] of routes) assert.equal((await call(route, body, { Cookie: 'sp-desktop=inventado', Origin: base })).response.status, 401, route + ' recusa cookie inventado');
   // Nada foi gravado em dados do launcher por essas tentativas.
   assert.ok(!existsSync(join(data, 'library', 'file-browser.json')), 'recusas não gravam recentes');
-  console.log('PASS: rotas /api/files/* recusam anônimo, chave de comando local, chave da TV, sessão da Central web e cookie inventado.');
+  assert.ok(!existsSync(join(data, 'pc-settings-trial.json')), 'recusas não abrem teste de controle');
+  console.log('PASS: rotas /api/files/* e /api/pc-settings/trial* recusam anônimo, chave de comando local, chave da TV, sessão da Central web e cookie inventado.');
 } finally { if (child.exitCode === null) { const ended = once(child, 'exit'); child.kill(); await ended; } rmSync(data, { recursive: true, force: true }); }

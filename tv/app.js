@@ -629,14 +629,19 @@ function configurePcUi() {
     glyphs: function () { renderPadGlyphs(lastPadController, true); }, sound: playMenuSound, host: function () { return document.body; }
   });
   // Central do app (biblioteca e cadastro de jogos): usa a mesma conexão, o navegador de arquivos e o teclado do launcher.
-  if (typeof SPCentral !== 'undefined') SPCentral.configure({ api: api, pickPath: pickPath, keyboard: SPKeyboard, refresh: function () { return refresh(); }, brand: SPBrand.name });
+  // actions: etapas que já têm tela própria no launcher (configuração inicial e passo a passo da TV); a Central fecha antes de abri-las.
+  if (typeof SPCentral !== 'undefined') SPCentral.configure({ api: api, pickPath: pickPath, keyboard: SPKeyboard, refresh: function () { return refresh(); }, brand: SPBrand.name,
+    actions: {
+      review: function () { return window.SPFirstRun ? window.SPFirstRun.start(true) : false; },
+      tv: function () { return window.SPFirstRun ? window.SPFirstRun.openTv() : false; }
+    } });
 }
 function loadPcUi() {
   if (pcUiReady) return pcUiReady;
   if (typeof document === 'undefined' || !document.head || !document.createElement) return Promise.resolve(false);
   pcUiReady = new Promise(function (resolve) {
     ['keyboard.css', 'file-browser.css', 'central.css'].forEach(function (sheet) { var link = document.createElement('link'); link.rel = 'stylesheet'; link.href = sheet; document.head.appendChild(link); });
-    var files = ['ui-stack.js', 'ui-controls.js', 'keyboard.js', 'file-browser.js', 'central.js', 'central-gallery.js', 'central-library.js', 'central-add.js'], position = 0;
+    var files = ['ui-stack.js', 'ui-controls.js', 'keyboard.js', 'file-browser.js', 'central.js', 'central-gallery.js', 'central-library.js', 'central-add.js', 'central-settings.js', 'central-control.js', 'central-system.js'], position = 0;
     (function next() {
       if (position >= files.length) { try { configurePcUi(); resolve(true); } catch (_) { resolve(false); } return; }
       var script = document.createElement('script'); script.src = files[position++]; script.onload = next;
@@ -818,8 +823,20 @@ async function openCentral(tab, button) {
 }
 if ($('openLibrary')) $('openLibrary').onclick = function () { var from = this; run(function () { return openCentral('library', from); }); };
 if ($('openAddGame')) $('openAddGame').onclick = function () { var from = this; run(function () { return openCentral('add', from); }); };
+// Todas as configurações do PC pelo controle (fase 4): abre a aba Configurações da mesma Central.
+if ($('openPcSettings')) $('openPcSettings').onclick = function () { var from = this; run(function () { return openCentral('settings', from); }); };
+// Da tela de opções do jogo direto para a ficha dele na biblioteca (esconder, corrigir o cadastro, trocar o fundo).
+if ($('manageGame')) $('manageGame').onclick = function () {
+  var id = gameOptionsId, from = this; if (!id) return;
+  run(async function () {
+    if (!(await loadPcUi()) || typeof SPCentral === 'undefined') throw Error('Não foi possível abrir a biblioteca. Reinicie o ' + SPBrand.name + '.');
+    await SPCentral.load();
+    if (!SPCentral.openGame || !SPCentral.findGame(id)) throw Error('Este jogo ainda não está na biblioteca. Atualize o estado e tente de novo.');
+    return SPCentral.openGame(id, from);
+  });
+};
 if ($('openPcHub')) $('openPcHub').onclick = function () { run(async function () { await api('/api/hub/launch', {}); message('Central aberta no navegador do PC. Ela exige mouse e teclado.'); }); };
-$('settings').onclick = function () { if (!connected) { $('setup').hidden = false; focusControl($('find')); } else { $('options').hidden = false; focusControl(typeof window !== 'undefined' && window.SPStream && window.SPStream.active ? $('streamAuto') : $('closeOptions')); run(refreshAudio); } };
+$('settings').onclick = function () { if (!connected) { $('setup').hidden = false; focusControl(desktop ? $('reconnect') : $('find')); } else { $('options').hidden = false; focusControl(typeof window !== 'undefined' && window.SPStream && window.SPStream.active ? $('streamAuto') : $('closeOptions')); run(refreshAudio); } };
 $('streamShortcut').onclick = function () { $('options').classList.add('stream-only'); $('options').hidden = false; focusControl($('streamAuto')); };
 var openAllSettings = $('settings').onclick;
 $('settings').onclick = function () { $('options').classList.remove('stream-only'); openAllSettings(); };
@@ -831,7 +848,7 @@ $('closeSetup').onclick = function () {
     else focusSelectedGame();
   } else focusControl($('find'));
 };
-$('connectionSettings').onclick = function () { setupParentOptions = true; $('options').hidden = true; $('setup').hidden = false; focusControl($('find')); };
+$('connectionSettings').onclick = function () { setupParentOptions = true; $('options').hidden = true; $('setup').hidden = false; focusControl(desktop ? $('reconnect') : $('find')); };
 $('heroPlay').onclick = function () { run(playSelected); };
 $('moveToTv').onclick = function () { run(async function () {
   // Usa o jogo em execução, mesmo com outra capa selecionada.
@@ -1243,6 +1260,10 @@ async function initialize() {
       try { localStorage.setItem('desktop-client', 'true'); } catch (__) { }
       if ($('pcHubSection')) $('pcHubSection').hidden = false;
       if ($('pcLibrarySection')) $('pcLibrarySection').hidden = false;
+      if ($('manageGameSection')) $('manageGameSection').hidden = false;
+      // L9: o launcher do PC não digita endereço nem código (o PC é este); a tela de conexão só reconecta. A TV mantém a tela como era.
+      ['addressRow', 'codeRow', 'find', 'pair'].forEach(function (id) { if ($(id)) $(id).hidden = true; });
+      if ($('setupNote')) $('setupNote').textContent = 'Este é o próprio PC: não precisa de endereço nem de código. Se algo travou, use Reconectar. Para conectar uma TV, abra Configurações do PC e escolha TV e Streemu.';
       $('streamShortcut').hidden = true; $('streamSettings').hidden = true; if ($('advancedEntry')) $('advancedEntry').hidden = false;
       document.documentElement.classList.add('controller-navigation', 'desktop-launcher'); prepareLauncherSounds(); renderPadGlyphs(null); loadPcUi();
       history.replaceState(null, '', location.pathname); document.title = SPBrand.name + ' — PC';

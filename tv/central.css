@@ -52,6 +52,13 @@
 .ct-preview .ct-box{height:min(92vh,980px)}
 .ct-preview-frame{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;border-radius:12px;overflow:hidden}
 .ct-preview-image{max-width:100%;max-height:100%;object-fit:contain}
+/* Configurações do PC (fase 4): lista das seções, telas de texto (código da TV, estado) e contagem do teste do controle. */
+.ct-settings{display:flex;flex-direction:column;gap:10px}
+.ct-text{display:flex;flex-direction:column;gap:12px;max-height:56vh;overflow-y:auto;scrollbar-width:none;font-size:clamp(16px,2.4vh,22px);color:#dde7f0}
+.ct-text::-webkit-scrollbar{display:none}
+.ct-text p{margin:0;line-height:1.4}
+.ct-text .ct-big{font-size:clamp(40px,8vh,84px);font-weight:600;letter-spacing:.08em;text-align:center;color:#fff}
+.ct-note{margin:6px 0 0;font-size:clamp(14px,2vh,19px);color:var(--muted)}
 .ct-root .ui-confirm-message{white-space:pre-line}
 .ui-confirm-message{white-space:pre-line}
 @media(max-width:900px){.ct-body.ct-two,.ct-two{grid-template-columns:1fr}.ct-side{display:none}.ct-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

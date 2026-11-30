@@ -347,6 +347,8 @@ app.MapPost("/api/diagnostics/report", (HttpContext ctx) => {
     diagnostics.Record("frontend", Text("code"), true, detail: new { source = Text("source"), message = Text("message"), stack = Text("stack"), file = Text("file"), line = Text("line"), viewport = Text("viewport"), browser = Text("browser") });
     return Results.Ok(new { saved = diagnostics.Available });
 });
+// Resumo para a Central do controle (plano do controle, L7): quantos problemas esta execução registrou, sem abrir nada nem gerar relatório.
+app.MapGet("/api/hub/diagnostics", () => Results.Ok(new { available = diagnostics.Available, issues = diagnostics.IssueCount, version = AppVersion.CurrentText }));
 app.MapPost("/api/hub/diagnostics/open", () => {
     if (!diagnostics.Available) throw new InvalidOperationException("Não foi possível gravar os relatórios neste PC. Confira o espaço livre e as permissões do seu usuário.");
     var report = diagnostics.Export();
@@ -499,6 +501,11 @@ pcHub.Map(app, artwork, hubSession, port);
 // Navegador de pastas e arquivos do controle (fase 2). Só a janela do PC (cookie sp-desktop); a chave da TV e a Central web não entram.
 var fileBrowser = new FileBrowser(data, () => library.Settings.Read().Folders.Where(f => f.Enabled).Select(f => f.Path), () => library.SteamPath);
 FileBrowserRoutes.Map(app, fileBrowser, ctx => desktop.Authenticate(ctx.Request.Cookies["sp-desktop"] ?? ""), port);
+// Teste com volta automática do tipo de controle e de confirmar/voltar. O que ficou pendente num fechamento é desfeito já na abertura.
+var pcTrial = new PcSettingsTrial(pcPreferences, data, () => environment.Active ? "Encerre a sessão antes de alterar a configuração do PC." : null);
+pcTrial.Recover();
+app.Lifetime.ApplicationStopping.Register(pcTrial.Dispose);
+PcSettingsTrialRoutes.Map(app, pcTrial, ctx => desktop.Authenticate(ctx.Request.Cookies["sp-desktop"] ?? ""), port);
 // Transmitir no Streemu pela TV e pela janela do PC (P5). Sem ponte (teste automático) o estado diz "indisponível" e a interface não mostra nada.
 var streemuCast = new StreemuCast(streemuBridge, games.RunningPid);
 app.MapGet("/api/streemu", () => Results.Ok(streemuCast.State()));
@@ -568,7 +575,9 @@ app.MapGet("/api/hub/controller", () => Results.Ok(new {
 }));
 app.MapPost("/api/hub/pc-settings", async (HttpContext ctx) => {
     // Só os campos enviados mudam; o resto (inclusive AutoUpdate, que tem endpoint próprio) fica como está.
+    // `revision` (a que a tela leu) é conferida; sem ela o pedido vale como antes (o app antigo da TV não a conhece).
     var body = (string)ctx.Items["body"]!;
+    PcPreferenceMerge.RequireFresh(pcPreferences.Current, body);
     PcPreferenceMerge.Apply(pcPreferences.Current, body);
     await pcHub.Index(() => {
         if (environment.Active) throw new InvalidOperationException("Encerre a sessão antes de alterar a configuração do PC.");
@@ -577,7 +586,7 @@ app.MapPost("/api/hub/pc-settings", async (HttpContext ctx) => {
             throw new InvalidOperationException("A tela escolhida está desconectada.");
         if (!test && value.AudioDeviceId is { Length: > 0 } and not "keep" && !Audio.List().Any(d => d.Id == value.AudioDeviceId))
             throw new InvalidOperationException("A saída de áudio está desconectada.");
-        pcPreferences.Update(c => PcPreferenceMerge.Apply(c, body));
+        pcPreferences.Update(c => { PcPreferenceMerge.RequireFresh(c, body); return PcPreferenceMerge.Apply(c, body); });
     });
     return Results.Ok(pcPreferences.Current);
 });
