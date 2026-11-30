@@ -400,10 +400,10 @@ static class DurabilityTests
         } finally { Clean(d); }
     }
 
-    static bool Accepts(LocalCommands commands, byte[] key)
+    static bool Accepts(LocalCommands commands, byte[] key, string route = "/api/hub/open")
     {
         var time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(); var nonce = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-        return commands.Verify("POST", "/api/hub/open", "{}", time, nonce, Security.Sign($"POST\n/api/hub/open\n{time}\n{nonce}\n{{}}", key));
+        return commands.Verify("POST", route, "{}", time, nonce, Security.Sign($"POST\n{route}\n{time}\n{nonce}\n{{}}", key));
     }
     static void Commands()
     {
@@ -412,6 +412,9 @@ static class DurabilityTests
             var created = new LocalCommands(d);
             var key = Convert.FromHexString(JsonDocument.Parse(File.ReadAllText(file)).RootElement.GetProperty("Key").GetString()!);
             Check(Accepts(created, key), "comando local assinado é aceito");
+            // Atalho, protocolo e bandeja abrem a Central interna por esta rota; outras rotas continuam fora da lista.
+            Check(Accepts(created, key, "/api/launcher/central") && Accepts(created, key, "/api/launcher/toggle"), "a Central interna e o launcher aceitam o comando local");
+            Check(!Accepts(created, key, "/api/launcher/hide") && !Accepts(created, key, "/api/launcher/command") && !Accepts(created, key, "/api/hub/launch"), "só as rotas de abrir aceitam o comando local");
             // Parcial/ilegível: nunca vira comando; cópia e chave nova.
             foreach (var bad in new[] { "{", "{\"Key\":\"abcd\"}", "{\"Key\":\"zz\"}", "[]" }) {
                 File.WriteAllText(file, bad);

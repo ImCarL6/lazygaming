@@ -34,6 +34,19 @@ static class DesktopSessionTests {
         Check(!looping.SessionEstablished, "recusada pelo limite, a janela fica sem sessão para tentar de novo ao reexibir");
         Check(looping.TryStartRecovery(true, 2000 + DesktopLauncher.SessionRecoveryWindow), "depois do intervalo uma nova perda ainda é recuperada");
         Check(!launcher.TryStartRecovery(false), "com sessão confirmada o vigia não recarrega");
-        Console.WriteLine("PASS: sessão da janela do PC aceita token uma vez e recupera com token e endereço novos.");
+        // Central interna (fase 5): o pedido do atalho/bandeja espera a página, vale uma vez e por pouco tempo.
+        var central = new DesktopLauncher(47831, Path.GetTempPath());
+        Check(central.TakeCentral() == null, "sem pedido, a página não recebe nada");
+        central.RequestCentral("settings", 1000);
+        Check(central.TakeCentral(1000 + DesktopLauncher.CentralRequestWindow) == "settings", "a página recebe a aba pedida");
+        Check(central.TakeCentral(1000) == null, "o pedido é consumido uma vez");
+        central.RequestCentral(null, 1000); Check(central.TakeCentral(1500) == "library", "sem aba, abre a Biblioteca");
+        central.RequestCentral("../hub.html", 1000); Check(central.TakeCentral(1500) == "library", "aba desconhecida cai na Biblioteca");
+        central.RequestCentral("settings", 1000); central.RenewCentral(1000 + DesktopLauncher.CentralRequestWindow);
+        Check(central.TakeCentral(1000 + 2 * DesktopLauncher.CentralRequestWindow) == "settings", "janela lenta a abrir: o pedido renovado ao ficar visível ainda vale");
+        central.RenewCentral(5000); Check(central.TakeCentral(5000) == null, "renovar sem pedido pendente não cria pedido");
+        central.RequestCentral("add", 1000); Check(central.TakeCentral(1001 + DesktopLauncher.CentralRequestWindow) == null, "pedido esquecido não abre a Central numa abertura futura");
+        Check(PcTray.CentralItem == "Central de configurações" && PcTray.RecoveryItem == "Central no navegador (recuperação)", "a bandeja tem a Central e a recuperação pela web");
+        Console.WriteLine("PASS: sessão da janela do PC aceita token uma vez e recupera com token e endereço novos; pedido da Central interna vale uma vez.");
     }
 }

@@ -1,4 +1,4 @@
-/* global $, api, focusControl, playMenuSound, playLauncherOpen, renderPadGlyphs, SPControllerArt, pickPath */
+/* global $, api, focusControl, playMenuSound, playLauncherOpen, renderPadGlyphs, SPControllerArt, pickPath, loadPcUi, SPUi, SPBrand */
 /* Primeiro uso dentro do launcher do PC: mesma identidade, sons e navegação por controle. */
 (function () {
   'use strict';
@@ -322,9 +322,16 @@
       .then(function (r) { tvCode = r; renderTv(true); setTimeout(function () { tvCode = null; if (step === 5) renderTv(true); }, r.expiresIn * 1000); })
       .catch(function (e) { $('frError').textContent = e.message; });
   };
-  $('frTvDownload').onclick = function () { tvAction('download-tools'); };
+  // X1 e X2: o Windows pede permissão (UAC) ao instalar e a Samsung pede o login numa página do navegador. Nenhum dos dois passa pelo
+  // controle e nós não os contornamos: avisa antes e deixa "Fazer depois". A senha nunca passa pelo teclado do app.
+  async function warnThen(title, message, action) {
+    var ok = true;
+    try { if (await loadPcUi() && typeof SPUi !== 'undefined') ok = await SPUi.confirm({ title: title, message: message, confirmLabel: 'Continuar', cancelLabel: 'Fazer depois', origin: document.activeElement }); } catch (_) { ok = true; }
+    if (ok) tvAction(action);
+  }
+  $('frTvDownload').onclick = function () { warnThen('Instalar o Tizen Studio agora?', 'O Windows vai pedir permissão para instalar, numa janela que ainda não funciona só com o controle: vai precisar de mouse ou teclado.', 'download-tools'); };
   $('frTvInstaller').onclick = function () { tvAction('open-installer'); };
-  $('frTvSamsung').onclick = function () { tvAction('samsung-certificate'); };
+  $('frTvSamsung').onclick = function () { warnThen('Entrar na conta Samsung agora?', 'O login abre numa página do navegador, que ainda não usa o controle: vai precisar de mouse ou teclado. A senha nunca passa pelo ' + SPBrand.name + '.', 'samsung-certificate'); };
   $('frTvCert').onclick = function () { tvAction('open-tool', { tool: 'certificate-manager' }); };
   $('frTvPkg').onclick = function () { tvAction('open-tool', { tool: 'package-manager' }); };
   $('frTvCopy').onclick = function () {

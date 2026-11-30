@@ -117,6 +117,42 @@ public sealed class DesktopLauncher(int port, string directory, Func<nint>? game
         if (!await toggleGate.WaitAsync(0)) return;
         try { await ToggleCore(keepUnfocused); } finally { toggleGate.Release(); }
     }
+    // Pedido da Central interna (atalho, protocolo e bandeja). A janela abre, ou continua aberta, e a página abre a Central.
+    // O pedido espera a página: ela pode ainda estar carregando, então busca ao iniciar e quando o host a avisa.
+    // Vale por pouco tempo, para uma Central pedida e esquecida não abrir sozinha numa abertura futura do launcher.
+    public const long CentralRequestWindow = 20_000;
+    public static readonly string[] CentralTabs = ["library", "add", "settings"];
+    string? centralTab; long centralAt;
+    public void RequestCentral(string? tab = null, long? at = null)
+    {
+        lock (gate) { centralTab = tab != null && CentralTabs.Contains(tab) ? tab : "library"; centralAt = at ?? Environment.TickCount64; }
+    }
+    // Renova o carimbo de um pedido ainda pendente (a janela levou tempo para abrir); sem pedido, não cria nenhum.
+    public void RenewCentral(long? at = null)
+    {
+        lock (gate) { if (centralTab != null) centralAt = at ?? Environment.TickCount64; }
+    }
+    public string? TakeCentral(long? at = null)
+    {
+        lock (gate) {
+            var tab = centralTab; centralTab = null;
+            return tab != null && (at ?? Environment.TickCount64) - centralAt <= CentralRequestWindow ? tab : null;
+        }
+    }
+    public async Task OpenCentral(string? tab, bool keepUnfocused = false)
+    {
+        RequestCentral(tab);
+        if (!Visible) {
+            await Toggle(keepUnfocused);
+            // Outra abertura em andamento (duplo clique): dá um instante para a janela aparecer antes de desistir.
+            for (int i = 0; i < 20 && !Visible; i++) await Task.Delay(50);
+            if (!Visible) throw new InvalidOperationException("O launcher não abriu.");
+        }
+        // A abertura a frio do WebView2 pode levar até 20 s, o mesmo prazo do pedido: conta a validade a partir da janela visível.
+        RenewCentral();
+        try { if (native != null) await native.NotifyCommand(); }
+        catch (Exception e) when (e is InvalidOperationException or TimeoutException) { RuntimeDiagnostics.Report("launcher", "central-notify-failed", e); }
+    }
     bool OwnsProcess(int pid)
     {
         object? service = null, rows = null;

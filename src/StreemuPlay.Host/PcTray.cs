@@ -10,7 +10,8 @@ public sealed class PcTray : IDisposable
     readonly Thread thread;
     Control? dispatcher;
     volatile bool disposed;
-    public PcTray(Func<bool> enabled, Action<bool> setEnabled, Func<Task> launcher, Action hub, Func<Task> quit) {
+    // central: a Central dentro do launcher (cai na web se não abrir); hub: a Central no navegador, para recuperação.
+    public PcTray(Func<bool> enabled, Action<bool> setEnabled, Func<Task> launcher, Func<Task> central, Action hub, Func<Task> quit) {
         thread = new Thread(() => {
             try {
             using var control = new Control(); _ = control.Handle; dispatcher = control;
@@ -33,12 +34,13 @@ public sealed class PcTray : IDisposable
                 }
             }
             menu.Items.Add("Abrir launcher",null,async (_,_) => await Execute(launcher));
-            menu.Items.Add("Central de configurações",null,(_,_) => hub());
+            menu.Items.Add(CentralItem,null,async (_,_) => await Execute(central));
+            menu.Items.Add(RecoveryItem,null,(_,_) => hub());
             var toggle = new ToolStripMenuItem();
             toggle.Click += async (_,_) => await Execute(() => { setEnabled(!enabled()); Refresh(); return Task.CompletedTask; });
             menu.Items.Add(toggle); menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Sair do " + Brand.Name,null,async (_,_) => await Execute(quit));
-            icon.DoubleClick += (_,_) => hub();
+            icon.DoubleClick += async (_,_) => await Execute(central);
             void Refresh() {
                 bool running = enabled(); toggle.Text = running ? "Pausar funcionamento" : "Ativar funcionamento";
                 toggle.Checked = running; icon.Icon = running ? activeIcon : pausedIcon;
@@ -62,6 +64,9 @@ public sealed class PcTray : IDisposable
         }) { IsBackground = true, Name = "StreemuPlay tray" };
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
     }
+    // Itens do menu. O principal abre a Central no app; o de recuperação abre a versão web, que não depende do WebView2 nem do controle.
+    public const string CentralItem = "Central de configurações";
+    public const string RecoveryItem = "Central no navegador (recuperação)";
     static Icon BrandIcon(bool gray) {
         var size = SystemInformation.SmallIconSize;
         using var source = typeof(PcTray).Assembly.GetManifestResourceStream("StreemuPlay.Host.app.ico") is { } stream ? new Icon(stream, size) : null;

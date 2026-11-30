@@ -9,7 +9,7 @@
   function api(path, payload) { return C.config.api(path, payload, C.limitFor(path)); }
   function action(name) {
     var run = C.config.actions && C.config.actions[name];
-    if (!run) return Promise.reject(Error('Esta etapa não está disponível aqui. Use a Central no navegador do PC.'));
+    if (!run) return Promise.reject(Error('Esta etapa não está disponível aqui. Use a Central no navegador (recuperação), que exige mouse e teclado.'));
     // A etapa tem tela própria no launcher: a Central fecha antes, para ela receber o controle.
     if (C.shell) C.shell.close();
     return Promise.resolve().then(run);
@@ -197,6 +197,7 @@
           { id: 'status', label: 'Estado do sistema', hint: 'Versão, biblioteca e controle', onPick: function () { statusScreen(Ui.config.current()).then(function () { s.rowList.select('status', true); }); } },
           { id: 'diagnostics', label: 'Diagnóstico', hint: 'Resumo dos problemas registrados', onPick: function () { diagnosticsScreen(Ui.config.current()).then(function () { s.rowList.select('diagnostics', true); }); } },
           { id: 'review', label: 'Refazer a configuração inicial', hint: 'Tela, controle, atalhos e pastas', onPick: review },
+          { id: 'web', label: 'Central no navegador (recuperação)', hint: 'Exige mouse e teclado', onPick: openWeb },
           { id: 'activity', label: active ? 'Pausar o ' + C.config.brand : 'Ativar o ' + C.config.brand, hint: active ? 'Ativo' : 'Pausado', onPick: pause },
           { id: 'quit', label: 'Sair do ' + C.config.brand, hint: 'Fecha o app', onPick: quit }];
       }
@@ -204,6 +205,13 @@
         Ui.confirm({ title: 'Refazer a configuração inicial?', message: 'O assistente do launcher abre de novo, com as suas escolhas atuais já marcadas. Nada é apagado.', confirmLabel: 'Refazer', cancelLabel: 'Cancelar' }).then(function (ok) {
           if (!ok || s.closed) { s.rowList.focus(); return; }
           action('review').catch(function (error) { if (!s.closed) s.say(error.message, true); });
+        });
+      }
+      // Versão web da Central, para quando a do app não abrir. Não usa o controle, por isso o aviso e o "Fazer depois".
+      function openWeb() {
+        Ui.confirm({ title: 'Abrir a Central no navegador?', message: 'É a versão de recuperação, para quando esta Central não abrir. Ela não usa o controle: vai precisar de mouse e teclado.', confirmLabel: 'Abrir', cancelLabel: 'Fazer depois' }).then(function (ok) {
+          if (!ok || s.closed) { s.rowList.focus(); return; }
+          s.work(function () { return api('/api/hub/launch', {}).then(function () { s.say('Central aberta no navegador do PC. Ela exige mouse e teclado.'); }); }, 'Abrindo…');
         });
       }
       function pause() {
@@ -218,7 +226,7 @@
           if (ok && !s.closed) s.work(function () { return api('/api/hub/quit', {}).then(function () { s.say('Fechando o ' + C.config.brand + '…'); }); }, 'Fechando…'); else s.rowList.focus();
         });
       }
-      s = S.form({ id: 'central-system', title: 'Sistema', subtitle: 'Atualizações, estado e o que fecha ou pausa o app.', origin: origin, small: false, rows: rows });
+      s = S.form({ id: 'central-system', title: 'Sistema', subtitle: 'Atualizações, estado, recuperação e o que fecha ou pausa o app.', origin: origin, small: false, rows: rows });
       return s.done;
     });
   }
