@@ -250,14 +250,15 @@ try {
     # O instalador para na etapa replacing-program (-PauseAt); o teste abre um arquivo da pasta instalada sem permitir renomear a
     # pasta e solta depois de alguns segundos (a atualização precisa passar, tentando de novo) ou só depois do prazo (precisa falhar e
     # desfazer, com a versão anterior intacta). Só dentro do Sandbox, nunca no perfil real.
-    function Update-With-Locked-File([string]$sandbox, [string]$zip, [string]$version, [int]$retrySeconds, [int]$holdSeconds) {
-        foreach ($suffix in 'aguardando', 'liberar') { Remove-Item -LiteralPath (Join-Path $sandbox "pausa-replacing-program.$suffix") -Force -ErrorAction SilentlyContinue }
-        $run = Start-Installer (Update-Args $sandbox $zip $version @('SimulateHealth=ok', 'PauseAt=replacing-program', "MoveRetrySeconds=$retrySeconds"))
+    # $stage: etapa em que o instalador para (replacing-program: a troca; validating-install com FailAt: a volta atrás depois da troca).
+    function Update-With-Locked-File([string]$sandbox, [string]$zip, [string]$version, [int]$retrySeconds, [int]$holdSeconds, [string]$stage = 'replacing-program', [string[]]$extra = @()) {
+        foreach ($suffix in 'aguardando', 'liberar') { Remove-Item -LiteralPath (Join-Path $sandbox "pausa-$stage.$suffix") -Force -ErrorAction SilentlyContinue }
+        $run = Start-Installer (Update-Args $sandbox $zip $version (@('SimulateHealth=ok', "PauseAt=$stage", "MoveRetrySeconds=$retrySeconds") + $extra))
         $limit = [DateTime]::UtcNow.AddSeconds(60)
-        while (!(Test-Path -LiteralPath (Join-Path $sandbox 'pausa-replacing-program.aguardando')) -and [DateTime]::UtcNow -lt $limit -and !$run.Process.HasExited) { Start-Sleep -Milliseconds 100 }
+        while (!(Test-Path -LiteralPath (Join-Path $sandbox "pausa-$stage.aguardando")) -and [DateTime]::UtcNow -lt $limit -and !$run.Process.HasExited) { Start-Sleep -Milliseconds 100 }
         $locked = [IO.File]::Open((Join-Path $sandbox 'Programs\StreemuPlay\LEIA-ME.md'), 'Open', 'Read', 'None')
         try {
-            [IO.File]::WriteAllText((Join-Path $sandbox 'pausa-replacing-program.liberar'), '')
+            [IO.File]::WriteAllText((Join-Path $sandbox "pausa-$stage.liberar"), '')
             Start-Sleep -Seconds $holdSeconds
         } finally { $locked.Dispose() }
         if (!$run.Process.WaitForExit(120000)) { try { $run.Process.Kill() } catch { } }
@@ -300,10 +301,27 @@ try {
     Check ((Reopen-Log $sb) -match '(?m)^previous ') 'arquivo preso além do prazo: reabriu a versão anterior'
     $log = @(Installer-Log $sb)
     $final = @($log | Where-Object { $_.result -eq 'failed' })
-    Check ($final.Count -eq 1 -and $final[0].stage -eq 'replacing-program' -and $final[0].attempts -ge 2 -and $null -ne $final[0].PSObject.Properties['folderUsers']) 'arquivo preso além do prazo: a falha final registra tentativas e a contagem de processos na pasta'
+    Check ($final.Count -eq 1 -and $final[0].stage -eq 'replacing-program' -and $final[0].attempts -ge 2 -and $null -ne $final[0].PSObject.Properties['moduleUsers']) 'arquivo preso além do prazo: a falha final registra tentativas e a contagem de processos com módulo na pasta'
+    Check ($final[0].errorType -match '^System\.(IO\.IOException|UnauthorizedAccessException)$' -and $final[0].hresult -ne -2146233087) "arquivo preso além do prazo: a falha final registra o tipo e o HResult da causa real, não o do embrulho ($($final[0].errorType))"
+    Check ($log.Count -ge 1 -and @($log | Where-Object { $_.result -ne 'failed' -and ($null -ne $_.PSObject.Properties['moduleUsers'] -or $null -ne $_.PSObject.Properties['attempts']) }).Count -eq 0) 'arquivo preso além do prazo: tentativas e moduleUsers só aparecem no registro failed'
     Check ((Protected-State $sb) -eq $before) 'arquivo preso além do prazo: dados intactos'
     $r = Run-Installer $sb (Update-Args $sb $v3 '3.0.0' @('SimulateHealth=ok'))
     Check ($r.Code -eq 0 -and (Installed-Text $sb) -eq 'fixture never executed 3.0.0') 'depois de solto, uma nova execução conclui'
+
+    # Volta atrás com a pasta nova presa por alguns segundos: a troca já foi feita (3.0.0 em Programs\StreemuPlay) e a etapa seguinte falha;
+    # o desfazer (Restore-Previous) precisa tentar de novo em vez de deixar a versão nova no lugar da anterior.
+    $sb = Install-V1 'volta-presa'
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=ok'))
+    $before = Protected-State $sb
+    $r = Update-With-Locked-File $sb $v3 '3.0.0' 25 4 'validating-install' @('FailAt=validating-install')
+    Check ($r.Code -eq 1) "volta atrás com a pasta presa por 4 s: a atualização falha como esperado ($($r.Output))"
+    Check ((Installed-Text $sb) -eq 'fixture never executed 2.0.0' -and (Registered-Version $sb) -eq '2.0.0') 'volta atrás com a pasta presa: a versão anterior voltou e continua registrada'
+    Check ([IO.File]::ReadAllText((Join-Path $sb 'Programs\StreemuPlay.anterior\StreemuPlay.Host.exe')) -eq 'fixture never executed 1.0.0') 'volta atrás com a pasta presa: a anterior guardada continua a 1.0.0'
+    Check ((Result-Of $sb).status -eq 'rolledback' -and (Result-Of $sb).reason -match 'Falha simulada') "volta atrás com a pasta presa: resultado rolledback ($((Result-Of $sb).status))"
+    Check ((Leftovers $sb).Count -eq 0) 'volta atrás com a pasta presa: sem sobras'
+    $retries = @(Installer-Log $sb | Where-Object { $_.result -eq 'retrying' })
+    Check ($retries.Count -ge 1 -and @($retries | Where-Object { $_.stage -ne 'validating-install' }).Count -eq 0) "volta atrás com a pasta presa: as novas tentativas do desfazer foram registradas ($($retries.Count))"
+    Check ((Protected-State $sb) -eq $before) 'volta atrás com a pasta presa: dados intactos'
 
     # --- a validacao de parametros de -Update (-Root, -SimulateHealth) e conferida estaticamente: rodar o instalador sem isolamento nao e permitido em teste.
     $source = [IO.File]::ReadAllText((Join-Path $projectRoot 'scripts\Instalar-StreemuPlay.ps1'), [Text.UTF8Encoding]::new($false))

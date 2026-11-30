@@ -55,16 +55,20 @@ $legacyData = Join-Path $localData $Old; $currentData = Join-Path $localData 'St
 # Com só a pasta antiga existindo, o diagnóstico do instalador vai para ela: criar a pasta nova antes da migração a
 # faria parecer um destino com dados.
 $diagnosticFile = if ($touchSystem) { Join-Path $(if ((Test-Path -LiteralPath $legacyData) -and !(Test-Path -LiteralPath $currentData)) { $legacyData } else { $currentData }) 'diagnostics/installer.jsonl' } else { $null }
-# $diagnosticExtra: campos extras (só números, nunca caminho nem nome) que a próxima entrada leva; é esvaziado ao ser gravado.
-$diagnosticExtra = $null
 function InstallDiagnostic([string]$result, [System.Exception]$failure = $null, [int]$attempt = 0) {
     if (!$diagnosticFile) { return }
     try {
+        # Move-Folder deixa em Data (só números, nunca caminho nem nome) o que a falha final tem de diagnóstico.
+        $data = @{}
+        for ($x = $failure; $x; $x = $x.InnerException) { foreach ($name in 'attempts', 'moduleUsers') { if ($x.Data.Contains($name) -and !$data.ContainsKey($name)) { $data[$name] = $x.Data[$name] } } }
+        # O PowerShell embrulha a exceção do .NET (MethodInvocationException, RuntimeException...): o registro leva o tipo e o HResult da causa real.
+        # (Tudo aqui dentro, sem função auxiliar: tests/installer-diagnostics.ps1 extrai só este bloco.)
+        while ($failure -and $failure.InnerException -and $failure.GetType().Namespace -eq 'System.Management.Automation') { $failure = $failure.InnerException }
         New-Item -ItemType Directory -Path (Split-Path -Parent $diagnosticFile) -Force | Out-Null
         if ((Test-Path -LiteralPath $diagnosticFile) -and (Get-Item -LiteralPath $diagnosticFile).Length -gt 65536) { Move-Item -LiteralPath $diagnosticFile -Destination ($diagnosticFile + '.previous') -Force }
         $entry = @{ at = [DateTime]::UtcNow.ToString('o'); component = 'installer'; result = $result; stage = $installStage; os = [Environment]::OSVersion.Version.ToString(); errorType = $(if ($failure) { $failure.GetType().FullName }); hresult = $(if ($failure) { $failure.HResult }) }
         if ($attempt -gt 0) { $entry.attempt = $attempt }
-        if ($script:diagnosticExtra) { foreach ($name in $script:diagnosticExtra.Keys) { $entry[$name] = $script:diagnosticExtra[$name] }; $script:diagnosticExtra = $null }
+        foreach ($name in $data.Keys) { $entry[$name] = $data[$name] }
         [IO.File]::AppendAllText($diagnosticFile, ($entry | ConvertTo-Json -Compress) + "`n", [Text.UTF8Encoding]::new($false))
     } catch { }
 }
@@ -103,8 +107,10 @@ function Get-MoveCause([System.Exception]$failure) {
     }
     return $null
 }
-# Quantos processos (fora este) têm módulo carregado da pasta; só um número, sem nome nem caminho. $null se não deu para contar.
-function Get-FolderUsers([string]$folder) {
+# Quantos processos (fora este) têm módulo (exe ou dll) carregado da pasta; só um número, sem nome nem caminho. $null se não deu para contar.
+# LIMITE: não enxerga arquivo aberto sem ser carregado, pasta de trabalho de processo nem processo que o Windows não deixa inspecionar:
+# 0 não prova que nada segura a pasta. Por isso o campo se chama moduleUsers.
+function Get-ModuleUsers([string]$folder) {
     try {
         $prefix = (Full $folder) + '\'; $count = 0
         foreach ($process in @(Get-Process -ErrorAction SilentlyContinue)) {
@@ -122,7 +128,8 @@ function Move-Folder([string]$from, [string]$to) {
             $cause = Get-MoveCause $_.Exception
             $attempt++
             if (!$cause -or [DateTime]::UtcNow -ge $deadline) {
-                if ($cause) { $script:diagnosticExtra = @{ attempts = $attempt; folderUsers = (Get-FolderUsers $from) } }
+                # Vai na própria exceção (Data): o registro 'failed' que a captura é o certo, seja qual for a ordem das chamadas.
+                if ($cause) { $cause.Data['attempts'] = $attempt; $cause.Data['moduleUsers'] = (Get-ModuleUsers $from) }
                 throw
             }
             InstallDiagnostic 'retrying' $cause $attempt
@@ -241,7 +248,8 @@ function Remove-OldLeftovers {
     }
 }
 # Devolve $previous para $target só por renomeação (Directory.Move: atômica no mesmo volume; com arquivo preso falha inteira, sem copiar
-# nem aninhar uma pasta dentro da outra). Antes, o que sobrou em $target é afastado para uma pasta irmã. $true: a anterior voltou e o
+# nem aninhar uma pasta dentro da outra; as duas renomeações que importam tentam de novo se a pasta ainda estiver presa, ver Move-Folder).
+# Antes, o que sobrou em $target é afastado para uma pasta irmã. $true: a anterior voltou e o
 # executável está em $target. $false: nada fica pela metade ($target nunca fica sem programa) e $restoreNote diz onde cada pasta está.
 function Restore-Previous {
     $script:restoreNote = $null
@@ -249,12 +257,12 @@ function Restore-Previous {
     $side = $null
     if (Test-Path -LiteralPath $target) {
         $side = New-Leftover 'falhou'
-        try { [IO.Directory]::Move($target, $side) }
+        try { Move-Folder $target $side }
         catch { $script:restoreNote = "A pasta nova em $target não pôde ser afastada ($($_.Exception.Message)); a versão anterior continua inteira em $previous."; return $false }
         if (Test-Path -LiteralPath $target) { $script:restoreNote = "A pasta nova continua em $target; a versão anterior continua inteira em $previous."; return $false }
     }
     $moved = $false; $detail = $null
-    try { [IO.Directory]::Move($previous, $target); $moved = Test-Path -LiteralPath $exe; if (!$moved) { $detail = 'o executável não está na pasta devolvida' } }
+    try { Move-Folder $previous $target; $moved = Test-Path -LiteralPath $exe; if (!$moved) { $detail = 'o executável não está na pasta devolvida' } }
     catch { $detail = $_.Exception.Message }
     if (!$moved) {
         # Desfaz: a anterior volta ao próprio lugar e a pasta afastada volta a ser $target.
@@ -276,7 +284,7 @@ function Undo-Placement {
         if ($ok -and $script:discarded -and (Test-Path -LiteralPath $script:discarded) -and !(Test-Path -LiteralPath $previous)) { try { [IO.Directory]::Move($script:discarded, $previous); $script:discarded = $null } catch { } }
     } elseif (Test-Path -LiteralPath $target) {
         $side = New-Leftover 'falhou'
-        try { [IO.Directory]::Move($target, $side) } catch { $script:restoreNote = "A instalação incompleta em $target não pôde ser afastada ($($_.Exception.Message))."; return $false }
+        try { Move-Folder $target $side } catch { $script:restoreNote = "A instalação incompleta em $target não pôde ser afastada ($($_.Exception.Message))."; return $false }
         [void](Remove-Leftover $side); $ok = $true
     } else { $ok = $true }
     if ($ok) { $script:placedNew = $false; $script:swapped = $false }
