@@ -59,6 +59,18 @@ function Run-Installer([string]$sandbox, [string[]]$pairs) {
     & $ps51 -NoProfile -ExecutionPolicy Bypass -File $wrapper -Script $installer -Out $out -Pairs ($pairs -join '|') | Out-Null
     [pscustomobject]@{ Code = $LASTEXITCODE; Output = $(if (Test-Path -LiteralPath $out) { [IO.File]::ReadAllText($out) } else { '' }) }
 }
+# Mesma trava de Run-Installer, mas sem esperar: devolve o processo e o arquivo de saída (para mexer na pasta enquanto o instalador roda).
+function Start-Installer([string[]]$pairs) {
+    $given = @($pairs | Where-Object { $_ -like 'Sandbox=*' })
+    if ($given.Count -ne 1 -or !$given[0].Substring(8).StartsWith($testRoot + [string][char]92, [StringComparison]::OrdinalIgnoreCase) -or $env:STREEMUPLAY_TESTE -ne '1') {
+        throw 'Chamada ao instalador sem Sandbox dentro da pasta de teste (ou sem STREEMUPLAY_TESTE=1): recusada pelo proprio teste.'
+    }
+    $out = Join-Path $testRoot ([guid]::NewGuid().ToString('N') + '.out')
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$wrapper`"", '-Script', "`"$installer`"", '-Out', "`"$out`"", '-Pairs', "`"$($pairs -join '|')`"")
+    $process = Start-Process -FilePath $ps51 -ArgumentList $arguments -PassThru -WindowStyle Hidden; $owned.Add($process)
+    $null = $process.Handle # sem isso o ExitCode pode vir vazio depois de a espera terminar
+    [pscustomobject]@{ Process = $process; Out = $out }
+}
 function Install-V1([string]$name) {
     $sandbox = Join-Path $testRoot $name
     $r = Run-Installer $sandbox @("Package=$v1", "Sandbox=$sandbox", 'Quiet')
@@ -233,6 +245,65 @@ try {
     Check ((Installed-Text $sb) -eq 'fixture never executed 1.0.0') 'queda no meio da troca: a versão anterior volta mesmo quando a nova falha'
     $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=ok'))
     Check ($r.Code -eq 0 -and (Installed-Text $sb) -eq 'fixture never executed 2.0.0') 'e uma nova execução conclui'
+
+    # --- arquivo da pasta instalada ainda aberto na hora da troca (processo do navegador interno, antivírus) ---------------
+    # O instalador para na etapa replacing-program (-PauseAt); o teste abre um arquivo da pasta instalada sem permitir renomear a
+    # pasta e solta depois de alguns segundos (a atualização precisa passar, tentando de novo) ou só depois do prazo (precisa falhar e
+    # desfazer, com a versão anterior intacta). Só dentro do Sandbox, nunca no perfil real.
+    function Update-With-Locked-File([string]$sandbox, [string]$zip, [string]$version, [int]$retrySeconds, [int]$holdSeconds) {
+        foreach ($suffix in 'aguardando', 'liberar') { Remove-Item -LiteralPath (Join-Path $sandbox "pausa-replacing-program.$suffix") -Force -ErrorAction SilentlyContinue }
+        $run = Start-Installer (Update-Args $sandbox $zip $version @('SimulateHealth=ok', 'PauseAt=replacing-program', "MoveRetrySeconds=$retrySeconds"))
+        $limit = [DateTime]::UtcNow.AddSeconds(60)
+        while (!(Test-Path -LiteralPath (Join-Path $sandbox 'pausa-replacing-program.aguardando')) -and [DateTime]::UtcNow -lt $limit -and !$run.Process.HasExited) { Start-Sleep -Milliseconds 100 }
+        $locked = [IO.File]::Open((Join-Path $sandbox 'Programs\StreemuPlay\LEIA-ME.md'), 'Open', 'Read', 'None')
+        try {
+            [IO.File]::WriteAllText((Join-Path $sandbox 'pausa-replacing-program.liberar'), '')
+            Start-Sleep -Seconds $holdSeconds
+        } finally { $locked.Dispose() }
+        if (!$run.Process.WaitForExit(120000)) { try { $run.Process.Kill() } catch { } }
+        [pscustomobject]@{ Code = $run.Process.ExitCode; Output = $(if (Test-Path -LiteralPath $run.Out) { [IO.File]::ReadAllText($run.Out) } else { '' }) }
+    }
+    function Installer-Log([string]$sandbox) {
+        $f = Join-Path $sandbox 'LocalAppData\StreemuPlay\diagnostics\installer.jsonl'
+        if (Test-Path -LiteralPath $f) { @([IO.File]::ReadAllLines($f, $utf8) | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json }) } else { @() }
+    }
+    function Leftovers([string]$sandbox) { @(Get-ChildItem -LiteralPath (Join-Path $sandbox 'Programs') -Directory -Force | Where-Object { $_.Name -match '^StreemuPlay\.(falhou|preparo|descartada)-' }) }
+    $v3 = New-Package 'v3' '3.0.0'
+
+    # Solto depois de alguns segundos: a troca tenta de novo e conclui (aqui já existe a pasta .anterior, então as três renomeações rodam).
+    $sb = Install-V1 'trava-solta'
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=ok'))
+    Check ($r.Code -eq 0 -and (Installed-Text $sb) -eq 'fixture never executed 2.0.0') 'arquivo preso: preparo, atualização 1.0.0 para 2.0.0'
+    $before = Protected-State $sb
+    $r = Update-With-Locked-File $sb $v3 '3.0.0' 25 4
+    Check ($r.Code -eq 0) "arquivo preso e solto depois de 4 s: a atualização conclui ($($r.Output))"
+    Check ((Installed-Text $sb) -eq 'fixture never executed 3.0.0' -and (Registered-Version $sb) -eq '3.0.0') 'arquivo preso e solto: a versão nova está instalada e registrada'
+    Check ((Result-Of $sb).status -eq 'ok') 'arquivo preso e solto: resultado ok'
+    Check ([IO.File]::ReadAllText((Join-Path $sb 'Programs\StreemuPlay.anterior\StreemuPlay.Host.exe')) -eq 'fixture never executed 2.0.0') 'arquivo preso e solto: a anterior guardada é a 2.0.0'
+    $log = @(Installer-Log $sb)
+    $retries = @($log | Where-Object { $_.result -eq 'retrying' })
+    Check ($retries.Count -ge 1 -and @($retries | Where-Object { $_.stage -ne 'replacing-program' -or !$_.attempt -or !$_.errorType }).Count -eq 0) "cada nova tentativa foi registrada com etapa, número e tipo do erro ($($retries.Count))"
+    Check (@($log | Where-Object { $_.result -eq 'failed' }).Count -eq 0) 'arquivo preso e solto: nenhuma falha registrada'
+    Check (!([IO.File]::ReadAllText((Join-Path $sb 'LocalAppData\StreemuPlay\diagnostics\installer.jsonl')) -match [regex]::Escape($testRoot))) 'o registro das tentativas não traz caminho'
+    Check ((Protected-State $sb) -eq $before -and (Leftovers $sb).Count -eq 0) 'arquivo preso e solto: dados intactos e sem sobras'
+
+    # Preso além do prazo: falha, nada mudou, a anterior guardada continua no lugar e o app que fechou é reaberto.
+    $sb = Install-V1 'trava-prazo'
+    $r = Run-Installer $sb (Update-Args $sb $v2 '2.0.0' @('SimulateHealth=ok'))
+    $before = Protected-State $sb; Remove-Item -LiteralPath (Join-Path $sb 'LocalAppData\StreemuPlay\updates\reopen.log') -Force -ErrorAction SilentlyContinue
+    $r = Update-With-Locked-File $sb $v3 '3.0.0' 3 9
+    Check ($r.Code -eq 1) 'arquivo preso além do prazo: a atualização falha'
+    Check ((Installed-Text $sb) -eq 'fixture never executed 2.0.0' -and (Registered-Version $sb) -eq '2.0.0') 'arquivo preso além do prazo: a versão instalada continua intacta'
+    Check ([IO.File]::ReadAllText((Join-Path $sb 'Programs\StreemuPlay.anterior\StreemuPlay.Host.exe')) -eq 'fixture never executed 1.0.0') 'arquivo preso além do prazo: a anterior guardada voltou ao lugar (não foi descartada)'
+    Check ((Leftovers $sb).Count -eq 0) 'arquivo preso além do prazo: sem sobras (descartada, preparo e falhou limpas)'
+    Check ((Result-Of $sb).status -eq 'failed' -and (Result-Of $sb).reason) 'arquivo preso além do prazo: resultado failed com o motivo'
+    Check ((Reopen-Log $sb) -match '(?m)^previous ') 'arquivo preso além do prazo: reabriu a versão anterior'
+    $log = @(Installer-Log $sb)
+    $final = @($log | Where-Object { $_.result -eq 'failed' })
+    Check ($final.Count -eq 1 -and $final[0].stage -eq 'replacing-program' -and $final[0].attempts -ge 2 -and $null -ne $final[0].PSObject.Properties['folderUsers']) 'arquivo preso além do prazo: a falha final registra tentativas e a contagem de processos na pasta'
+    Check ((Protected-State $sb) -eq $before) 'arquivo preso além do prazo: dados intactos'
+    $r = Run-Installer $sb (Update-Args $sb $v3 '3.0.0' @('SimulateHealth=ok'))
+    Check ($r.Code -eq 0 -and (Installed-Text $sb) -eq 'fixture never executed 3.0.0') 'depois de solto, uma nova execução conclui'
 
     # --- a validacao de parametros de -Update (-Root, -SimulateHealth) e conferida estaticamente: rodar o instalador sem isolamento nao e permitido em teste.
     $source = [IO.File]::ReadAllText((Join-Path $projectRoot 'scripts\Instalar-StreemuPlay.ps1'), [Text.UTF8Encoding]::new($false))
