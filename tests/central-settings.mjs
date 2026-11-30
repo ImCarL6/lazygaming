@@ -88,7 +88,7 @@ const posts = (state, re) => state.calls.filter(c => c.payload !== undefined && 
 
 // ---- A aba lista as seções e cada rota tem prazo próprio ----------------------------------------------------------------------
 let pc = pcState(); await openSettings(pc);
-same(opts().map(label), ['Pastas e busca', 'Tela e som', 'Controle', 'TV e Streemu', 'Sistema'], 'a aba Configurações tem as cinco seções');
+same(opts().map(label), ['Tela e som', 'Controle', 'Pastas e busca', 'TV e Streemu', 'Sistema'], 'a aba Configurações tem as cinco seções, na ordem: tela e som, controle, pastas e busca, TV e Streemu, sistema');
 assert.ok(footer().includes('Abrir') && footer().includes('Fechar'), 'rodapé com botões');
 assert.equal(C.limitFor('/api/hub/pc-settings'), 15000); assert.equal(C.limitFor('/api/pc-settings/trial'), 15000); assert.equal(C.limitFor('/api/hub/update/check'), 30000);
 
@@ -100,8 +100,17 @@ assert.ok(hintOf('Buscar na Steam').startsWith('Ligado'), 'a Steam mostra quanto
 await pick('Buscar na Steam');
 let saved = posts(pc, /^\/api\/hub\/settings$/).pop(); assert.equal(saved.payload.steam, false); assert.equal(saved.payload.revision, 9, 'a gravação leva a revisão lida');
 assert.equal(hintOf('Buscar na Steam'), 'Desligado');
-await goTo('Procurar a cada'); await press(RIGHT);
-assert.equal(posts(pc, /^\/api\/hub\/settings$/).pop().payload.intervalMinutes, 15, 'direita avança o intervalo de 5 para 15');
+// Busca automática e intervalo viram uma linha só: Desligada, 1, 5, 15 ou 30 min (as duas preferências gravam juntas).
+assert.equal(opts().map(label).includes('Procurar a cada'), false, 'não há mais a linha Procurar a cada');
+assert.equal(hintOf('Busca automática'), 'A cada 5 min');
+await goTo('Busca automática'); await press(RIGHT);
+saved = posts(pc, /^\/api\/hub\/settings$/).pop(); assert.equal(saved.payload.intervalMinutes, 15, 'direita avança o intervalo de 5 para 15'); assert.equal(saved.payload.automatic, true);
+assert.equal(hintOf('Busca automática'), 'A cada 15 min');
+await press(LEFT); await press(LEFT); await press(LEFT); saved = posts(pc, /^\/api\/hub\/settings$/).pop(); assert.equal(saved.payload.automatic, false, 'à esquerda do menor intervalo a busca desliga'); assert.equal(hintOf('Busca automática'), 'Desligada');
+await press(LEFT); assert.equal(hintOf('Busca automática'), 'Desligada', 'na borda, para');
+await press(RIGHT); saved = posts(pc, /^\/api\/hub\/settings$/).pop(); assert.equal(saved.payload.automatic, true, 'direita religa'); assert.equal(saved.payload.intervalMinutes, 1);
+await pick('Busca automática'); assert.deepEqual(opts().map(label), ['Desligada', 'A cada 1 min', 'A cada 5 min', 'A cada 15 min', 'A cada 30 min'], 'confirmar abre a escolha');
+await pick('A cada 30 min'); saved = posts(pc, /^\/api\/hub\/settings$/).pop(); assert.equal(saved.payload.intervalMinutes, 30); assert.equal(hintOf('Busca automática'), 'A cada 30 min');
 paths.queue.push('E:\\Mais Jogos'); await pick('Adicionar pasta de jogos');
 assert.deepEqual(posts(pc, /^\/api\/hub\/settings$/).pop().payload.folders.map(f => f.path), ['D:\\Jogos', 'E:\\Mais Jogos'], 'a pasta nova entra sem tirar as outras');
 await pick('E:\\Mais Jogos'); assert.equal(focusedLabel(), 'Desligar a busca nesta pasta'); await press(DOWN); key(OK); await settle();

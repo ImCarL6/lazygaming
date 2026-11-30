@@ -258,6 +258,8 @@ using var background = new GameBackground(() => test ? 0 : WindowFocus.GameWindo
 var launcher = new LauncherState();
 var controllerKeys = new ControllerKeys();
 var games = new GameService(library, platform, environment);
+games.DisplayMoved = screen => desktop.PinToScreen(screen?.Bounds);
+games.GameEnded = () => desktop.PinToScreen(null);
 using var feedback = test ? null : new ControllerFeedback();
 var dependencyNotices = new NoticePolicy();
 var controllerDiagnosticGate = new object();
@@ -272,7 +274,7 @@ var hosts = addresses.Select(a => a.Address.ToString()).Append("localhost").Appe
 app.Use(async (ctx, next) => {
     var path = ctx.Request.Path.Value ?? "";
     var operation = ctx.Request.Method == "POST" && System.Text.RegularExpressions.Regex.IsMatch(path,
-        @"^/api/(games/[^/]+/(start|stop|move-to-tv)|audio|displays|library/refresh|hub/(scan|setup|settings|tv-install|restart))$")
+        @"^/api/(games/[^/]+/(start|stop|move-to-tv|move-to-display)|audio|displays|library/refresh|hub/(scan|setup|settings|tv-install|restart))$")
         ? diagnostics.Begin(ctx.Request.Method + " " + path) : null;
     bool completed = false, expectedCancellation = false;
     try {
@@ -865,13 +867,26 @@ app.MapPost("/api/games/{id}/move-to-tv", async (string id, HttpContext ctx) => 
     await games.MoveToTv(id, ctx.RequestAborted);
     return Results.Ok(new { moved = true });
 });
+// Telas onde o jogo pode ficar e onde ele está agora. Mesma autenticação das rotas vizinhas (sessão da TV assinada ou launcher local).
+app.MapGet("/api/displays/game", async (HttpContext ctx) => Results.Ok(await games.ListDisplays(ctx.RequestAborted)));
+app.MapPost("/api/games/{id}/move-to-display", async (string id, HttpContext ctx) => {
+    RequireActivity();
+    if (preview) return Results.Conflict(new { error = "A prévia não move jogos reais." });
+    using var body = JsonDocument.Parse((string)ctx.Items["body"]!);
+    var display = body.RootElement.ValueKind == JsonValueKind.Object && body.RootElement.TryGetProperty("display", out var chosen) && chosen.ValueKind == JsonValueKind.String ? chosen.GetString() : null;
+    if (string.IsNullOrWhiteSpace(display)) return Results.BadRequest(new { error = "Escolha a tela de destino." });
+    // Pedido local espera os botões soltos antes de esconder o painel (como em /focus); o da TV não espera.
+    bool local = ctx.Connection.RemoteIpAddress is { } origin && IPAddress.IsLoopback(origin);
+    await games.MoveToDisplay(id, display, test ? null : () => desktop.Hide(local), ctx.RequestAborted);
+    return Results.Ok(new { moved = true, display });
+});
 app.MapPost("/api/games/{id}/start", async (string id, HttpContext ctx) => { if (preview) return Results.Conflict(new { error = "A prévia não inicia jogos." });
     RequireActivity();
     using var body = JsonDocument.Parse((string)ctx.Items["body"]!);
     var mode = body.RootElement.TryGetProperty("mode", out var selectedMode) ? selectedMode.GetString() ?? "" : "cable";
     Presentation.Validate(mode, mode == "stream" && (await StreamStatus()).Available);
     if (!test && desktop.Visible && ctx.Connection.RemoteIpAddress is { } localInput && IPAddress.IsLoopback(localInput)) await desktop.WaitForControllerRelease();
-    if (!test && ctx.Connection.RemoteIpAddress is { } tvInput && !IPAddress.IsLoopback(tvInput)) await desktop.Hide(false);
+    if (!test && ctx.Connection.RemoteIpAddress is { } tvInput && !IPAddress.IsLoopback(tvInput)) await desktop.Hide(false, returnToPrevious: false);
     await games.Start(id, mode, body.RootElement.TryGetProperty("choice", out var choice) ? choice.GetString() : null);
     return Results.Ok(new { accepted = true }); });
 app.MapPost("/api/games/{id}/stop", async (string id, HttpContext ctx) =>

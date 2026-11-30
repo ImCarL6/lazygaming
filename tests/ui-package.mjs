@@ -19,7 +19,7 @@ assert.ok(read('src/StreemuPlay.Host/StreemuPlay.Host.csproj').includes('..\\..\
 const loader = app.slice(app.indexOf('function loadPcUi()'), app.indexOf('// Abre o teclado virtual'));
 for (const file of onDemand) assert.ok(loader.includes("'" + file + "'"), 'app.js carrega ' + file + ' sob demanda');
 assert.ok(/desktop-launcher'\); prepareLauncherSounds\(\); renderPadGlyphs\(null\); loadPcUi\(\);/.test(app), 'só a janela do PC chama loadPcUi');
-assert.equal(app.split('loadPcUi()').length - 1, 5, 'loadPcUi aparece só na definição, na chamada do PC, no navegador de arquivos (pickPath), na Central (openCentral) e no Gerenciar este jogo');
+assert.equal(app.split('loadPcUi()').length - 1, 6, 'loadPcUi aparece só na definição, na chamada do PC, no navegador de arquivos (pickPath), na Central (openCentral), no Gerenciar este jogo e no botão Tela');
 // Fase 4: as telas de configuração entram depois da Central e do cadastro (central-settings registra a aba; as outras duas só somam seções a ela).
 assert.ok(loader.indexOf("'central-add.js'") < loader.indexOf("'central-settings.js'") && loader.indexOf("'central-settings.js'") < loader.indexOf("'central-control.js'") && loader.indexOf("'central-control.js'") < loader.indexOf("'central-system.js'"), 'central-settings, central-control e central-system carregam nessa ordem');
 assert.ok(/id="openPcSettings"/.test(html) && /id="manageGameSection"[^>]*hidden/.test(html) && /id="manageGame"/.test(html), 'os botões da fase 4 existem e o do jogo nasce escondido');
@@ -42,9 +42,32 @@ assert.deepEqual(fields.map(f => f.slice(0, 2)), [['gameName', 'text'], ['metada
 assert.ok(fields.every(f => f[2].length > 3));
 assert.ok(!/<input[^>]*type="password"[^>]*data-keyboard/.test(html) && !read('tv/keyboard.js').includes('password'), 'não há modo de senha');
 // Avisos de que a Central exige mouse e teclado.
-assert.ok(/id="openPcHub"[^>]*aria-describedby="openPcHubNote"/.test(html) && /id="openPcHubNote"[^>]*>[^<]*mouse e teclado/.test(html));
+assert.ok(!html.includes('openPcHub') && !html.includes('pcHubSection') && !app.includes('openPcHub') && !app.includes('pcHubSection'), 'a Central do PC no navegador saiu do menu principal e vive em Configurações avançadas');
 assert.ok(/id="advCentral"[^>]*aria-describedby="advCentralNote"/.test(html) && /id="advCentralNote"[^>]*>[^<]*mouse e teclado/.test(html));
-assert.ok(read('tv/advanced.js').includes('Ela exige mouse e teclado') && app.includes('Ela exige mouse e teclado'));
+assert.ok(read('tv/advanced.js').includes('Ela exige mouse e teclado'));
+
+// ---- Ordem dos menus (aprovada): Configurações do launcher e Configurações avançadas ---------------------------------------------------
+const section = id => { const at = html.indexOf('<aside id="' + id + '"'); return html.slice(at, html.indexOf('</aside>', at)); };
+const headingsOf = text => [...text.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(m => m[1]);
+const options = section('options');
+assert.deepEqual(headingsOf(options), ['Saída de áudio', 'Monitores do PC', 'Entrada do PC', 'Jogos', 'Transmissão', 'Controle', 'Aparência'], 'Configurações do launcher: áudio, monitores, entrada, jogos, transmissão, controle e configurações, aparência');
+const order = ['id="audio"', 'id="monitorsOff"', 'id="hdmiSection"', 'id="openLibrary"', 'id="openAddGame"', 'id="rescan"', 'id="streamSettings"', 'id="openPcSettings"', 'id="advancedSettings"', 'id="touchpadMode"', 'id="liveBackgroundSection"', 'id="connectionSettings"'];
+const positions = order.map(key => options.indexOf(key));
+assert.ok(positions.every((at, i) => at !== -1 && (i === 0 || at > positions[i - 1])), 'os itens do menu seguem a ordem combinada: ' + order.filter((k, i) => positions[i] === -1).join(', '));
+assert.ok(!/id="refresh"|Atualizar estado/.test(html) && !app.includes("$('refresh')"), 'Atualizar estado saiu (o estado se atualiza sozinho)');
+assert.ok(/<p id="touchpadMode"[^>]*class="setting-note"/.test(options) && /<p id="touchpadStatus"[^>]*class="setting-note"/.test(options) && !/<button[^>]*id="touchpadMode"/.test(options), 'Mouse no touchpad é uma dica de texto, sem botão nem foco');
+assert.ok(options.indexOf('id="touchpadMode"') > options.indexOf('id="openPcSettings"') && options.indexOf('id="touchpadMode"') < options.indexOf('id="liveBackgroundSection"'), 'a dica do touchpad fica na seção de controle e configurações do PC');
+assert.ok(/id="openPcSettings"[^>]*hidden/.test(options) && /id="advancedEntry"[^>]*hidden/.test(options), 'as entradas só do PC nascem escondidas (a TV não as mostra)');
+assert.ok(/\$\('openPcSettings'\)\) \$\('openPcSettings'\)\.hidden = false;/.test(app), 'o bloco do PC mostra Configurações do PC');
+const advanced = section('advanced');
+assert.deepEqual(headingsOf(advanced), ['Controle, telas e som', 'Pastas de jogos', 'TV Samsung', 'Windows e Steam', 'Mais opções'], 'Configurações avançadas: controle, telas e som; pastas; TV Samsung; Windows e Steam; mais opções');
+assert.ok(advanced.indexOf('id="advCentral"') > advanced.indexOf('<h3>Mais opções</h3>'), 'a Central do PC (só mouse) fica em Mais opções');
+
+// ---- Botão Tela no topo, ao lado do volume -------------------------------------------------------------------------------------------------
+const topbar = html.slice(html.indexOf('<header class="topbar">'), html.indexOf('</header>'));
+assert.ok(/id="screenButton" class="volume-chip[^"]*"[^>]*hidden/.test(topbar), 'o botão Tela usa o estilo do chip de volume e nasce escondido');
+assert.ok(topbar.indexOf('id="screenButton"') < topbar.indexOf('id="volumeButton"') && /id="screenChipKey"[^>]*data-pad="action1"/.test(topbar), 'fica ao lado do volume, com o símbolo do Quadrado');
+assert.ok(/displays.{1,3}game.{1,3}hub/.test(app) && (app.match(/move-to-display/g) || []).length === 2, 'as rotas da tela do jogo têm prazo próprio, no PC e no caminho assinado');
 // As telas internas novas nunca usam o seletor do Windows, select nativo nem confirm() do navegador.
 for (const file of ['tv/ui-stack.js', 'tv/ui-controls.js', 'tv/keyboard.js', 'tv/file-browser.js', ...centralFiles.map(name => 'tv/' + name + '.js')]) {
   const text = read(file);

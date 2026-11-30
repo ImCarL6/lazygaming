@@ -226,13 +226,51 @@
     return s.done;
   }
 
+  // ---- Avisos da busca em linguagem simples -------------------------------------------------------------------------------
+  // O servidor manda "<nome>: componente/aplicativo fora da biblioteca de jogos". Na tela isso vira uma linha só ("N itens ignorados"),
+  // e a lista em português corrente só abre quando a pessoa confirma.
+  var IGNORED = /^(.*): componente\/aplicativo fora da biblioteca de jogos\s*$/;
+  function plainNotes(notes) {
+    var names = [], others = [], lines = [];
+    (notes || []).forEach(function (note) { var m = IGNORED.exec(String(note)); if (m) names.push(m[1].trim()); else others.push(String(note)); });
+    if (names.length) {
+      lines.push('A busca achou estes itens, mas eles não são jogos (são componentes ou aplicativos, como o que a Steam instala para os jogos funcionarem). Por isso ficaram fora da biblioteca:');
+      names.forEach(function (name) { lines.push('• ' + name); });
+    }
+    others.forEach(function (text) { lines.push(text); });
+    lines.push('Nada foi apagado nem mudou no PC. Se um deles for um jogo de verdade, use Adicionar jogo para cadastrar.');
+    return lines;
+  }
+  function ignoredScreen(notes, origin) {
+    var t = C.screen({ id: 'central-ignored', title: 'Itens ignorados na busca', subtitle: '', small: true, origin: origin,
+      handleKey: function (event) {
+        var k = event.keyCode, step = k === 38 ? -60 : k === 40 ? 60 : k === 1003 ? -240 : k === 1004 ? 240 : 0;
+        if (!step) return false;
+        t.body.scrollTop = Math.max(0, (t.body.scrollTop || 0) + step); return true;
+      } });
+    var box = make('div', 'ct-text'); box.setAttribute('data-scroll', ''); box.tabIndex = -1;
+    plainNotes(notes).forEach(function (line) { box.appendChild(make('p', '', line)); });
+    t.body.appendChild(box);
+    t.actions([{ pad: 'dpad', label: 'Rolar', onClick: function () { } }, { pad: 'back', label: 'Voltar', onClick: function () { t.back(); } }]);
+    return t.done;
+  }
+
   // ---- Aba Biblioteca -------------------------------------------------------------------------------------------------------
+  // Três blocos, cada um com a sua lista: ferramentas (linha de botões), jogos e o aviso dos itens ignorados. ◀ ▶ andam nas ferramentas,
+  // ▲ ▼ passam de um bloco ao outro; só um bloco tem o foco por vez.
+  function initial(name) { var letter = String(name || '?').replace(/^[^A-Za-z0-9À-ɏ]+/, '').charAt(0); return (letter || '?').toLocaleUpperCase('pt-BR'); }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   C.register({ id: 'library', label: 'Biblioteca', title: 'Biblioteca de jogos', create: function (ctx) {
-    var shell = ctx.screen, query = '', filter = 'all';
-    var el = make('div', 'ct-library'), count = make('p', 'ct-count'), note = make('div', 'ct-notes');
-    note.setAttribute('data-scroll', '');
-    var list = Ui.list({ ariaLabel: 'Jogos da biblioteca', pageSize: 6, onMove: function () { C.sound('move'); }, onPick: function (item) { C.sound('confirm'); act(item.id); } });
-    el.appendChild(count); el.appendChild(list.el); el.appendChild(note);
+    var shell = ctx.screen, query = '', filter = 'all', zone = 'games';
+    var el = make('div', 'ct-library'), count = make('p', 'ct-count'), tools = make('div', 'ct-tools'), ignored = make('div', 'ct-ignored');
+    function pick(item) { C.sound('confirm'); act(item.id); }
+    var toolList = Ui.list({ ariaLabel: 'Ferramentas da biblioteca', pageSize: 3, onMove: function () { C.sound('move'); }, onPick: pick });
+    var gameList = Ui.list({ ariaLabel: 'Jogos da biblioteca', pageSize: 6, onMove: function () { C.sound('move'); }, onPick: pick });
+    var noteList = Ui.list({ ariaLabel: 'Avisos da busca', pageSize: 1, onMove: function () { C.sound('move'); }, onPick: pick });
+    toolList.el.classList.add('ct-tool-list'); gameList.el.classList.add('ct-game-list'); noteList.el.classList.add('ct-note-list');
+    tools.appendChild(toolList.el); ignored.appendChild(noteList.el);
+    el.appendChild(count); el.appendChild(tools); el.appendChild(gameList.el); el.appendChild(ignored);
+    var lists = { tools: toolList, games: gameList, notes: noteList };
 
     function filterLabel() { return FILTERS.filter(function (f) { return f.id === filter; })[0].label; }
     function visible() {
@@ -241,17 +279,56 @@
         return fold(g.name).indexOf(q) !== -1 && (filter !== 'attention' || !g.available) && (filter !== 'local' || g.origin !== 'Steam') && (filter !== 'hidden' || !g.enabled);
       });
     }
+    function usable(list) { return list.items().some(function (item) { return !item.disabled; }); }
+    function has(list, id) { return list.items().some(function (item) { return item.id === id; }); }
+    // Só a lista da vez guarda o foco: as outras ficam com `focused` desligado para que repintar não puxe o foco para elas.
+    function focusZone(next, id) {
+      if (next === 'notes' && !usable(noteList)) next = 'games';
+      if (next === 'games' && !usable(gameList)) next = 'tools';
+      zone = next;
+      Object.keys(lists).forEach(function (name) { if (name !== next) lists[name].focused = false; });
+      if (id !== undefined && has(lists[next], id)) lists[next].select(id, true); else lists[next].focus();
+    }
+    function badge(text, kind) { return make('span', 'ct-badge' + (kind ? ' ' + kind : ''), text); }
+    // Capa (ou a inicial do nome em fundo degradê), nome, origem discreta e estado colorido. Refaz o botão: a lista só sabe de rótulo e dica.
+    function decorateGame(button, g) {
+      var label = button.querySelector('.ui-option-label'), thumb = make('span', 'ct-thumb'), badges = make('span', 'ct-badges');
+      thumb.appendChild(make('b', 'ct-initial', initial(g.name)));
+      var image = C.safeImage(g.cover, 'art'); if (image) thumb.appendChild(image);
+      badges.appendChild(badge(g.origin || 'Cadastro local', 'origin'));
+      if (!g.available) badges.appendChild(badge('Precisa de atenção', 'warn')); else if (!g.enabled) badges.appendChild(badge('Oculto', 'muted'));
+      button.textContent = ''; button.appendChild(thumb); button.appendChild(label); button.appendChild(badges);
+    }
+    // Buscar e Buscar instalados mostram o botão do controle que faz o mesmo atalho.
+    function decorateTool(button, id) {
+      if (id === 'ctl:filter') return;
+      var key = make('span', 'ct-key'); key.setAttribute('data-pad', id === 'ctl:scan' ? 'action1' : 'menu');
+      button.appendChild(key);
+    }
     function paint() {
       var state = C.snapshot(); if (!state) return;
-      var games = visible(), all = C.rows(), items = [
-        { id: 'ctl:search', label: 'Buscar jogo', hint: query || 'Digite o nome' },
+      var games = visible(), all = C.rows(), attention = all.filter(function (g) { return !g.available; }).length, notes = state.notes || [];
+      var flags = { tools: toolList.focused, games: gameList.focused, notes: noteList.focused };
+      // Com outra tela por cima (jogo, filtro), repintar não pode puxar o foco para cá.
+      var covered = Ui.depth() > 1; if (covered) Object.keys(lists).forEach(function (name) { lists[name].focused = false; });
+      toolList.setItems([
+        { id: 'ctl:search', label: 'Buscar jogo', hint: query ? '“' + query + '”' : 'Digite o nome' },
         { id: 'ctl:filter', label: 'Mostrar', hint: filterLabel() },
-        { id: 'ctl:scan', label: 'Buscar jogos instalados', hint: state.lastScan ? 'Última busca: ' + C.formatTime(state.lastScan) : 'Ainda não realizada' }];
-      games.forEach(function (g) { items.push({ id: 'g:' + g.id, label: g.name, hint: [C.statusOf(g) === 'Disponível' ? '' : C.statusOf(g), g.origin].filter(Boolean).join(' · ') }); });
-      if (!games.length) items.push({ id: 'none', label: all.length ? 'Nenhum jogo com esse filtro.' : 'Nenhum jogo na biblioteca ainda.', hint: '', disabled: true });
-      list.setItems(items);
-      count.textContent = games.length + (games.length === 1 ? ' jogo' : ' jogos') + (games.length !== all.length ? ' de ' + all.length : '') + ' · ' + all.filter(function (g) { return !g.available; }).length + ' precisam de atenção';
-      note.textContent = (state.notes || []).slice(0, 3).join(' ');
+        { id: 'ctl:scan', label: 'Buscar jogos instalados', hint: state.lastScan ? 'Última busca: ' + C.formatTime(state.lastScan) : 'Ainda não realizada' }]);
+      var items = games.map(function (g) { return { id: 'g:' + g.id, label: g.name }; });
+      if (!items.length) items.push({ id: 'none', label: all.length ? 'Nenhum jogo com esse filtro.' : 'Nenhum jogo na biblioteca ainda.', disabled: true });
+      gameList.setItems(items);
+      noteList.setItems(notes.length ? [{ id: 'notes', label: plural(notes.length, 'item ignorado', 'itens ignorados'), hint: 'Ver quais' }] : []);
+      ignored.hidden = !notes.length;
+      Array.prototype.forEach.call(toolList.el.querySelectorAll('button'), function (b) { decorateTool(b, b.getAttribute('data-item')); });
+      Array.prototype.forEach.call(gameList.el.querySelectorAll('button'), function (b) {
+        var id = b.getAttribute('data-item'); if (id.indexOf('g:') !== 0) return;
+        var g = C.findGame(id.slice(2)); if (g) decorateGame(b, g);
+      });
+      count.textContent = plural(games.length, 'jogo', 'jogos') + (games.length !== all.length ? ' de ' + all.length : '') + (attention ? ' · ' + (attention === 1 ? '1 precisa de atenção' : attention + ' precisam de atenção') : '');
+      Ui.config.glyphs();
+      Object.keys(lists).forEach(function (name) { lists[name].focused = flags[name] && !covered && name === zone; });
+      if (!usable(noteList) && zone === 'notes') zone = 'games';
     }
     function askSearch() {
       var picked = null;
@@ -259,14 +336,15 @@
         resultsNote: 'Escolha um jogo para abrir, ou confirme para filtrar a lista.', emptyNote: 'Nenhum jogo com esse nome.', doneLabel: 'Filtrar',
         search: function (text) { var q = fold(text); return C.rows().filter(function (g) { return fold(g.name).indexOf(q) !== -1; }).slice(0, 8).map(function (g) { return { label: g.name, id: g.id }; }); },
         onPick: function (match) { picked = match.id; } }).then(function (text) {
-        if (picked) { openGame(picked, Ui.config.current()); return; }
-        if (text !== null && text !== undefined) { query = text.trim(); paint(); list.select('ctl:search', true); }
+        if (picked) { openFrom(picked); return; }
+        if (text !== null && text !== undefined) { query = text.trim(); paint(); }
+        focusZone('tools', 'ctl:search');
       });
     }
     function askFilter() {
       C.choose({ title: 'Mostrar jogos', options: FILTERS.map(function (f) { return { id: f.id, label: f.label, checked: f.id === filter }; }), selected: filter, origin: Ui.config.current() }).then(function (id) {
         if (id) { filter = id; paint(); }
-        list.select('ctl:filter', true);
+        focusZone('tools', 'ctl:filter');
       });
     }
     function scan() {
@@ -276,21 +354,47 @@
         });
       }, 'Buscando jogos instalados…');
     }
+    function openFrom(gameId) {
+      openGame(gameId, Ui.config.current()).then(function () {
+        if (shell.closed) return;
+        paint(); focusZone('games', 'g:' + gameId);
+      });
+    }
     function act(id) {
       if (id === 'ctl:search') askSearch();
       else if (id === 'ctl:filter') askFilter();
       else if (id === 'ctl:scan') scan();
-      else if (String(id).indexOf('g:') === 0) openGame(String(id).slice(2), Ui.config.current());
+      else if (id === 'notes') ignoredScreen((C.snapshot() || {}).notes, Ui.config.current()).then(function () { if (!shell.closed) focusZone('notes'); });
+      else if (String(id).indexOf('g:') === 0) openFrom(String(id).slice(2));
     }
+    function enabledIds(list) { return list.items().filter(function (item) { return !item.disabled; }).map(function (item) { return item.id; }); }
+    function selectedId(list) { var item = list.selected(); return item ? item.id : null; }
     return {
-      el: el, focus: function () { paint(); list.focus(); }, refresh: paint, onShow: paint,
+      el: el, focus: function () { paint(); focusZone(zone); }, refresh: paint, onShow: paint,
       handleKey: function (event) {
-        if (event.keyCode === 1002) { if (!event.repeat) { C.sound('confirm'); scan(); } return true; }
-        if (event.keyCode === 1007) { if (!event.repeat) { C.sound('confirm'); askSearch(); } return true; }
-        return list.handleKey(event);
+        var k = event.keyCode;
+        if (k === 1002) { if (!event.repeat) { C.sound('confirm'); scan(); } return true; }
+        if (k === 1007) { if (!event.repeat) { C.sound('confirm'); askSearch(); } return true; }
+        if (zone === 'tools') {
+          if (k === 37) return toolList.move(-1);
+          if (k === 39) return toolList.move(1);
+          if (k === 38) return true;
+          if (k === 40) { if (usable(gameList)) focusZone('games'); else if (usable(noteList)) focusZone('notes'); return true; }
+          return toolList.handleKey(event);
+        }
+        if (zone === 'notes') {
+          if (k === 38) { focusZone('games'); return true; }
+          if (k === 40 || k === 37 || k === 39) return true;
+          return noteList.handleKey(event);
+        }
+        // Jogos: ▲ no primeiro volta às ferramentas, ▼ no último vai ao aviso dos itens ignorados.
+        var ids = enabledIds(gameList), at = selectedId(gameList);
+        if (k === 38 && at === ids[0]) { focusZone('tools'); return true; }
+        if (k === 40 && at === ids[ids.length - 1]) { if (usable(noteList)) focusZone('notes'); return true; }
+        if (k === 37 || k === 39) return true;
+        return gameList.handleKey(event);
       },
-      footer: function () { return [{ pad: 'confirm', label: 'Abrir', onClick: function () { var item = list.selected(); if (item) act(item.id); } },
-        { pad: 'action1', label: 'Buscar jogos instalados', onClick: scan }, { pad: 'menu', label: 'Buscar jogo', onClick: askSearch }]; },
+      footer: function () { return [{ pad: 'confirm', label: 'Abrir', onClick: function () { var item = lists[zone].selected(); if (item) { C.sound('confirm'); act(item.id); } } }]; },
       dirty: function () { return false; }
     };
   } });

@@ -17,9 +17,9 @@ function game(id, name, extra = {}) {
 function registration(g) { return { id: g.id, name: g.name, executable: g.executable, folder: g.folder, contentPath: g.contentPath, available: g.available, reason: g.available ? '' : 'O executável não foi encontrado.' }; }
 
 function pc() {
-  const state = { calls: [], games: [game('aaa', 'Alpha'), game('bbb', 'Beta', { available: false }), game('ccc', 'Gamma', { origin: 'Steam' })], notice: '', hold: null, fail: null, custom: {}, scans: 0 };
+  const state = { calls: [], games: [game('aaa', 'Alpha'), game('bbb', 'Beta', { available: false }), game('ccc', 'Gamma', { origin: 'Steam' })], notice: '', hold: null, fail: null, custom: {}, scans: 0, notes: [] };
   state.registrations = () => state.games.filter(g => g.origin === 'Cadastro local').map(registration);
-  state.snapshot = () => JSON.parse(JSON.stringify({ preferences: { revision: 3, excluded: [] }, busy: false, notice: state.notice, lastScan: null, nextScan: null, folders: [], games: state.games, registrations: state.registrations(), notes: [] }));
+  state.snapshot = () => JSON.parse(JSON.stringify({ preferences: { revision: 3, excluded: [] }, busy: false, notice: state.notice, lastScan: null, nextScan: null, folders: [], games: state.games, registrations: state.registrations(), notes: state.notes }));
   state.writes = () => state.calls.filter(c => c.method === 'POST' && !/^\/api\/hub$/.test(c.path));
   state.call = (path, payload, limit) => {
     state.calls.push({ path, payload, limit, method: payload === undefined ? 'GET' : 'POST' });
@@ -68,8 +68,8 @@ const stateText = () => [...document.body.querySelectorAll('.ct-state')].map(n =
 const roots = () => document.body.querySelectorAll('.ct-root').length;
 const move = async (code, times = 1) => { for (let i = 0; i < times; i++) key(code); await settle(); };
 async function goTo(text) {
-  // Anda para baixo e, se não achar, para cima: o item pode estar acima ou abaixo do foco.
-  for (const code of [DOWN, UP]) for (let i = 0; i < 20 && focusedLabel() !== text; i++) key(code);
+  // Anda para baixo, para cima e para os lados (as ferramentas ficam numa linha): o item pode estar em qualquer direção.
+  for (const code of [DOWN, UP, RIGHT, LEFT]) for (let i = 0; i < 20 && focusedLabel() !== text; i++) key(code);
   assert.equal(focusedLabel(), text, 'chegou em ' + text);
 }
 async function open(state, tab = 'library') {
@@ -84,16 +84,36 @@ assert.equal(pcA.calls[0].path, '/api/hub'); assert.equal(pcA.calls[0].limit, 15
 assert.equal(document.body.querySelector('.ct-title').textContent, 'Biblioteca de jogos');
 let rows = opts('ct-library').map(label);
 same(rows, ['Buscar jogo', 'Mostrar', 'Buscar jogos instalados', 'Alpha', 'Beta', 'Gamma'], 'controles primeiro, depois os jogos');
-assert.equal(focusedLabel(), 'Buscar jogo', 'o foco começa no primeiro controle');
-for (const text of ['Abrir', 'Buscar jogos instalados', 'Buscar jogo', 'Aba anterior', 'Próxima aba', 'Fechar']) assert.ok(hints().includes(text), 'rodapé tem o botão ' + text);
-assert.ok(document.body.querySelector('.ct-count').textContent.includes('1 precisam de atenção'), 'a contagem mostra quantos precisam de atenção');
-assert.ok(opts('ct-library').find(b => label(b) === 'Beta').textContent.includes('Indisponível'), 'o jogo indisponível aparece com o estado');
+assert.equal(focusedLabel(), 'Alpha', 'o foco começa no primeiro jogo');
+same(hints(), ['Abrir', 'Abas', 'Fechar'], 'rodapé enxuto: só o essencial, com L1 e R1 num item só');
+const tabsHint = [...document.body.querySelectorAll('.ui-hint')].find(b => b.querySelector('.ui-hint-label').textContent === 'Abas');
+same([...tabsHint.querySelectorAll('.ui-hint-glyph')].map(g => g.getAttribute('data-pad')), ['l1', 'r1'], 'Abas mostra L1 e R1 juntos');
+assert.equal(document.body.querySelector('.ct-count').textContent, '3 jogos · 1 precisa de atenção', 'a contagem mostra quantos precisam de atenção');
+const rowOf = name => opts('ct-library').find(b => label(b) === name);
+assert.ok(rowOf('Beta').querySelector('.ct-badge.warn').textContent === 'Precisa de atenção', 'o jogo com problema tem etiqueta colorida');
+assert.ok(rowOf('Gamma').querySelector('.ct-badge.origin').textContent === 'Steam', 'a origem aparece como etiqueta discreta');
+assert.equal(rowOf('Alpha').querySelector('.ct-initial').textContent, 'A', 'a capa tem a inicial como reserva');
+assert.equal(rowOf('Alpha').querySelector('.ct-image').src, '/art/aaa/cover.jpg?v=1', 'a capa do jogo vira miniatura');
+assert.equal(opts('ct-library').filter(b => b.querySelector('.ct-badge.muted')).length, 0, 'nenhum jogo oculto ainda');
+assert.equal(rowOf('Buscar jogos instalados').querySelector('[data-pad]').getAttribute('data-pad'), 'action1', 'a ferramenta mostra o botão do atalho');
+assert.equal(rowOf('Buscar jogo').querySelector('[data-pad]').getAttribute('data-pad'), 'menu');
+assert.equal(document.body.querySelector('.ct-ignored').hidden, true, 'sem avisos, a linha de itens ignorados some');
+
+// ---- Blocos: ▲ no primeiro jogo vai às ferramentas, ◀ ▶ andam nelas e ▼ volta ao jogo em que estava -------------------------
+key(UP); assert.equal(focusedLabel(), 'Buscar jogo', 'de cima da lista, o foco vai às ferramentas');
+key(RIGHT); assert.equal(focusedLabel(), 'Mostrar'); key(RIGHT); assert.equal(focusedLabel(), 'Buscar jogos instalados'); key(RIGHT); assert.equal(focusedLabel(), 'Buscar jogos instalados', 'as bordas param');
+key(UP); assert.equal(focusedLabel(), 'Buscar jogos instalados', 'nada acima das ferramentas');
+key(DOWN); assert.equal(focusedLabel(), 'Alpha', 'descer volta à lista');
+key(DOWN); key(RIGHT); key(LEFT); assert.equal(focusedLabel(), 'Beta', 'nos jogos, ◀ ▶ não fazem nada');
+key(UP); key(UP); key(DOWN); assert.equal(focusedLabel(), 'Alpha');
+key(UP); key(LEFT); key(LEFT); assert.equal(focusedLabel(), 'Buscar jogo');
+key(DOWN); assert.equal(focusedLabel(), 'Alpha');
 
 // ---- Abas: L1/R1 trocam; repetir o botão não troca de novo ---------------------------------------------------------------------
 key(R1); await settle(); assert.equal(document.body.querySelector('.ct-title').textContent, 'Adicionar jogo');
 key(R1, { repeat: true }); await settle(); assert.equal(document.body.querySelector('.ct-title').textContent, 'Adicionar jogo', 'segurar R1 não troca de novo');
 key(L1); await settle(); assert.equal(document.body.querySelector('.ct-title').textContent, 'Biblioteca de jogos');
-assert.equal(focusedLabel(), 'Buscar jogo', 'ao voltar à aba, o foco volta ao item');
+assert.equal(focusedLabel(), 'Alpha', 'ao voltar à aba, o foco volta ao item');
 
 // ---- Filtro "Mostrar" por uma tela de escolha --------------------------------------------------------------------------------
 await goTo('Mostrar'); key(OK); await settle();
@@ -103,6 +123,7 @@ await move(DOWN); assert.equal(focusedLabel(), 'Precisam de atenção'); key(OK)
 rows = opts('ct-library').map(label);
 same(rows, ['Buscar jogo', 'Mostrar', 'Buscar jogos instalados', 'Beta'], 'só os que precisam de atenção');
 assert.equal(focusedLabel(), 'Mostrar', 'o foco volta ao controle de onde saiu');
+assert.equal(document.body.querySelector('.ct-count').textContent, '1 jogo de 3 · 1 precisa de atenção');
 await goTo('Mostrar'); key(OK); await settle(); await move(DOWN); key(OK); await settle(); // Jogos locais
 assert.equal(opts('ct-library').map(label).includes('Gamma'), false, 'jogos locais não trazem os da Steam');
 await goTo('Mostrar'); key(OK); await settle(); key(UP, {}); key(UP); key(UP); key(OK); await settle(); // volta para Todos
@@ -302,6 +323,26 @@ await closeAll();
 pcA = pc(); await open(pcA, 'add');
 await goTo('Importar ficha pronta (.json)'); paths.queue.push('D:\\Fichas\\jogo.json'); key(OK); await settle();
 assert.equal(paths.asked.at(-1).kind, 'manifest'); same(pcA.writes().at(-1).payload, { manifest: 'D:\\Fichas\\jogo.json' });
+await closeAll();
+
+// ---- Avisos da busca: uma linha só; o texto em português corrente só abre quando se confirma --------------------------------------------
+pcA = pc(); pcA.notes = ['Steamworks Common Redistributables: componente/aplicativo fora da biblioteca de jogos', 'Outro App: componente/aplicativo fora da biblioteca de jogos'];
+pcA.games[0].enabled = false; await open(pcA);
+assert.ok(!$('ct-library').textContent.includes('componente/aplicativo'), 'o aviso cru do servidor não aparece na lista');
+assert.equal(document.body.querySelector('.ct-notes'), null, 'não sobra bloco de texto no rodapé da lista');
+assert.equal($('ct-ignored').hidden, false); assert.ok(opts('ct-library').map(label).includes('2 itens ignorados'), 'os avisos viram uma linha: N itens ignorados');
+assert.ok(rowOf('Alpha').querySelector('.ct-badge.muted').textContent === 'Oculto', 'jogo oculto tem etiqueta própria');
+await goTo('2 itens ignorados'); assert.equal(focusedLabel(), '2 itens ignorados', 'descendo da lista se chega à linha de itens ignorados');
+key(UP); assert.equal(focusedLabel(), 'Gamma', 'subir volta ao último jogo'); key(DOWN);
+key(OK); await settle();
+const ignoredText = [...document.body.querySelectorAll('.ct-text')].at(-1);
+assert.ok(ignoredText.textContent.includes('Steamworks Common Redistributables') && ignoredText.textContent.includes('Outro App'), 'a lista diz quais itens foram ignorados');
+assert.ok(ignoredText.textContent.includes('não são jogos') && !ignoredText.textContent.includes('componente/aplicativo fora'), 'em português simples');
+assert.equal(ui.depth(), 2, 'abre por cima, sem sair da Central');
+key(BACK); await settle(); assert.equal(ui.depth(), 1); assert.equal(focusedLabel(), '2 itens ignorados', 'voltar devolve o foco à linha');
+// Um aviso só usa o singular, e aviso que não é de componente aparece como veio
+pcA.notes = ['Pasta X: sem permissão']; await settle(); C.adopt(pcA.snapshot()); await settle();
+assert.ok(opts('ct-library').map(label).includes('1 item ignorado'));
 await closeAll();
 
 // ---- Regras gerais ----------------------------------------------------------------------------------------------------------------------------

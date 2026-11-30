@@ -33,7 +33,9 @@ var SPCentral = (function () {
     // Configurações do PC (fase 4): leituras e gravações pequenas; instalação, reinício e consulta de versão demoram um pouco mais.
     if (/^\/api\/hub\/(pc-settings|setup|activity|streemu(\/[a-z]+)?|diagnostics|controller-capture(\/cancel)?|update\/ack)$/.test(path) || /^\/api\/pc-settings\/trial(\/(confirm|revert))?$/.test(path)) return 15000;
     if (/^\/api\/hub\/(update|update\/check|update\/apply|restart|quit)$/.test(path) || path === '/api/hub/diagnostics/open' || path === '/api/local-pairing' || path === '/api/hub/samsung-hint/dismiss') return 30000;
-    if (/^\/api\/games\/[^/]+\/settings$/.test(path)) return 15000;
+    if (/^\/api\/games\/[^/]+\/settings$/.test(path) || path === '/api/displays/game') return 15000;
+    // Mover o jogo de tela leva o launcher junto e devolve o foco ao jogo: pode demorar alguns segundos.
+    if (/^\/api\/games\/[^/]+\/move-to-display$/.test(path)) return 30000;
     return undefined;
   }
   function call(path, payload) { return cfg.api(path, payload, limitFor(path)); }
@@ -167,6 +169,63 @@ var SPCentral = (function () {
     return s.done;
   }
 
+  // Mover o jogo em execução para outra tela (botão Tela do topo do launcher). Lê /api/displays/game, mostra as telas com a atual marcada
+  // e, ao confirmar, chama /api/games/{jogo}/move-to-display. Fecha depois de mover (o PC esconde o launcher e entrega o foco ao jogo).
+  // Devolve true se algum movimento deu certo.
+  function chooseDisplay(options) {
+    options = options || {};
+    var data = null, moved = false;
+    var s = screen({ id: 'central-displays', title: 'Mover o jogo de tela', subtitle: 'Escolha onde o jogo deve aparecer.', small: true, className: 'ct-displays', origin: options.origin });
+    var list = s.useList({ ariaLabel: 'Telas do PC', pageSize: 4, onPick: function (item) { pick(item); } });
+    s.body.appendChild(list.el);
+    function paint() {
+      // Sem jogo aberto não há o que mover: a lista fica vazia e o aviso explica.
+      var shown = data && data.running ? data.displays || [] : [];
+      list.setItems(shown.map(function (d) { return { id: d.id, label: d.label || 'Tela', checked: !!d.current }; }));
+      // Etiquetas depois do nome: Atual, Principal, TV. O ✓ da lista já marca a escolhida; a etiqueta diz o mesmo em palavras.
+      Array.prototype.forEach.call(list.el.querySelectorAll('button'), function (b) {
+        var d = null; shown.forEach(function (x) { if (String(x.id) === b.getAttribute('data-item')) d = x; });
+        if (!d) return;
+        var badges = make('span', 'ct-badges');
+        if (d.current) badges.appendChild(make('span', 'ct-badge now', 'Jogo aqui'));
+        if (d.primary) badges.appendChild(make('span', 'ct-badge', 'Principal'));
+        if (d.tv) badges.appendChild(make('span', 'ct-badge tv', 'TV'));
+        b.appendChild(badges);
+      });
+    }
+    function read() {
+      return call('/api/displays/game').then(function (result) {
+        data = result || { displays: [], running: null }; s.say(''); paint();
+        var current = (data.displays || []).filter(function (d) { return d.current; })[0], first = (data.displays || [])[0];
+        if (!data.running) s.say('Nenhum jogo está aberto agora.');
+        else if (!(data.displays || []).length) s.say('O PC não informou nenhuma tela.', true);
+        else list.select((current || first).id, true);
+      });
+    }
+    function pick(item) {
+      if (!data || !data.running) return;
+      var d = (data.displays || []).filter(function (x) { return String(x.id) === String(item.id); })[0];
+      if (!d) return;
+      if (d.current) { s.say('O jogo já está nesta tela.'); return; }
+      s.work(function () {
+        return call('/api/games/' + encodeURIComponent(data.running) + '/move-to-display', { display: d.id }).then(function () {
+          moved = true;
+          // Relê para marcar a tela nova; se a leitura falhar, marca na mão (o movimento já deu certo).
+          return call('/api/displays/game').then(function (result) { data = result || data; }, function () {
+            data.displays = (data.displays || []).map(function (x) { return Object.assign({}, x, { current: String(x.id) === String(d.id) }); });
+          }).then(function () {
+            // O PC esconde o launcher e devolve o foco ao jogo: o seletor fecha para não reaparecer velho na próxima abertura.
+            s.close(true);
+          });
+        });
+      }, 'Movendo…');
+    }
+    s.actions([{ pad: 'confirm', label: 'Mover para esta tela', onClick: function () { var item = list.selected(); if (item) { sound('confirm'); pick(item); } } },
+      { pad: 'back', label: 'Fechar', onClick: function () { s.back(); } }]);
+    s.work(read, 'Lendo as telas…');
+    return s.done.then(function () { return moved; });
+  }
+
   // Lista de textos (plataformas, estúdios, editoras, gêneros). O app monta o ";" que o servidor espera: dentro de um item ele é proibido.
   var MAX_ITEMS = 20, MAX_TOTAL = 1000, MAX_ITEM = 120;
   function joinItems(items) { return items.join('; '); }
@@ -253,7 +312,8 @@ var SPCentral = (function () {
     });
     function paintFooter() {
       var panel = panels[active], own = panel && panel.footer ? panel.footer() : [];
-      var tabsHint = tabs.length > 1 ? [{ pad: 'l1', label: 'Aba anterior', onClick: function () { go(-1); } }, { pad: 'r1', label: 'Próxima aba', onClick: function () { go(1); } }] : [];
+      // L1 e R1 aparecem como um item só: o rodapé fica curto e o símbolo mostra os dois botões.
+      var tabsHint = tabs.length > 1 ? [{ pad: 'l1', pad2: 'r1', label: 'Abas', onClick: function () { go(1); } }] : [];
       s.actions(own.concat(tabsHint, [{ pad: 'back', label: 'Fechar', onClick: function () { s.back(); } }]));
     }
     function show(index, focus, data) {
@@ -284,7 +344,7 @@ var SPCentral = (function () {
 
   var api = {
     configure: configure, register: register, open: open, screen: screen, choose: choose, editItems: editItems,
-    call: call, write: write, load: load, adopt: adopt, settle: settle, snapshot: snapshot, subscribe: subscribe, rows: rows, findGame: findGame, registration: registration,
+    chooseDisplay: chooseDisplay, call: call, write: write, load: load, adopt: adopt, settle: settle, snapshot: snapshot, subscribe: subscribe, rows: rows, findGame: findGame, registration: registration,
     inLibrary: inLibrary, statusOf: statusOf, afterChange: afterChange, formatTime: formatTime, wallpaperCaption: wallpaperCaption, sourceHost: sourceHost,
     safeImage: safeImage, make: make, leaf: leaf, parent: parent, sameFile: sameFile, sound: sound, limitFor: limitFor, joinItems: joinItems, splitItems: splitItems,
     MAX_ITEMS: MAX_ITEMS, MAX_TOTAL: MAX_TOTAL,

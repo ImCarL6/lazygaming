@@ -239,6 +239,7 @@ var runningPlatform = new SimulatedGames(); runningPlatform.Active.Add(new(123, 
 var resumeEnvironment = new SimulatedEnvironment();
 var resumeService = new GameService(fixtureLibrary, runningPlatform, resumeEnvironment);
 await GameMoveTests.Run(Assert);
+await GameDisplayTests.Run();
 await resumeService.Start(existingGame.Id);
 Assert(resumeEnvironment.Active && resumeEnvironment.Preparations == 1 && runningPlatform.LaunchCount == 0, "jogo já aberto prepara TV sem iniciar outra instância");
 var streamCable = new SimulatedEnvironment(); var streamEnvironment = new TransportEnvironment(streamCable);

@@ -97,11 +97,19 @@
   function say(s) { return function (text, error) { s.say(text, error); }; }
 
   // ---- Seções -------------------------------------------------------------------------------------------------------------------
-  var sections = [];
-  function addSection(section) { if (!sections.some(function (x) { return x.id === section.id; })) sections.push(section); }
+  // Ordem da lista: o que se mexe mais vem primeiro. Cada arquivo registra a sua seção; a ordem é decidida aqui, não pela ordem de carga.
+  var ORDER = ['display', 'control', 'folders', 'tv', 'system'], sections = [];
+  function rank(id) { var at = ORDER.indexOf(id); return at === -1 ? ORDER.length : at; }
+  function addSection(section) {
+    if (sections.some(function (x) { return x.id === section.id; })) return;
+    sections.push(section); sections.sort(function (a, b) { return rank(a.id) - rank(b.id); });
+  }
 
   // ---- Pastas e busca (P1 a P6) ---------------------------------------------------------------------------------------
-  var INTERVALS = [1, 5, 15, 30];
+  // 0 = desligada; os demais são os minutos entre uma busca e outra.
+  var AUTO = [0, 1, 5, 15, 30];
+  function autoValue(p) { return p.automatic === false ? 0 : (p.intervalMinutes || 5); }
+  function autoText(m) { return m === 0 ? 'Desligada' : m === 1 ? 'A cada 1 min' : 'A cada ' + m + ' min'; }
   function foldersScreen(origin) {
     var s = form({ id: 'central-folders', title: 'Pastas e busca', subtitle: 'Onde procurar jogos e quando atualizar a biblioteca.', origin: origin, small: false, rows: rows });
     function steamCount() { return (C.snapshot().games || []).filter(function (g) { return g.enabled && g.origin === 'Steam'; }).length; }
@@ -113,9 +121,9 @@
       });
       if (!(state.folders || []).length) out.push({ id: 'nofolder', label: 'Nenhuma pasta adicionada.', hint: '', disabled: true });
       out.push({ id: 'steam', label: 'Buscar na Steam', hint: onOff(p.steam !== false) + (p.steam !== false ? ' · ' + steamCount() + (steamCount() === 1 ? ' jogo' : ' jogos') : ''), onPick: function () { toggleLibrary({ steam: p.steam === false }, 'Busca da Steam atualizada.'); }, onAdjust: function (d) { toggleLibrary({ steam: d > 0 }, 'Busca da Steam atualizada.'); } });
-      out.push({ id: 'auto', label: 'Busca automática', hint: onOff(p.automatic !== false), onPick: function () { toggleLibrary({ automatic: p.automatic === false }, 'Busca automática atualizada.'); }, onAdjust: function (d) { toggleLibrary({ automatic: d > 0 }, 'Busca automática atualizada.'); } });
-      out.push({ id: 'interval', label: 'Procurar a cada', hint: (p.intervalMinutes || 5) + ' min', disabled: p.automatic === false, onPick: askInterval,
-        onAdjust: function (d) { var at = Math.max(0, INTERVALS.indexOf(p.intervalMinutes || 5)), next = INTERVALS[Math.max(0, Math.min(INTERVALS.length - 1, at + d))]; if (next !== p.intervalMinutes) toggleLibrary({ intervalMinutes: next }, 'Intervalo atualizado.'); } });
+      // Uma linha só: desligada ou de quantos em quantos minutos. Grava as duas preferências juntas (automatic + intervalMinutes).
+      out.push({ id: 'auto', label: 'Busca automática', hint: autoText(autoValue(p)), onPick: askAuto,
+        onAdjust: function (d) { var at = AUTO.indexOf(autoValue(p)); if (at === -1) at = AUTO.indexOf(5); var next = AUTO[Math.max(0, Math.min(AUTO.length - 1, at + d))]; if (next !== autoValue(p)) setAuto(next); } });
       out.push({ id: 'scan', label: 'Buscar jogos agora', hint: state.lastScan ? 'Última busca: ' + C.formatTime(state.lastScan) : 'Ainda não realizada', onPick: scan });
       out.push({ id: 'result', label: 'Resultado das buscas', hint: (state.notes || []).length ? (state.notes || []).length + (state.notes.length === 1 ? ' aviso' : ' avisos') : 'Sem avisos', onPick: results });
       return out;
@@ -159,10 +167,14 @@
         return saveLibrary(change, function (now) { return Object.keys(change).every(function (k) { return now.preferences[k] === change[k]; }); }).then(function () { C.afterChange(); s.say(text); });
       }, 'Salvando…');
     }
-    function askInterval() {
-      var current = (C.snapshot().preferences || {}).intervalMinutes || 5;
-      C.choose({ title: 'Procurar a cada', origin: Ui.config.current(), selected: current, options: INTERVALS.map(function (m) { return { id: m, label: m + (m === 1 ? ' minuto' : ' minutos'), checked: m === current }; }) }).then(function (minutes) {
-        if (minutes && minutes !== current && !s.closed) toggleLibrary({ intervalMinutes: minutes }, 'Intervalo atualizado.'); else s.rowList.focus();
+    function setAuto(minutes) {
+      toggleLibrary(minutes === 0 ? { automatic: false } : { automatic: true, intervalMinutes: minutes }, 'Busca automática atualizada.');
+    }
+    function askAuto() {
+      var current = autoValue((C.snapshot() || {}).preferences || {});
+      C.choose({ title: 'Busca automática', subtitle: 'Com que frequência o ' + C.config.brand + ' procura jogos novos.', origin: Ui.config.current(), selected: current,
+        options: AUTO.map(function (m) { return { id: m, label: autoText(m), checked: m === current }; }) }).then(function (minutes) {
+        if (minutes !== null && minutes !== undefined && minutes !== current && !s.closed) setAuto(minutes); else s.rowList.focus();
       });
     }
     function scan() {
