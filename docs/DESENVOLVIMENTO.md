@@ -49,6 +49,8 @@ README, arquitetura, controles e este guia são públicos. `AGENTS.md`, estado o
 
 CI Windows usa permissões somente de leitura: restaura dependências, audita o índice, obtém runtime com checksum, compila, executa testes isolados e verifica a publicação PC. Não instala, assina, distribui executáveis ou faz deploy. Uma execução verde remota é evidência distinta do teste local.
 
+O CI roda uma vez por mudança: no pull request (não no push do branch) e no push da `main`. Tag não dispara o CI, porque o `release.yml` já roda a suíte inteira antes de montar o pacote. `tests/release-pipeline.mjs` trava esses gatilhos.
+
 ## Aceite antes de instalar esta reorganização
 
 Conferir navegação PC/Samsung, microfone USB/BT completo, fallback Create+Options no BT básico, movimento e pressão de um/dois dedos, perda/retorno de foco, desconexão/reconexão, abertura/retorno e restauração de sessão Cabo/Stream. Jogos com entrada em background continuam sem isolamento universal. A execução física desta rodada é pendente até registro explícito no estado local.
