@@ -24,7 +24,7 @@ async function call(route, payload, headers = {}) {
     headers: { 'Content-Type': 'application/json', ...headers }, body: payload === undefined ? undefined : JSON.stringify(payload) });
   const text = await response.text();
   let data; try { data = JSON.parse(text); } catch { data = { text }; }
-  return { status: response.status, data };
+  return { status: response.status, data, response };
 }
 function signed(route, payload, overrides = {}) {
   const time = overrides['X-SP-Time'] || String(Date.now()), nonce = randomBytes(16).toString('hex'), body = payload === undefined ? '' : JSON.stringify(payload);
@@ -131,6 +131,10 @@ try {
   assert.ok(starts.every(s => s.status === 200));
   assert.equal((await api('/api/status')).data.simulatedLaunches, 1, 'oito comandos abrem uma única instância');
   assert.equal((await api('/api/games/wilds/move-to-tv', {})).data.moved, true);
+  // Regressão (2026-11-30): a rota voltava 200 sem corpo nem Content-Type (lambda async resolvia para RequestDelegate e descartava o resultado).
+  const screens = await call('/api/displays/game', undefined, signed('/api/displays/game'));
+  assert.equal(screens.status, 200); assert.match(screens.response.headers.get('content-type') || '', /^application\/json/, 'lista de telas do jogo traz JSON');
+  assert.equal(screens.data.running, 'wilds', 'lista de telas diz qual jogo está aberto'); assert.ok(screens.data.displays.length > 0 && screens.data.displays.every(d => d.id && d.label));
   assert.equal((await api('/api/status')).data.simulatedLaunches, 1, 'reparo autenticado move sem duplicar jogo');
   assert.equal((await api('/api/displays', { monitorsEnabled: false })).data.sessionActive, true);
   assert.equal((await api('/api/displays', { monitorsEnabled: true })).data.monitorsEnabled, true);
