@@ -87,7 +87,7 @@ static class PcCompatibilityTests
             Check(library.Games.Count==1,"accented OneDrive-style folder deduplicates manual and automatic registrations");
             var launch=WindowsGames.LaunchInfo(library.Games.Single());
             Check(launch.FileName==exe && launch.WorkingDirectory==installed && !launch.UseShellExecute && launch.ArgumentList.Count==0,"spaces, ampersands and quotes remain literal executable paths");
-            var preferences=new PcPreferenceStore(data);var saved=new PcPreferences(ControllerSource:"xinput",SetupCompleted:true);preferences.Save(saved);
+            var preferences=new PcPreferenceStore(data);var saved=new PcPreferences(ControllerSource:"xinput",SetupCompleted:true);preferences.Save(saved);saved=preferences.Current;   // com a revisão que o registro contou
             using(var locked=new FileStream(Path.Combine(data,"pc-settings.json"),FileMode.Open,FileAccess.Read,FileShare.None)) {
                 refused=false;try{preferences.Save(saved with{Enabled=false});}catch(Exception e) when(e is IOException or UnauthorizedAccessException){refused=true;}
                 Check(refused && preferences.Current==saved,"file lock reports failure without changing confirmed in-memory preferences");

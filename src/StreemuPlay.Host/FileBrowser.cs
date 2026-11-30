@@ -94,6 +94,9 @@ public sealed class FileBrowser
     readonly Func<string, string?> linkTarget;
     readonly Func<string, CancellationToken, IEnumerable<FileSystemInfo>> enumerate;
     readonly SemaphoreSlim gate;
+    // Fila só do "lembrar a pasta": uma de cada vez e com espera curta. Ela é pequena e roda depois que a pessoa escolheu; leituras lentas
+    // das vagas acima não podem derrubá-la com 429 (o último local e os recentes se perderiam em silêncio).
+    readonly SemaphoreSlim rememberGate = new(1, 1);
     readonly object stateLock = new();
 
     public FileBrowser(string dataDirectory, Func<IEnumerable<string>>? gameFolders = null, Func<string?>? steamPath = null, FileBrowserHooks? hooks = null)
@@ -168,15 +171,17 @@ public sealed class FileBrowser
     // ---- Limite de tempo e de chamadas ao mesmo tempo -----------------------------------------------------------------
     // Uma chamada presa do Windows não para quando o prazo acaba; por isso ela continua segurando a sua vaga até terminar,
     // e só poucas rodam juntas. Passou do prazo, a pessoa recebe uma mensagem e pode voltar.
-    async Task<T> Limited<T>(Func<CancellationToken, T> work, CancellationToken cancellation)
+    async Task<T> Limited<T>(Func<CancellationToken, T> work, CancellationToken cancellation, SemaphoreSlim? slot = null, bool queue = false)
     {
-        if (!await gate.WaitAsync(0, cancellation)) throw new FileBrowserException("busy", "O PC ainda está lendo outra pasta. Aguarde um instante e tente de novo.", 429);
+        var semaphore = slot ?? gate;
+        // Leituras: sem vaga, recusa na hora (429). Fila curta (queue): espera até o prazo antes de recusar.
+        if (!(queue ? await semaphore.WaitAsync(hooks.Timeout, cancellation) : await semaphore.WaitAsync(0, cancellation))) throw new FileBrowserException("busy", "O PC ainda está lendo outra pasta. Aguarde um instante e tente de novo.", 429);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(hooks.Timeout);
         var token = limit.Token;
         var task = Task.Run(() => {
             try { return work(token); }
-            finally { gate.Release(); }
+            finally { semaphore.Release(); }
         });
         var winner = await Task.WhenAny(task, Task.Delay(hooks.Timeout, cancellation));
         if (winner != task) {
@@ -361,7 +366,7 @@ public sealed class FileBrowser
                 }
                 return true;
             } catch (Exception e) when (e is not OperationCanceledException) { throw Translate(e); }
-        }, cancellation);
+        }, cancellation, rememberGate, queue: true);
     }
 
     public void ClearRecent()

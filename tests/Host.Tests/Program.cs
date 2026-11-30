@@ -6,7 +6,7 @@ if (args.Contains("--verify-catalog-live")) { await GameCatalogTests.Live(); ret
 if (args.Contains("--verify-catalog")) { await GameCatalogTests.Run(); return; }
 if (args.Contains("--verify-library")) {
     await LibraryMetadataTests.Run(); await GameCatalogTests.Run(); await WallpaperTests.Run(); await LocalGameTests.Run();
-    await LaunchChoiceTests.Run(); await HubLibraryTests.Run(); await FileBrowserTests.Run(); CentralLibraryTests.Run(); await LaunchIsolationTests.Run(); await ProcessExitTests.Run(); return;
+    await LaunchChoiceTests.Run(); await HubLibraryTests.Run(); await FileBrowserTests.Run(); CentralLibraryTests.Run(); await PcSettingsTrialTests.Run(); await LaunchIsolationTests.Run(); await ProcessExitTests.Run(); return;
 }
 if (args.Contains("--verify-streemu")) { StreemuBridgeTests.Run(); await StreemuPonteTests.Run(); await StreemuCastTests.Run(); return; }
 if (args.Contains("--verify-migration")) { MigrationTests.Run(); return; }
@@ -14,6 +14,7 @@ if (args.Contains("--verify-update")) { await UpdateTests.Run(); PreferenceSafet
 if (args.Contains("--verify-hub")) { await HubLibraryTests.Run(); return; }
 if (args.Contains("--verify-files")) { await FileBrowserTests.Run(); return; }
 if (args.Contains("--verify-central")) { CentralLibraryTests.Run(); return; }
+if (args.Contains("--verify-trial")) { await PcSettingsTrialTests.Run(); return; }
 if (args.Contains("--process-lifetime-fixture")) { await Task.Delay(1000); Environment.Exit(259); return; }
 if (args.Contains("--runtime-identity-fixture")) { await Task.Delay(30000); return; }
 if (args.Contains("--verify-runtime-identity")) { RuntimeIdentityTests.Run(); return; }
@@ -130,6 +131,7 @@ await LaunchChoiceTests.Run();
 await HubLibraryTests.Run();
 await FileBrowserTests.Run();
 CentralLibraryTests.Run();
+await PcSettingsTrialTests.Run();
 await LaunchIsolationTests.Run();
 await ProcessExitTests.Run();
 using (var dormantBackground = new GameBackground(() => throw new Exception("launcher oculto não consulta jogo"), () => false)) {
@@ -237,6 +239,7 @@ var runningPlatform = new SimulatedGames(); runningPlatform.Active.Add(new(123, 
 var resumeEnvironment = new SimulatedEnvironment();
 var resumeService = new GameService(fixtureLibrary, runningPlatform, resumeEnvironment);
 await GameMoveTests.Run(Assert);
+await GameDisplayTests.Run();
 await resumeService.Start(existingGame.Id);
 Assert(resumeEnvironment.Active && resumeEnvironment.Preparations == 1 && runningPlatform.LaunchCount == 0, "jogo já aberto prepara TV sem iniciar outra instância");
 var streamCable = new SimulatedEnvironment(); var streamEnvironment = new TransportEnvironment(streamCable);

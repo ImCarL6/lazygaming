@@ -5,7 +5,8 @@ import { readFileSync, existsSync } from 'node:fs';
 const read = file => readFileSync(file, 'utf8');
 const html = read('tv/index.html'), app = read('tv/app.js');
 const onDemand = ['ui-stack.js', 'ui-controls.js', 'keyboard.js', 'keyboard.css', 'file-browser.js', 'file-browser.css',
-  'central.js', 'central-gallery.js', 'central-library.js', 'central-add.js', 'central.css'];
+  'central.js', 'central-gallery.js', 'central-library.js', 'central-add.js', 'central-settings.js', 'central-control.js', 'central-system.js', 'central.css'];
+const centralFiles = ['central', 'central-gallery', 'central-library', 'central-add', 'central-settings', 'central-control', 'central-system'];
 
 // A TV não recebe a interface do controle: nada de referência estática no index.html, nem nas listas de pacote da TV.
 for (const file of onDemand) {
@@ -18,7 +19,14 @@ assert.ok(read('src/StreemuPlay.Host/StreemuPlay.Host.csproj').includes('..\\..\
 const loader = app.slice(app.indexOf('function loadPcUi()'), app.indexOf('// Abre o teclado virtual'));
 for (const file of onDemand) assert.ok(loader.includes("'" + file + "'"), 'app.js carrega ' + file + ' sob demanda');
 assert.ok(/desktop-launcher'\); prepareLauncherSounds\(\); renderPadGlyphs\(null\); loadPcUi\(\);/.test(app), 'só a janela do PC chama loadPcUi');
-assert.equal(app.split('loadPcUi()').length - 1, 4, 'loadPcUi aparece só na definição, na chamada do PC, no navegador de arquivos (pickPath) e na Central (openCentral)');
+assert.equal(app.split('loadPcUi()').length - 1, 6, 'loadPcUi aparece só na definição, na chamada do PC, no navegador de arquivos (pickPath), na Central (openCentral), no Gerenciar este jogo e no botão Tela');
+// Fase 4: as telas de configuração entram depois da Central e do cadastro (central-settings registra a aba; as outras duas só somam seções a ela).
+assert.ok(loader.indexOf("'central-add.js'") < loader.indexOf("'central-settings.js'") && loader.indexOf("'central-settings.js'") < loader.indexOf("'central-control.js'") && loader.indexOf("'central-control.js'") < loader.indexOf("'central-system.js'"), 'central-settings, central-control e central-system carregam nessa ordem');
+assert.ok(/id="openPcSettings"/.test(html) && /id="manageGameSection"[^>]*hidden/.test(html) && /id="manageGame"/.test(html), 'os botões da fase 4 existem e o do jogo nasce escondido');
+assert.ok(/\$\('manageGameSection'\)\) \$\('manageGameSection'\)\.hidden = false;/.test(app), 'o app mostra o Gerenciar este jogo só no bloco do PC');
+assert.ok(/actions: \{\s*review: function \(\) \{ return window\.SPFirstRun \? window\.SPFirstRun\.start\(true\)/.test(app) && /tv: function \(\) \{ return window\.SPFirstRun \? window\.SPFirstRun\.openTv\(\)/.test(app), 'a Central chama a configuração inicial e o passo a passo da TV que já existem');
+// L9: no launcher do PC, endereço e código saem da tela de conexão; a da TV continua igual (os campos existem e só o bloco do PC os esconde).
+assert.ok(/\['addressRow', 'codeRow', 'find', 'pair'\]\.forEach\(function \(id\) \{ if \(\$\(id\)\) \$\(id\)\.hidden = true; \}\);/.test(app), 'o launcher do PC esconde endereço, código, buscar e conectar');
 assert.ok(/async function openCentral\([^)]*\) \{\s*if \(!\(await loadPcUi\(\)\) \|\| typeof SPCentral === 'undefined'\) throw Error/.test(app), 'openCentral espera o carregamento e avisa se falhar');
 // O prazo próprio da Central tem que valer de fato: `limit ||` precisa abranger a cadeia inteira de prazos (sem parênteses, qualquer limite virava 25 s).
 assert.ok(/request\(base \+ path, \{ method: method, headers: \{ 'Content-Type': 'application\/json' \}, body: body \|\| undefined \}, limit \|\| \(\/launcher/.test(app), 'api(path, payload, limit) usa o limite pedido na janela do PC');
@@ -34,11 +42,34 @@ assert.deepEqual(fields.map(f => f.slice(0, 2)), [['gameName', 'text'], ['metada
 assert.ok(fields.every(f => f[2].length > 3));
 assert.ok(!/<input[^>]*type="password"[^>]*data-keyboard/.test(html) && !read('tv/keyboard.js').includes('password'), 'não há modo de senha');
 // Avisos de que a Central exige mouse e teclado.
-assert.ok(/id="openPcHub"[^>]*aria-describedby="openPcHubNote"/.test(html) && /id="openPcHubNote"[^>]*>[^<]*mouse e teclado/.test(html));
+assert.ok(!html.includes('openPcHub') && !html.includes('pcHubSection') && !app.includes('openPcHub') && !app.includes('pcHubSection'), 'a Central do PC no navegador saiu do menu principal e vive em Configurações avançadas');
 assert.ok(/id="advCentral"[^>]*aria-describedby="advCentralNote"/.test(html) && /id="advCentralNote"[^>]*>[^<]*mouse e teclado/.test(html));
-assert.ok(read('tv/advanced.js').includes('Ela exige mouse e teclado') && app.includes('Ela exige mouse e teclado'));
+assert.ok(read('tv/advanced.js').includes('Ela exige mouse e teclado'));
+
+// ---- Ordem dos menus (aprovada): Configurações do launcher e Configurações avançadas ---------------------------------------------------
+const section = id => { const at = html.indexOf('<aside id="' + id + '"'); return html.slice(at, html.indexOf('</aside>', at)); };
+const headingsOf = text => [...text.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(m => m[1]);
+const options = section('options');
+assert.deepEqual(headingsOf(options), ['Saída de áudio', 'Monitores do PC', 'Entrada do PC', 'Jogos', 'Transmissão', 'Controle', 'Aparência'], 'Configurações do launcher: áudio, monitores, entrada, jogos, transmissão, controle e configurações, aparência');
+const order = ['id="audio"', 'id="monitorsOff"', 'id="hdmiSection"', 'id="openLibrary"', 'id="openAddGame"', 'id="rescan"', 'id="streamSettings"', 'id="openPcSettings"', 'id="advancedSettings"', 'id="touchpadMode"', 'id="liveBackgroundSection"', 'id="connectionSettings"'];
+const positions = order.map(key => options.indexOf(key));
+assert.ok(positions.every((at, i) => at !== -1 && (i === 0 || at > positions[i - 1])), 'os itens do menu seguem a ordem combinada: ' + order.filter((k, i) => positions[i] === -1).join(', '));
+assert.ok(!/id="refresh"|Atualizar estado/.test(html) && !app.includes("$('refresh')"), 'Atualizar estado saiu (o estado se atualiza sozinho)');
+assert.ok(/<p id="touchpadMode"[^>]*class="setting-note"/.test(options) && /<p id="touchpadStatus"[^>]*class="setting-note"/.test(options) && !/<button[^>]*id="touchpadMode"/.test(options), 'Mouse no touchpad é uma dica de texto, sem botão nem foco');
+assert.ok(options.indexOf('id="touchpadMode"') > options.indexOf('id="openPcSettings"') && options.indexOf('id="touchpadMode"') < options.indexOf('id="liveBackgroundSection"'), 'a dica do touchpad fica na seção de controle e configurações do PC');
+assert.ok(/id="openPcSettings"[^>]*hidden/.test(options) && /id="advancedEntry"[^>]*hidden/.test(options), 'as entradas só do PC nascem escondidas (a TV não as mostra)');
+assert.ok(/\$\('openPcSettings'\)\) \$\('openPcSettings'\)\.hidden = false;/.test(app), 'o bloco do PC mostra Configurações do PC');
+const advanced = section('advanced');
+assert.deepEqual(headingsOf(advanced), ['Controle, telas e som', 'Pastas de jogos', 'TV Samsung', 'Windows e Steam', 'Mais opções'], 'Configurações avançadas: controle, telas e som; pastas; TV Samsung; Windows e Steam; mais opções');
+assert.ok(advanced.indexOf('id="advCentral"') > advanced.indexOf('<h3>Mais opções</h3>'), 'a Central do PC (só mouse) fica em Mais opções');
+
+// ---- Botão Tela no topo, ao lado do volume -------------------------------------------------------------------------------------------------
+const topbar = html.slice(html.indexOf('<header class="topbar">'), html.indexOf('</header>'));
+assert.ok(/id="screenButton" class="volume-chip[^"]*"[^>]*hidden/.test(topbar), 'o botão Tela usa o estilo do chip de volume e nasce escondido');
+assert.ok(topbar.indexOf('id="screenButton"') < topbar.indexOf('id="volumeButton"') && /id="screenChipKey"[^>]*data-pad="action1"/.test(topbar), 'fica ao lado do volume, com o símbolo do Quadrado');
+assert.ok(/displays.{1,3}game.{1,3}hub/.test(app) && (app.match(/move-to-display/g) || []).length === 2, 'as rotas da tela do jogo têm prazo próprio, no PC e no caminho assinado');
 // As telas internas novas nunca usam o seletor do Windows, select nativo nem confirm() do navegador.
-for (const file of ['tv/ui-stack.js', 'tv/ui-controls.js', 'tv/keyboard.js', 'tv/file-browser.js', 'tv/central.js', 'tv/central-gallery.js', 'tv/central-library.js', 'tv/central-add.js']) {
+for (const file of ['tv/ui-stack.js', 'tv/ui-controls.js', 'tv/keyboard.js', 'tv/file-browser.js', ...centralFiles.map(name => 'tv/' + name + '.js')]) {
   const text = read(file);
   assert.ok(!text.includes('/api/hub/pick') && !/createElement\(['"]select['"]\)/.test(text) && !/[^.\w]confirm\(/.test(text.replace(/confirmDialog|Ui\.confirm|\.confirm\b/g, '')), file + ' não usa pick, select nem confirm()');
   assert.ok(!/createElement\(['"]input['"]\)|createElement\(['"]textarea['"]\)/.test(text), file + ': o campo é desenhado, sem <input> em foco');
@@ -67,7 +98,7 @@ assert.deepEqual(render({ adapterId: 'switch-pro', swapConfirmBack: false }), { 
 assert.deepEqual(render(null), { confirm: '✕', back: '○', top: '△', action1: '□', l1: 'L1', r1: 'R1', l2: 'L2', r2: 'R2', menu: 'Options', dpad: 'Direcional' }, 'sem controle conhecido, o padrão é o DualSense');
 // Todo símbolo usado nos componentes é conhecido por renderPadGlyphs.
 const used = new Set([...read('tv/keyboard.js').matchAll(/pad: '(\w+)'/g), ...read('tv/ui-controls.js').matchAll(/pad: '(\w+)'/g), ...read('tv/file-browser.js').matchAll(/pad: '(\w+)'/g),
-  ...['central', 'central-gallery', 'central-library', 'central-add'].flatMap(name => [...read('tv/' + name + '.js').matchAll(/pad: '(\w+)'/g)])].map(m => m[1]));
+  ...centralFiles.flatMap(name => [...read('tv/' + name + '.js').matchAll(/pad: '(\w+)'/g)])].map(m => m[1]));
 assert.deepEqual([...used].filter(k => !['confirm', 'back', 'top', 'action1', 'l1', 'r1', 'l2', 'r2', 'menu', 'dpad'].includes(k)), [], 'o rodapé só usa símbolos que o app sabe desenhar');
 
 console.log('PASS: interface do controle só no PC (sem referência na TV), campos do teclado, avisos da Central, códigos 1001-1007 iguais no C# e no JS e símbolos dos três controles.');

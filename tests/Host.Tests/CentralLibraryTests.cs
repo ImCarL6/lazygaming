@@ -12,7 +12,7 @@ static class CentralLibraryTests
     {
         var root = Path.Combine(Path.GetTempPath(), "sp-central-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        try { Revision(root); Paths(root); }
+        try { Revision(root); Race(root); Paths(root); }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
         Console.WriteLine("PASS: revisão das preferências recusa tela velha sem apagar a alteração nova; cadastro novo recusa rede e caminho especial, e o antigo continua legível.");
     }
@@ -40,6 +40,31 @@ static class CentralLibraryTests
         var legacy = new LibrarySettings(old); Check(legacy.Read().Revision == 0, "arquivo sem revisão vale 0");
         legacy.Save(legacy.Read(), 0); Check(legacy.Read().Revision == 1, "primeira gravação sobre arquivo antigo");
         Check(JsonDocument.Parse(File.ReadAllText(Path.Combine(old, "library", "settings.json"))).RootElement.TryGetProperty("Revision", out _), "revisão gravada no arquivo");
+    }
+
+    // Várias gravações com a MESMA revisão lida, ao mesmo tempo, na mesma instância e em instâncias diferentes: só uma pode vencer.
+    // Ler, comparar a revisão e gravar acontecem sob um trinco só; sem ele duas passariam na comparação e uma apagaria a outra em silêncio.
+    static void Race(string root)
+    {
+        var data = Path.Combine(root, "race"); var games = Path.Combine(root, "jogos-race"); Directory.CreateDirectory(games);
+        var shared = new LibrarySettings(data);
+        shared.Save(new LibraryPreferences([new(games)], Steam: false), 0);
+        for (var round = 0; round < 20; round++) {
+            var read = shared.Read(); var wins = 0; var stale = 0; var other = new List<string>();
+            using var barrier = new Barrier(8);
+            var threads = Enumerable.Range(0, 8).Select(i => new Thread(() => {
+                var target = i % 2 == 0 ? shared : new LibrarySettings(data);   // instância própria: o trinco tem que valer entre elas
+                barrier.SignalAndWait();
+                try { target.Save(read with { IntervalMinutes = new[] { 1, 15, 30 }[i % 3] }, read.Revision); Interlocked.Increment(ref wins); }
+                catch (StaleRevisionException) { Interlocked.Increment(ref stale); }
+                catch (Exception e) { lock (other) other.Add(e.GetType().Name + ": " + e.Message); }
+            })).ToArray();
+            foreach (var t in threads) t.Start();
+            foreach (var t in threads) t.Join();
+            Check(other.Count == 0, "gravação concorrente falhou por outro motivo: " + string.Join("; ", other));
+            Check(wins == 1 && stale == 7, "com a mesma revisão lida só uma gravação vence (venceram " + wins + ", recusadas " + stale + ")");
+            Check(shared.Read().Revision == read.Revision + 1, "e a revisão avança uma vez só");
+        }
     }
 
     static void Paths(string root)

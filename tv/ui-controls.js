@@ -152,7 +152,7 @@
   }
 
   // ---- Rodapé de botões --------------------------------------------------------------------------------------------
-  // actions: [{ pad: 'confirm'|'back'|'action1'|'top'|'l1'|'r1'|'l2'|'r2'|'menu'|'dpad', label, onClick }].
+  // actions: [{ pad: 'confirm'|'back'|'action1'|'top'|'l1'|'r1'|'l2'|'r2'|'menu'|'dpad', pad2 (opcional, um segundo símbolo), label, onClick }].
   // Os símbolos vêm de renderPadGlyphs, que já respeita o controle em uso e a troca confirmar/voltar.
   function footer(actions) {
     var el = make('div', 'ui-footer'); el.setAttribute('role', 'toolbar');
@@ -162,7 +162,10 @@
         // Todo atalho tem botão: clicar faz o mesmo que apertar o botão do controle.
         var b = make('button', 'ui-hint'); b.tabIndex = -1; b.type = 'button';
         var glyph = make('span', 'ui-hint-glyph'); glyph.setAttribute('data-pad', action.pad);
-        b.appendChild(glyph); b.appendChild(make('span', 'ui-hint-label', action.label));
+        b.appendChild(glyph);
+        // Dois botões que fazem a mesma coisa (L1/R1 nas abas) viram um item só, com os dois símbolos.
+        if (action.pad2) { var second = make('span', 'ui-hint-glyph'); second.setAttribute('data-pad', action.pad2); b.appendChild(second); }
+        b.appendChild(make('span', 'ui-hint-label', action.label));
         if (action.disabled) b.disabled = true;
         b.onmousedown = function (event) { fire(event); };
         b.onclick = function () { if (action.onClick && !b.disabled) action.onClick(); };

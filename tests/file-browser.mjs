@@ -29,7 +29,7 @@ function pc(extra = {}) {
       if (state.fail) throw state.fail;
       if (path === '/api/files/places') return JSON.parse(JSON.stringify({ ...places, hasRecent: places.hasRecent && !state.cleared }));
       if (path === '/api/files/recent/clear') { state.cleared++; return { cleared: true }; }
-      if (path === '/api/files/remember') { state.remembered.push(payload); return { saved: true }; }
+      if (path === '/api/files/remember') { if (extra.rememberFails) throw Object.assign(Error('O PC ainda está lendo outra pasta.'), { status: 429, code: 'busy' }); state.remembered.push(payload); return { saved: true }; }
       if (path === '/api/files/preview') { state.previews.push(payload.path); if (extra.previewFails) throw Object.assign(Error('Este formato não tem prévia aqui.'), { status: 415 }); return { type: 'image/jpeg', data: 'QUJD', width: 4, height: 3 }; }
       if (path === '/api/files/list') {
         const node = tree[payload.path]; if (!node) throw Object.assign(Error('Essa pasta não existe mais. Volte e escolha outra.'), { status: 404 });
@@ -106,6 +106,12 @@ key(OK); await settle();
 assert.equal(session.value, 'D:\\Jogos', 'confirmar em "Usar esta pasta" devolve a pasta aberta');
 same(session.state.remembered, [{ path: 'D:\\Jogos', kind: 'folder' }], 'a escolha vira recente');
 assert.equal(ui.depth(), 0);
+// Guardar o recente falhou (PC ocupado): a escolha vale do mesmo jeito, mas a falha não some em silêncio: vai para o diagnóstico.
+const reports = []; ctx.SPDiagnostics = { report: (code, error) => reports.push([code, error && error.message]) };
+session = await openFolder({ rememberFails: true }); key(OK); await settle();
+assert.equal(session.value, 'D:\\Jogos', 'a escolha vale mesmo sem guardar o recente'); assert.equal(session.state.remembered.length, 0);
+assert.deepEqual(reports, [['file-browser-remember-failed', 'O PC ainda está lendo outra pasta.']], 'a falha ao guardar o recente é registrada no diagnóstico');
+delete ctx.SPDiagnostics;
 session = await openFolder(); key(ACTION1, { repeat: true }); assert.equal(ui.depth(), 1, '□/X/Y repetido não escolhe'); key(ACTION1); await settle(); assert.equal(session.value, 'D:\\Jogos', 'o atalho escolhe a pasta aberta');
 session = await openFolder(); hint('Usar esta pasta').click(); await settle(); assert.equal(session.value, 'D:\\Jogos', 'o botão do rodapé faz o mesmo');
 session = await openFolder(); key(MENU); await settle(); assert.equal(session.value, null, 'menu cancela'); assert.equal(ui.depth(), 0);

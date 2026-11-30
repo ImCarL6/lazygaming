@@ -22,6 +22,8 @@ static class PreferenceSafetyTests
                 "ControllerSource" => "xinput", "TvAddress" => "192.168.7.42",
                 _ => "valor-" + p.Name };
             if (type == typeof(ControllerOptions)) return new ControllerOptions(Sensitivity: 1700);
+            // Contador de revisão (fase 4): quem controla é o armazenamento, que o sobe a cada mudança de campo editável.
+            if (type == typeof(int) && p.Name == "Revision") return 7;
             throw new Exception("Campo novo sem cobertura em FullProfile: " + p.Name + " (" + p.ParameterType.Name + "). Ensine o teste a preenchê-lo.");
         }).ToArray();
         var profile = (PcPreferences)Constructor.Invoke(args);
@@ -32,7 +34,7 @@ static class PreferenceSafetyTests
         .Where(p => Parameters.Contains(p.Name));
     static void SameFields(PcPreferences expected, PcPreferences actual, string what, params string[] except) {
         foreach (var field in Fields()) {
-            if (except.Contains(field.Name)) continue;
+            if (except.Contains(field.Name) || field.Name == "Revision") continue;   // a revisão é do armazenamento, não do que a tela mandou
             var a = JsonSerializer.Serialize(field.GetValue(expected)); var b = JsonSerializer.Serialize(field.GetValue(actual));
             Check(a == b, $"{what}: campo {field.Name} mudou ({a} -> {b})");
         }
@@ -54,7 +56,7 @@ static class PreferenceSafetyTests
             var store = new PcPreferenceStore(root);
             store.Save(profile);
             SameFields(profile, new PcPreferenceStore(root).Current, "ida e volta");
-            Check(new PcPreferenceStore(root).Current == profile, "igualdade do registro continua valendo");
+            Check(new PcPreferenceStore(root).Current == profile with { Revision = store.Current.Revision } && store.Current.Revision > 0, "igualdade do registro continua valendo");
 
             store.SetEnabled(true);
             SameFields(profile, store.Current, "SetEnabled", "Enabled"); Check(store.Current.Enabled, "SetEnabled liga");

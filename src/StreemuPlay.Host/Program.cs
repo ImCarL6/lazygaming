@@ -258,6 +258,8 @@ using var background = new GameBackground(() => test ? 0 : WindowFocus.GameWindo
 var launcher = new LauncherState();
 var controllerKeys = new ControllerKeys();
 var games = new GameService(library, platform, environment);
+games.DisplayMoved = screen => desktop.PinToScreen(screen?.Bounds);
+games.GameEnded = () => desktop.PinToScreen(null);
 using var feedback = test ? null : new ControllerFeedback();
 var dependencyNotices = new NoticePolicy();
 var controllerDiagnosticGate = new object();
@@ -272,7 +274,7 @@ var hosts = addresses.Select(a => a.Address.ToString()).Append("localhost").Appe
 app.Use(async (ctx, next) => {
     var path = ctx.Request.Path.Value ?? "";
     var operation = ctx.Request.Method == "POST" && System.Text.RegularExpressions.Regex.IsMatch(path,
-        @"^/api/(games/[^/]+/(start|stop|move-to-tv)|audio|displays|library/refresh|hub/(scan|setup|settings|tv-install|restart))$")
+        @"^/api/(games/[^/]+/(start|stop|move-to-tv|move-to-display)|audio|displays|library/refresh|hub/(scan|setup|settings|tv-install|restart))$")
         ? diagnostics.Begin(ctx.Request.Method + " " + path) : null;
     bool completed = false, expectedCancellation = false;
     try {
@@ -347,6 +349,8 @@ app.MapPost("/api/diagnostics/report", (HttpContext ctx) => {
     diagnostics.Record("frontend", Text("code"), true, detail: new { source = Text("source"), message = Text("message"), stack = Text("stack"), file = Text("file"), line = Text("line"), viewport = Text("viewport"), browser = Text("browser") });
     return Results.Ok(new { saved = diagnostics.Available });
 });
+// Resumo para a Central do controle (plano do controle, L7): quantos problemas esta execução registrou, sem abrir nada nem gerar relatório.
+app.MapGet("/api/hub/diagnostics", () => Results.Ok(new { available = diagnostics.Available, issues = diagnostics.IssueCount, version = AppVersion.CurrentText }));
 app.MapPost("/api/hub/diagnostics/open", () => {
     if (!diagnostics.Available) throw new InvalidOperationException("Não foi possível gravar os relatórios neste PC. Confira o espaço livre e as permissões do seu usuário.");
     var report = diagnostics.Export();
@@ -499,6 +503,11 @@ pcHub.Map(app, artwork, hubSession, port);
 // Navegador de pastas e arquivos do controle (fase 2). Só a janela do PC (cookie sp-desktop); a chave da TV e a Central web não entram.
 var fileBrowser = new FileBrowser(data, () => library.Settings.Read().Folders.Where(f => f.Enabled).Select(f => f.Path), () => library.SteamPath);
 FileBrowserRoutes.Map(app, fileBrowser, ctx => desktop.Authenticate(ctx.Request.Cookies["sp-desktop"] ?? ""), port);
+// Teste com volta automática do tipo de controle e de confirmar/voltar. O que ficou pendente num fechamento é desfeito já na abertura.
+var pcTrial = new PcSettingsTrial(pcPreferences, data, () => environment.Active ? "Encerre a sessão antes de alterar a configuração do PC." : null);
+pcTrial.Recover();
+app.Lifetime.ApplicationStopping.Register(pcTrial.Dispose);
+PcSettingsTrialRoutes.Map(app, pcTrial, ctx => desktop.Authenticate(ctx.Request.Cookies["sp-desktop"] ?? ""), port);
 // Transmitir no Streemu pela TV e pela janela do PC (P5). Sem ponte (teste automático) o estado diz "indisponível" e a interface não mostra nada.
 var streemuCast = new StreemuCast(streemuBridge, games.RunningPid);
 app.MapGet("/api/streemu", () => Results.Ok(streemuCast.State()));
@@ -568,7 +577,9 @@ app.MapGet("/api/hub/controller", () => Results.Ok(new {
 }));
 app.MapPost("/api/hub/pc-settings", async (HttpContext ctx) => {
     // Só os campos enviados mudam; o resto (inclusive AutoUpdate, que tem endpoint próprio) fica como está.
+    // `revision` (a que a tela leu) é conferida; sem ela o pedido vale como antes (o app antigo da TV não a conhece).
     var body = (string)ctx.Items["body"]!;
+    PcPreferenceMerge.RequireFresh(pcPreferences.Current, body);
     PcPreferenceMerge.Apply(pcPreferences.Current, body);
     await pcHub.Index(() => {
         if (environment.Active) throw new InvalidOperationException("Encerre a sessão antes de alterar a configuração do PC.");
@@ -577,7 +588,7 @@ app.MapPost("/api/hub/pc-settings", async (HttpContext ctx) => {
             throw new InvalidOperationException("A tela escolhida está desconectada.");
         if (!test && value.AudioDeviceId is { Length: > 0 } and not "keep" && !Audio.List().Any(d => d.Id == value.AudioDeviceId))
             throw new InvalidOperationException("A saída de áudio está desconectada.");
-        pcPreferences.Update(c => PcPreferenceMerge.Apply(c, body));
+        pcTrial.UpdateFromHub(body);   // confere a revisão e, com um teste de controle pendente, recusa mudar os campos dele (409)
     });
     return Results.Ok(pcPreferences.Current);
 });
@@ -856,13 +867,26 @@ app.MapPost("/api/games/{id}/move-to-tv", async (string id, HttpContext ctx) => 
     await games.MoveToTv(id, ctx.RequestAborted);
     return Results.Ok(new { moved = true });
 });
+// Telas onde o jogo pode ficar e onde ele está agora. Mesma autenticação das rotas vizinhas (sessão da TV assinada ou launcher local).
+app.MapGet("/api/displays/game", async (HttpContext ctx) => Results.Ok(await games.ListDisplays(ctx.RequestAborted)));
+app.MapPost("/api/games/{id}/move-to-display", async (string id, HttpContext ctx) => {
+    RequireActivity();
+    if (preview) return Results.Conflict(new { error = "A prévia não move jogos reais." });
+    using var body = JsonDocument.Parse((string)ctx.Items["body"]!);
+    var display = body.RootElement.ValueKind == JsonValueKind.Object && body.RootElement.TryGetProperty("display", out var chosen) && chosen.ValueKind == JsonValueKind.String ? chosen.GetString() : null;
+    if (string.IsNullOrWhiteSpace(display)) return Results.BadRequest(new { error = "Escolha a tela de destino." });
+    // Pedido local espera os botões soltos antes de esconder o painel (como em /focus); o da TV não espera.
+    bool local = ctx.Connection.RemoteIpAddress is { } origin && IPAddress.IsLoopback(origin);
+    await games.MoveToDisplay(id, display, test ? null : () => desktop.Hide(local), ctx.RequestAborted);
+    return Results.Ok(new { moved = true, display });
+});
 app.MapPost("/api/games/{id}/start", async (string id, HttpContext ctx) => { if (preview) return Results.Conflict(new { error = "A prévia não inicia jogos." });
     RequireActivity();
     using var body = JsonDocument.Parse((string)ctx.Items["body"]!);
     var mode = body.RootElement.TryGetProperty("mode", out var selectedMode) ? selectedMode.GetString() ?? "" : "cable";
     Presentation.Validate(mode, mode == "stream" && (await StreamStatus()).Available);
     if (!test && desktop.Visible && ctx.Connection.RemoteIpAddress is { } localInput && IPAddress.IsLoopback(localInput)) await desktop.WaitForControllerRelease();
-    if (!test && ctx.Connection.RemoteIpAddress is { } tvInput && !IPAddress.IsLoopback(tvInput)) await desktop.Hide(false);
+    if (!test && ctx.Connection.RemoteIpAddress is { } tvInput && !IPAddress.IsLoopback(tvInput)) await desktop.Hide(false, returnToPrevious: false);
     await games.Start(id, mode, body.RootElement.TryGetProperty("choice", out var choice) ? choice.GetString() : null);
     return Results.Ok(new { accepted = true }); });
 app.MapPost("/api/games/{id}/stop", async (string id, HttpContext ctx) =>
@@ -1007,7 +1031,7 @@ public static class RequestErrors {
     const string Malformed = "O PC não entendeu o pedido. Atualize o aplicativo e tente de novo.";
     const string Unexpected = "O PC encontrou um erro inesperado. Tente de novo; se repetir, reconecte ao PC.";
     static bool FromJson(Exception e) => e.TargetSite?.DeclaringType?.Namespace?.StartsWith("System.Text.Json", StringComparison.Ordinal) == true;
-    public static string? Code(Exception e) => e is CloseRefusedException ? CloseRefusedException.Code : e is StaleRevisionException ? StaleRevisionException.Code : null;
+    public static string? Code(Exception e) => e is CloseRefusedException ? CloseRefusedException.Code : e is StaleRevisionException ? StaleRevisionException.Code : e is TrialInProgressException ? TrialInProgressException.Code : null;
     public static (int Status, string Message)? Map(Exception e, bool hub, bool api) {
         if (e is OperationCanceledException or Microsoft.AspNetCore.Http.BadHttpRequestException) return null;
         if (e is InvalidOperationException && FromJson(e)) return api ? (400, Malformed) : null;

@@ -31,9 +31,14 @@ static class GameMoveTests
             await Reject(game.Id, "reparo recusado pela janela informa falha");
             platform.MoveAccepted = true;
             var movedBefore = platform.Moved.Count;
+            // Dois processos do mesmo jogo (o launcher dele reabre o próprio exe): quem tem janela é movido, o auxiliar nem é tentado.
             platform.Active.Add(new(43, game.ProcessPath));
-            await Reject(game.Id, "não escolher arbitrariamente entre duas instâncias");
-            assert(platform.Moved.Count == movedBefore, "instância ambígua não recebe movimento");
+            platform.Windowless.Add(42);
+            await service.MoveToTv(game.Id);
+            assert(platform.Moved.Skip(movedBefore).Select(p => p.Pid).SequenceEqual([43]), "dois processos do mesmo jogo: move o que tem janela primeiro");
+            platform.Windowless.Add(43);
+            await Reject(game.Id, "sem janela confirmada em nenhum processo informa falha");
+            platform.Windowless.Clear();
             platform.Active.Clear();
             var runtime = game with { Id = "runtime", ProcessArgument = "Game.dll" };
             library.Games.Add(runtime);

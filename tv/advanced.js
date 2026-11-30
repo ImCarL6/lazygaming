@@ -41,7 +41,8 @@
       if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('advanced-action-failed', e);
       note(e.message);
       // Outra tela (a Central, ou o Gerenciar biblioteca) salvou antes: relê o estado para a próxima tentativa partir do que está salvo.
-      if (e && e.code === 'stale-revision') { try { library = await api('/api/hub'); } catch (_) { } }
+      // As configurações do PC (pc-settings) também têm revisão: a Central do controle pode ter mudado o tipo de controle antes.
+      if (e && e.code === 'stale-revision') { try { library = await api('/api/hub'); } catch (_) { } try { pc = await api('/api/hub/pc-settings'); } catch (_) { } }
     } finally { busy = false; render(); }
   }
   function save(change) { return guarded(async function () { library = await api('/api/hub/settings', Object.assign({}, library.preferences, change)); note('Salvo. Biblioteca atualizada.'); }, 'Salvando…'); }

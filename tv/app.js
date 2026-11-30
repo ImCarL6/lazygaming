@@ -181,9 +181,9 @@ async function api(path, payload, limit) {
   if (!desktop && Date.now() - proofAt > 15000) { await proof(base); proofAt = Date.now(); }
   var method = payload === undefined ? 'GET' : 'POST', body = payload === undefined ? '' : JSON.stringify(payload);
   var time = Date.now().toString(), nonce = SPCrypto.nonce();
-  if (desktop) return request(base + path, { method: method, headers: { 'Content-Type': 'application/json' }, body: body || undefined }, limit || (/launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/(displays|hub\/setup)$/.test(path) ? 15000 : /api\/hub\/(scan|settings)$/.test(path) ? 30000 : /start$/.test(path) ? 30000 : 5000));
+  if (desktop) return request(base + path, { method: method, headers: { 'Content-Type': 'application/json' }, body: body || undefined }, limit || (/launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/(displays(\/game)?|hub\/setup)$/.test(path) ? 15000 : /api\/hub\/(scan|settings)$/.test(path) ? 30000 : /(start|move-to-display)$/.test(path) ? 30000 : 5000));
   return request(base + path, { method: method, headers: { 'Content-Type': 'application/json', 'X-SP-Time': time, 'X-SP-Nonce': nonce,
-    'X-SP-Signature': SPCrypto.hmac(session.key, method + '\n' + path + '\n' + time + '\n' + nonce + '\n' + body) }, body: body || undefined }, /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/displays$/.test(path) ? 15000 : /\/(start|move-to-tv)$/.test(path) ? 30000 : 5000);
+    'X-SP-Signature': SPCrypto.hmac(session.key, method + '\n' + path + '\n' + time + '\n' + nonce + '\n' + body) }, body: body || undefined }, /launcher\/(sync|input)/.test(path) ? 25000 : /api\/streemu\/(transmitir|encerrar|capacidades)$/.test(path) ? 30000 : /api\/displays$/.test(path) ? 15000 : /\/(start|move-to-tv|move-to-display)$/.test(path) ? 30000 : 5000);
 }
 function button(text, action, className) {
   var b = document.createElement('button'); b.textContent = text; if (className) b.className = className;
@@ -554,6 +554,7 @@ function renderGames(games) {
     if (cover && cover.dataset.failed && Number(cover.dataset.retries || 0) < 3 && art && art.cover) { cover.dataset.retries = Number(cover.dataset.retries || 0) + 1; cover.src = base + art.cover + '&retry=' + Date.now(); }
   });
   var running = games.find(function (g) { return g.running; }); $('runningSummary').textContent = running && running.id !== selectedGameId ? 'Em execução · ' + running.name : '';
+  if (typeof updateScreenButton === 'function') updateScreenButton(running);
   if (selectedGameId) selectGame(selectedGameId, false);
   else { $('gameTitle').textContent = 'Nenhum jogo encontrado'; $('heroPlay').disabled = true; if ($('gameYear')) $('gameYear').textContent = ''; }
 }
@@ -629,14 +630,19 @@ function configurePcUi() {
     glyphs: function () { renderPadGlyphs(lastPadController, true); }, sound: playMenuSound, host: function () { return document.body; }
   });
   // Central do app (biblioteca e cadastro de jogos): usa a mesma conexão, o navegador de arquivos e o teclado do launcher.
-  if (typeof SPCentral !== 'undefined') SPCentral.configure({ api: api, pickPath: pickPath, keyboard: SPKeyboard, refresh: function () { return refresh(); }, brand: SPBrand.name });
+  // actions: etapas que já têm tela própria no launcher (configuração inicial e passo a passo da TV); a Central fecha antes de abri-las.
+  if (typeof SPCentral !== 'undefined') SPCentral.configure({ api: api, pickPath: pickPath, keyboard: SPKeyboard, refresh: function () { return refresh(); }, brand: SPBrand.name,
+    actions: {
+      review: function () { return window.SPFirstRun ? window.SPFirstRun.start(true) : false; },
+      tv: function () { return window.SPFirstRun ? window.SPFirstRun.openTv() : false; }
+    } });
 }
 function loadPcUi() {
   if (pcUiReady) return pcUiReady;
   if (typeof document === 'undefined' || !document.head || !document.createElement) return Promise.resolve(false);
   pcUiReady = new Promise(function (resolve) {
     ['keyboard.css', 'file-browser.css', 'central.css'].forEach(function (sheet) { var link = document.createElement('link'); link.rel = 'stylesheet'; link.href = sheet; document.head.appendChild(link); });
-    var files = ['ui-stack.js', 'ui-controls.js', 'keyboard.js', 'file-browser.js', 'central.js', 'central-gallery.js', 'central-library.js', 'central-add.js'], position = 0;
+    var files = ['ui-stack.js', 'ui-controls.js', 'keyboard.js', 'file-browser.js', 'central.js', 'central-gallery.js', 'central-library.js', 'central-add.js', 'central-settings.js', 'central-control.js', 'central-system.js'], position = 0;
     (function next() {
       if (position >= files.length) { try { configurePcUi(); resolve(true); } catch (_) { resolve(false); } return; }
       var script = document.createElement('script'); script.src = files[position++]; script.onload = next;
@@ -809,7 +815,6 @@ $('pair').onclick = function () { run(async function () {
 $('reconnect').onclick = function () { run(connect); };
 $('recoverConnection').onclick = function () { run(recoverConnection); };
 updateRecovery();
-$('refresh').onclick = function () { run(async function () { await refresh(); await refreshAudio(); }); };
 $('rescan').onclick = function () { run(async function () { message('Buscando jogos instalados…'); var result = await api('/api/library/refresh', {}); await refresh(); message(result.count + ' jogos na biblioteca.'); }); };
 // Biblioteca e cadastro de jogos dentro do app, só com o controle (fase 3). Carrega sob demanda; a TV nunca mostra estas entradas.
 async function openCentral(tab, button) {
@@ -818,8 +823,45 @@ async function openCentral(tab, button) {
 }
 if ($('openLibrary')) $('openLibrary').onclick = function () { var from = this; run(function () { return openCentral('library', from); }); };
 if ($('openAddGame')) $('openAddGame').onclick = function () { var from = this; run(function () { return openCentral('add', from); }); };
-if ($('openPcHub')) $('openPcHub').onclick = function () { run(async function () { await api('/api/hub/launch', {}); message('Central aberta no navegador do PC. Ela exige mouse e teclado.'); }); };
-$('settings').onclick = function () { if (!connected) { $('setup').hidden = false; focusControl($('find')); } else { $('options').hidden = false; focusControl(typeof window !== 'undefined' && window.SPStream && window.SPStream.active ? $('streamAuto') : $('closeOptions')); run(refreshAudio); } };
+// Botão Tela (topo do launcher): mostra as telas do PC e leva o jogo em execução para a escolhida. Só aparece com jogo aberto.
+// O botão do controle é o Quadrado, como o Triângulo é do volume; o mouse clica no botão.
+function updateScreenButton(running) {
+  var chip = $('screenButton'); if (!chip) return;
+  chip.hidden = !(desktop && running);
+}
+function openScreenPicker(from) {
+  var chip = from || $('screenButton');
+  return run(async function () {
+    if (!(await loadPcUi()) || typeof SPCentral === 'undefined' || !SPCentral.chooseDisplay) throw Error('Não foi possível abrir a escolha de tela. Reinicie o ' + SPBrand.name + '.');
+    var moved = await SPCentral.chooseDisplay({ origin: chip });
+    if (moved) await refresh();
+    if (chip && !chip.hidden) focusControl(chip);
+  });
+}
+// Quadrado abre a escolha de tela quando só o launcher está na frente (painéis e janelas abertas têm os botões deles).
+function handleScreenKey(event) {
+  if (!desktop || event.keyCode !== 1002) return false;
+  var chip = $('screenButton'); if (!chip || chip.hidden) return false;
+  var open = ['options', 'advanced', 'gameOptions', 'setup', 'modal', 'transport', 'streemuDialog', 'firstRun'].some(function (id) { return $(id) && !$(id).hidden; });
+  if (open || volumeOpen()) return false;
+  if (event.preventDefault) event.preventDefault();
+  if (!event.repeat) { playMenuSound('confirm'); openScreenPicker(chip); }
+  return true;
+}
+if ($('screenButton')) $('screenButton').onclick = function () { openScreenPicker(this); };
+// Todas as configurações do PC pelo controle (fase 4): abre a aba Configurações da mesma Central.
+if ($('openPcSettings')) $('openPcSettings').onclick = function () { var from = this; run(function () { return openCentral('settings', from); }); };
+// Da tela de opções do jogo direto para a ficha dele na biblioteca (esconder, corrigir o cadastro, trocar o fundo).
+if ($('manageGame')) $('manageGame').onclick = function () {
+  var id = gameOptionsId, from = this; if (!id) return;
+  run(async function () {
+    if (!(await loadPcUi()) || typeof SPCentral === 'undefined') throw Error('Não foi possível abrir a biblioteca. Reinicie o ' + SPBrand.name + '.');
+    await SPCentral.load();
+    if (!SPCentral.openGame || !SPCentral.findGame(id)) throw Error('Este jogo ainda não está na biblioteca. Atualize o estado e tente de novo.');
+    return SPCentral.openGame(id, from);
+  });
+};
+$('settings').onclick = function () { if (!connected) { $('setup').hidden = false; focusControl(desktop ? $('reconnect') : $('find')); } else { $('options').hidden = false; focusControl(typeof window !== 'undefined' && window.SPStream && window.SPStream.active ? $('streamAuto') : $('closeOptions')); run(refreshAudio); } };
 $('streamShortcut').onclick = function () { $('options').classList.add('stream-only'); $('options').hidden = false; focusControl($('streamAuto')); };
 var openAllSettings = $('settings').onclick;
 $('settings').onclick = function () { $('options').classList.remove('stream-only'); openAllSettings(); };
@@ -831,7 +873,7 @@ $('closeSetup').onclick = function () {
     else focusSelectedGame();
   } else focusControl($('find'));
 };
-$('connectionSettings').onclick = function () { setupParentOptions = true; $('options').hidden = true; $('setup').hidden = false; focusControl($('find')); };
+$('connectionSettings').onclick = function () { setupParentOptions = true; $('options').hidden = true; $('setup').hidden = false; focusControl(desktop ? $('reconnect') : $('find')); };
 $('heroPlay').onclick = function () { run(playSelected); };
 $('moveToTv').onclick = function () { run(async function () {
   // Usa o jogo em execução, mesmo com outra capa selecionada.
@@ -893,6 +935,7 @@ function handleRemoteNavigation(event) {
   // A camada do topo da pilha recebe o botão primeiro (o teclado trata o botão superior como espaço antes do volume).
   if (typeof SPUi !== 'undefined' && SPUi.depth() && SPUi.handleKey(event)) { layerHandled = true; return; }
   if (handleVolumeKey(event)) return;
+  if (typeof handleScreenKey === 'function' && handleScreenKey(event)) { layerHandled = true; return; }
   var domFocus = document.activeElement;
   var active = (event.controller || !domFocus || domFocus.tagName === 'BODY') && controllerFocus && controllerFocus.isConnected ? controllerFocus : domFocus;
   var scope = $('firstRun') && !$('firstRun').hidden ? $('firstRun') : $('streemuDialog') && !$('streemuDialog').hidden ? $('streemuDialog') : $('transport') && !$('transport').hidden ? $('transport') : !$('modal').hidden ? $('modal') : !$('setup').hidden ? $('setup') : $('gameOptions') && !$('gameOptions').hidden ? $('gameOptions') : $('advanced') && !$('advanced').hidden ? $('advanced') : !$('options').hidden ? $('options') : document;
@@ -1241,8 +1284,13 @@ async function initialize() {
     if (accepted) try {
       desktop = true; session = { desktop: true }; base = location.origin;
       try { localStorage.setItem('desktop-client', 'true'); } catch (__) { }
-      if ($('pcHubSection')) $('pcHubSection').hidden = false;
       if ($('pcLibrarySection')) $('pcLibrarySection').hidden = false;
+      if ($('openPcSettings')) $('openPcSettings').hidden = false;
+      if ($('controlHeading')) $('controlHeading').textContent = 'Configurações do PC';
+      if ($('manageGameSection')) $('manageGameSection').hidden = false;
+      // L9: o launcher do PC não digita endereço nem código (o PC é este); a tela de conexão só reconecta. A TV mantém a tela como era.
+      ['addressRow', 'codeRow', 'find', 'pair'].forEach(function (id) { if ($(id)) $(id).hidden = true; });
+      if ($('setupNote')) $('setupNote').textContent = 'Este é o próprio PC: não precisa de endereço nem de código. Se algo travou, use Reconectar. Para conectar uma TV, abra Configurações do PC e escolha TV e Streemu.';
       $('streamShortcut').hidden = true; $('streamSettings').hidden = true; if ($('advancedEntry')) $('advancedEntry').hidden = false;
       document.documentElement.classList.add('controller-navigation', 'desktop-launcher'); prepareLauncherSounds(); renderPadGlyphs(null); loadPcUi();
       history.replaceState(null, '', location.pathname); document.title = SPBrand.name + ' — PC';

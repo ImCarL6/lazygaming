@@ -14,4 +14,16 @@ public static class InputFocusHandoff
         using (connect()) { assign(); }
         return ready();
     }
+    // Entrega confirmada: o foco precisa aparecer em `stable` leituras seguidas (o jogo pode perdê-lo logo depois de abrir/mover a janela).
+    // Cada tentativa que não confirma é refeita após `pause`; esgotadas as tentativas, devolve falso para quem chamou avisar a pessoa.
+    public static bool Confirm(Func<bool> attempt, int attempts, Action pause, int stable = 2)
+    {
+        int streak = 0;
+        for (int i = 0; i < attempts; i++) {
+            streak = attempt() ? streak + 1 : 0;
+            if (streak >= stable) return true;
+            pause();
+        }
+        return false;
+    }
 }

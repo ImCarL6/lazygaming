@@ -198,8 +198,9 @@ var SPFileBrowser = (function () {
       }
       function useCurrent() { if (kind === 'folder' && listing && !loading) choose(listing.path); }
       function choose(path) {
-        // O último local e os recentes ficam só no PC; falhar ao guardar não impede a escolha.
-        try { call('/api/files/remember', { path: path, kind: kind }).then(null, function () { }); } catch (_) { }
+        // O último local e os recentes ficam só no PC; falhar ao guardar não impede a escolha, mas fica no diagnóstico.
+        function failed(error) { try { if (typeof SPDiagnostics !== 'undefined') SPDiagnostics.report('file-browser-remember-failed', error); } catch (_) { } }
+        try { call('/api/files/remember', { path: path, kind: kind }).then(null, failed); } catch (error) { failed(error); }
         finish(path);
       }
       function finish(value) { if (done) return; done = true; if (handle) handle.close(value); else resolve(value); }

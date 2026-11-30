@@ -31,12 +31,12 @@ var SPUi = (function () {
   function depth() { return layers.length; }
 
   // Abre uma camada. options: root, id, initialFocus (elemento ou função), origin, fallback, onKey, onBack, onClose,
-  // volumeKey (recebe o botão superior), show (padrão: mostra root).
+  // volumeKey (recebe o botão superior), show (padrão: mostra root), hideOnClose (padrão: esconde o root ao fechar; false mantém).
   function push(options) {
     options = options || {};
     var layer = {
       id: options.id || '', root: options.root || null, onKey: options.onKey || null, onBack: options.onBack || null, onClose: options.onClose || null,
-      volumeKey: !!options.volumeKey, fallback: options.fallback || null, closed: false, result: undefined,
+      volumeKey: !!options.volumeKey, hideOnClose: options.hideOnClose, fallback: options.fallback || null, closed: false, result: undefined,
       origin: options.origin !== undefined ? options.origin : cfg.current()
     };
     layers.push(layer);

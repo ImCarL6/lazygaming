@@ -68,6 +68,8 @@ public sealed class LibrarySettings(string directory)
     LibraryPreferences? lastGood;
     // A tela pode ter recebido o padrão no lugar das pastas reais: salvar aquilo apagaria a escolha de verdade.
     volatile bool servedDefaults;
+    // Ler a revisão, comparar e gravar são um passo só: este trinco vale dentro do processo e o mutex nomeado (LibraryFileLock), entre processos.
+    readonly object saving = new();
     static LibraryPreferences Defaults() => new(Directory.Exists(@"C:\Joguetes") ? [new(@"C:\Joguetes")] : []);
     // Arquivo ilegível ou em uso não derruba a tela nem a busca: vale o último valor lido (ou o padrão) até voltar ao normal.
     public LibraryPreferences Read() {
@@ -94,24 +96,26 @@ public sealed class LibrarySettings(string directory)
             if (full == Path.GetPathRoot(full)) throw new InvalidOperationException("Escolha a pasta de jogos, em vez do disco inteiro.");
             return f with { Path = full };
         }).DistinctBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToArray();
-        using var held = new LibraryFileLock(FilePath);
-        if (servedDefaults) {
-            try { lastGood = LibraryJson.Read(FilePath, Defaults); }
-            catch (JsonException) { }
+        lock (saving) {
+            using var held = new LibraryFileLock(FilePath);
+            if (servedDefaults) {
+                try { lastGood = LibraryJson.Read(FilePath, Defaults); }
+                catch (JsonException) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                    throw new InvalidOperationException("A configuração de busca está em uso por outro programa. Nada foi alterado. Tente novamente em instantes.");
+                }
+                servedDefaults = false;
+                throw new InvalidOperationException("A configuração de busca não tinha sido lida ao abrir esta tela. Nada foi alterado. Reabra a tela, confira as pastas e salve de novo.");
+            }
+            int current = 0;
+            try { current = LibraryJson.Read(FilePath, Defaults).Revision; }
+            catch (Exception e) when (e is JsonException) { }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
                 throw new InvalidOperationException("A configuração de busca está em uso por outro programa. Nada foi alterado. Tente novamente em instantes.");
             }
-            servedDefaults = false;
-            throw new InvalidOperationException("A configuração de busca não tinha sido lida ao abrir esta tela. Nada foi alterado. Reabra a tela, confira as pastas e salve de novo.");
+            if (expectedRevision is { } expected && expected != current)
+                throw new StaleRevisionException("A configuração mudou desde que esta tela foi aberta. Nada foi alterado. Confira as pastas e tente de novo.");
+            LibraryJson.WriteProtected(FilePath, preferences with { Folders = folders, Excluded = preferences.Excluded?.Distinct().ToArray() ?? [], Revision = current + 1 });
         }
-        int current = 0;
-        try { current = LibraryJson.Read(FilePath, Defaults).Revision; }
-        catch (Exception e) when (e is JsonException) { }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
-            throw new InvalidOperationException("A configuração de busca está em uso por outro programa. Nada foi alterado. Tente novamente em instantes.");
-        }
-        if (expectedRevision is { } expected && expected != current)
-            throw new StaleRevisionException("A configuração mudou desde que esta tela foi aberta. Nada foi alterado. Confira as pastas e tente de novo.");
-        LibraryJson.WriteProtected(FilePath, preferences with { Folders = folders, Excluded = preferences.Excluded?.Distinct().ToArray() ?? [], Revision = current + 1 });
     }
 }
